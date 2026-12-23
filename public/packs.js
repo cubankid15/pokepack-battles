@@ -703,10 +703,92 @@
     { id: 'buy_1', title: 'Singles Shopper', desc: 'Buy 1 missing single from your Master Set Binder', type: 'buy', target: 1, reward: 25 },
   ];
 
+  // Rotating booster pack cover arts from a set's top chase Pokémon
+  function packArtsOf(prep) {
+    if (!prep || !prep.topChases?.length) return [];
+    const seen = new Set();
+    const arts = [];
+    for (const ch of prep.topChases) {
+      const u = ch.card?.images?.large || ch.card?.images?.small;
+      if (!u || seen.has(ch.card.name)) continue;
+      seen.add(ch.card.name);
+      arts.push({ name: ch.card.name, img: u, small: ch.card?.images?.small || u });
+      if (arts.length >= 4) break;
+    }
+    return arts;
+  }
+
+  // Mystery Graded Slab Vault & God Pack Tickets
+  const VAULT_TIERS = [
+    {
+      id: 'bronze', name: 'Bronze Mystery Slab', emoji: '🥉', cost: 25,
+      minRaw: 2, maxRaw: 45, gemBoost: 0.55,
+      tagline: 'Guaranteed PSA / BGS / CGC / TAG graded slab · Ceiling up to $150+',
+      setIds: ['sv3pt5', 'sv8', 'sv9', 'sv10', 'me1', 'me6'],
+    },
+    {
+      id: 'gold', name: 'Gold Chase Slab', emoji: '🥇', cost: 100,
+      minRaw: 18, maxRaw: 220, gemBoost: 0.72,
+      tagline: 'Guaranteed Illustration / Ultra / Secret Rare slab · Hunt $400+ Gem 10s!',
+      setIds: ['sv3pt5', 'sv8pt5', 'sv8', 'sv10', 'swsh7', 'me6', 'base1'],
+    },
+    {
+      id: 'grail', name: 'Grail Vault Slab', emoji: '👑', cost: 350,
+      minRaw: 80, maxRaw: 2500, gemBoost: 0.80,
+      tagline: 'Elite Vintage & Modern Grails (Moonbreon, Base Charizard, Rayquaza, Pikachu ex)!',
+      setIds: ['swsh7', 'sv8pt5', 'base1', 'neo1', 'sv3pt5', 'sv10', 'me2', 'me6'],
+    },
+  ];
+
+  function rollVaultSlab(tierId, preps) {
+    const tier = VAULT_TIERS.find((t) => t.id === tierId) || VAULT_TIERS[0];
+    const candidates = [];
+    for (const prep of preps) {
+      for (const c of prep.cards) {
+        if (c.pN >= tier.minRaw && c.pN <= tier.maxRaw) {
+          candidates.push({ card: c, set: prep.set });
+        }
+      }
+    }
+    const pool = candidates.length
+      ? candidates
+      : preps.flatMap((p) => p.topChases.map((ch) => ({ card: ch.card, set: p.set })));
+    // Slight weighting toward mid-tier with real shot at top chases
+    const sorted = pool.slice().sort((a, b) => a.card.pN - b.card.pN);
+    const u = Math.pow(Math.random(), tierId === 'grail' ? 1.25 : 1.55);
+    const chosen = sorted[Math.min(sorted.length - 1, Math.floor(u * sorted.length))];
+    const graderId = pick(['PSA', 'PSA', 'BGS', 'CGC', 'TAG']);
+    const era = eraOfSet(chosen.set);
+    // Boosted vault condition roll (higher chance at Gem 10 / Pristine / Black Label)
+    let res = rollGrade(chosen.card.pN, graderId, era);
+    if (Math.random() < tier.gemBoost && res.grade < 10) {
+      const retry = rollGrade(chosen.card.pN, graderId, era);
+      if (retry.gradedPrice > res.gradedPrice) res = retry;
+    }
+    return { tier, card: chosen.card, set: chosen.set, gradeRes: res };
+  }
+
+  // 3v3 Binder Clash combat stats from rarity, market value, and slab grade
+  function clashStatsFor(entry) {
+    const tierBase = { common: 50, uncommon: 68, rare: 86, holo: 105, double: 122, ultra: 145, illustration: 162, special: 190 };
+    const base = tierBase[entry.tier] || 80;
+    const priceBonus = Math.min(95, Math.round(Math.log10(Math.max(1, entry.price || 1)) * 36));
+    const slabBonus = entry.blackLabel ? 75
+      : entry.pristine ? 55
+        : entry.grade >= 10 ? 40
+          : entry.grade >= 9 ? 22
+            : entry.grade > 0 ? 10 : 0;
+    const hp = Math.round(base * 1.15 + priceBonus * 0.9 + slabBonus * 1.1);
+    const atk = Math.round(base * 0.42 + priceBonus * 0.48 + slabBonus * 0.65);
+    const def = Math.round(base * 0.25 + slabBonus * 0.35);
+    const power = hp + atk * 2 + def;
+    return { hp, atk, def, power };
+  }
+
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
-    CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL,
-    tierOf, eraOfSet, packThemeOf, setOddsSummary, prepareSet, openPack, openBoosterBox,
-    scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, suggestPackCost,
+    CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, setOddsSummary, prepareSet, openPack, openBoosterBox,
+    scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
   };
 });

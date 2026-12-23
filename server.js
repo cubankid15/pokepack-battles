@@ -327,10 +327,45 @@ function readJSON(req) {
   });
 }
 
-// ---------- multiplayer rooms ----------
+// ---------- multiplayer rooms & live trade rooms ----------
 const rooms = new Map();
+const trades = new Map();
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_TTL_MS = 45 * 60 * 1000;
+
+function makeTradeCode() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let c = 'T';
+    for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+    if (!trades.has(c)) return c;
+  }
+  return 'T' + crypto.randomBytes(2).toString('hex').toUpperCase();
+}
+function tradePlayerIndex(trade, playerId) {
+  return trade.players.findIndex((p) => p && p.id === playerId);
+}
+function sanitizeTradeFor(trade, viewerIdx) {
+  return {
+    code: trade.code,
+    status: trade.status,
+    youIndex: viewerIdx,
+    players: trade.players.map((p) => (p ? { name: p.name } : null)),
+    offers: trade.offers,
+    locked: trade.locked,
+    completedAt: trade.completedAt || null,
+  };
+}
+function broadcastTrade(trade) {
+  for (const c of trade.clients) {
+    try { c.res.write(`event: state\ndata: ${JSON.stringify(sanitizeTradeFor(trade, c.playerIdx))}\n\n`); } catch {}
+  }
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, t] of trades) {
+    if (now - t.updatedAt > ROOM_TTL_MS) trades.delete(k);
+  }
+}, 5 * 60 * 1000).unref();
 
 function makeCode() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -760,6 +795,128 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { room: sanitizeRoomFor(room, idx) });
       }
 
+      return send(res, 405, { error: 'method not allowed' });
+    }
+
+    // ---- Live Trade Center rooms (/api/trades) ----
+    if (p === '/api/trades' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const code = makeTradeCode();
+      const playerId = crypto.randomUUID();
+      const trade = {
+        code,
+        status: 'open', // open | completed | cancelled
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        players: [{ id: playerId, name: cleanName(body.name, 'Player 1') }, null],
+        offers: [[], []],
+        locked: [false, false],
+        clients: new Set(),
+      };
+      trades.set(code, trade);
+      return send(res, 200, { code, playerId, trade: sanitizeTradeFor(trade, 0) });
+    }
+
+    const tm = p.match(/^\/api\/trades\/([A-Z0-9]{4,8})(?:\/(join|offer|lock|cancel|events))?$/i);
+    if (tm) {
+      const code = tm[1].toUpperCase();
+      const action = (tm[2] || '').toLowerCase();
+      const trade = trades.get(code);
+      if (!trade) return send(res, 404, { error: 'Trade room not found or expired.' });
+      trade.updatedAt = Date.now();
+
+      if (req.method === 'GET' && !action) {
+        const idx = tradePlayerIndex(trade, u.searchParams.get('playerId'));
+        return send(res, 200, { trade: sanitizeTradeFor(trade, idx) });
+      }
+      if (req.method === 'GET' && action === 'events') {
+        const idx = tradePlayerIndex(trade, u.searchParams.get('playerId'));
+        if (idx === -1) return send(res, 403, { error: 'Not in trade room.' });
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        const client = { res, playerIdx: idx };
+        trade.clients.add(client);
+        res.write(`event: state\ndata: ${JSON.stringify(sanitizeTradeFor(trade, idx))}\n\n`);
+        const hb = setInterval(() => {
+          try { res.write(': ping\n\n'); } catch { clearInterval(hb); }
+        }, 15000);
+        req.on('close', () => { clearInterval(hb); trade.clients.delete(client); });
+        return;
+      }
+      if (req.method === 'POST' && action === 'join') {
+        const body = await readJSON(req);
+        if (body.playerId) {
+          const ex = tradePlayerIndex(trade, body.playerId);
+          if (ex !== -1) return send(res, 200, { code, playerId: body.playerId, trade: sanitizeTradeFor(trade, ex) });
+        }
+        if (trade.players[1]) return send(res, 409, { error: 'Trade room is already full.' });
+        const playerId = crypto.randomUUID();
+        trade.players[1] = { id: playerId, name: cleanName(body.name, 'Player 2') };
+        broadcastTrade(trade);
+        return send(res, 200, { code, playerId, trade: sanitizeTradeFor(trade, 1) });
+      }
+      if (req.method === 'POST' && action === 'offer') {
+        const body = await readJSON(req);
+        const idx = tradePlayerIndex(trade, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in trade room.' });
+        if (trade.status !== 'open') return send(res, 400, { error: 'Trade is already closed.' });
+        const rawCards = Array.isArray(body.cards) ? body.cards.slice(0, 3) : [];
+        trade.offers[idx] = rawCards.map((c) => ({
+          id: String(c.id || '').slice(0, 80),
+          cardId: String(c.cardId || c.id || '').slice(0, 64),
+          name: String(c.name || 'Card').slice(0, 120),
+          number: String(c.number || '').slice(0, 32),
+          set: String(c.set || '').slice(0, 120),
+          rarity: String(c.rarity || '').slice(0, 80),
+          variant: String(c.variant || '').slice(0, 60),
+          grade: Math.max(0, Math.min(10, Math.floor(Number(c.grade) || 0))),
+          disp: c.disp ? String(c.disp).slice(0, 8) : null,
+          grader: c.grader ? String(c.grader).slice(0, 8) : null,
+          blackLabel: !!c.blackLabel,
+          pristine: !!c.pristine,
+          tagScore: c.tagScore != null ? Number(c.tagScore) : null,
+          cert: c.cert ? String(c.cert).slice(0, 20) : null,
+          subgrades: c.subgrades || null,
+          gradeLabel: c.gradeLabel ? String(c.gradeLabel).slice(0, 60) : '',
+          price: Math.max(0, Math.min(1000000, +(Number(c.price) || 0).toFixed(2))),
+          basePrice: Math.max(0, Math.min(1000000, +(Number(c.basePrice ?? c.price) || 0).toFixed(2))),
+          img: String(c.img || '').slice(0, 512),
+          large: String(c.large || '').slice(0, 512),
+          tier: String(c.tier || 'rare').slice(0, 24),
+          reverse: !!c.reverse,
+        }));
+        trade.locked = [false, false]; // Anti-scam: editing offer unlocks both sides
+        broadcastTrade(trade);
+        return send(res, 200, { trade: sanitizeTradeFor(trade, idx) });
+      }
+      if (req.method === 'POST' && action === 'lock') {
+        const body = await readJSON(req);
+        const idx = tradePlayerIndex(trade, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in trade room.' });
+        if (trade.status !== 'open') return send(res, 400, { error: 'Trade is already closed.' });
+        if (!trade.players[1]) return send(res, 400, { error: 'Waiting for your friend to join.' });
+        trade.locked[idx] = body.locked === undefined ? !trade.locked[idx] : !!body.locked;
+        if (trade.locked[0] && trade.locked[1] && (trade.offers[0].length > 0 || trade.offers[1].length > 0)) {
+          trade.status = 'completed';
+          trade.completedAt = Date.now();
+        }
+        broadcastTrade(trade);
+        return send(res, 200, { trade: sanitizeTradeFor(trade, idx) });
+      }
+      if (req.method === 'POST' && action === 'cancel') {
+        const body = await readJSON(req);
+        const idx = tradePlayerIndex(trade, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in trade room.' });
+        if (trade.status === 'open') {
+          trade.status = 'cancelled';
+          broadcastTrade(trade);
+        }
+        return send(res, 200, { trade: sanitizeTradeFor(trade, idx) });
+      }
       return send(res, 405, { error: 'method not allowed' });
     }
 

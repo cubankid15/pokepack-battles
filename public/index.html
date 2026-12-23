@@ -35,7 +35,7 @@
 
     <nav class="tabs" role="tablist">
       <button class="tab active" data-view="battle" role="tab">⚔️ Battle</button>
-      <button class="tab" data-view="modes" role="tab">📦 Box &amp; Hunt</button>
+      <button class="tab" data-view="modes" role="tab">📦 Rip &amp; Vault</button>
       <button class="tab" data-view="ladder" role="tab">🏅 Ladder</button>
       <button class="tab" data-view="binder" role="tab">🃏 Binder <span id="binderTabBadge" class="tab-badge hidden">0</span></button>
       <button class="tab" data-view="leaderboard" role="tab">🏆 Ranks</button>
@@ -52,6 +52,13 @@
   <main>
     <!-- ================= BATTLE VIEW ================= -->
     <section id="view-battle" class="view active">
+      <div class="battle-subnav">
+        <div class="seg" id="battleSubPick">
+          <button data-bs="packs" class="on">⚔️ Pack Battle</button>
+          <button data-bs="clash">⚡ 3v3 Binder Clash</button>
+          <button data-bs="trade">🤝 Live Trade Center</button>
+        </div>
+      </div>
 
       <!-- SETUP -->
       <div id="setup" class="panel setup">
@@ -220,6 +227,7 @@
               <button id="ripBtn" class="btn primary">Rip Pack!</button>
               <button id="flipNextBtn" class="btn hidden">Flip Next</button>
               <button id="flipAllBtn" class="btn hidden">Flip All</button>
+              <button id="stackModeBtn" class="btn small ghost" title="Toggle swipe-through stacked deck view">🃏 Stack</button>
               <button id="autoBtn" class="btn">Auto-rip all</button>
               <button id="quitBtn" class="btn ghost">Quit</button>
             </div>
@@ -259,19 +267,108 @@
           <div id="cpuCards" class="cards"></div>
         </div>
       </div>
+
+      <!-- 3v3 BINDER CLASH PANEL -->
+      <div id="clashPanel" class="panel hidden">
+        <div class="modes-head">
+          <div>
+            <h1>⚡ 3v3 Binder Clash</h1>
+            <p class="muted">Battle with your pulled cards &amp; graded slabs! Higher rarities, prices, and PSA/BGS/CGC/TAG grades boost HP &amp; Attack.</p>
+          </div>
+          <div class="mode-btns">
+            <button id="clashAutoPickBtn" class="btn small">✨ Auto-Pick Top 3</button>
+            <button id="clashStartBtn" class="btn primary" disabled>⚔️ Fight Rival (+$35)</button>
+          </div>
+        </div>
+        <div id="clashStatus" class="muted small" style="margin-bottom:10px"></div>
+        <div id="clashArena" class="hidden">
+          <div class="clash-arena">
+            <div>
+              <div class="k" style="color:var(--you);margin-bottom:6px">Your 3-Card Squad</div>
+              <div id="clashYouTeam" class="clash-team"></div>
+            </div>
+            <div style="text-align:center">
+              <div style="font-size:26px;font-weight:900;color:var(--yellow)">VS</div>
+              <button id="clashRematchBtn" class="btn primary small hidden" style="margin-top:8px">Battle Again</button>
+            </div>
+            <div>
+              <div class="k" style="color:var(--cpu);margin-bottom:6px">Rival Squad</div>
+              <div id="clashCpuTeam" class="clash-team"></div>
+            </div>
+          </div>
+          <div id="clashLog" class="clash-log"></div>
+        </div>
+        <div id="clashPickerWrap">
+          <h2 style="margin-top:10px">Pick 3 Cards from Your Binder (<span id="clashPickCount">0</span>/3)</h2>
+          <div id="clashPickerGrid" class="binder-grid"></div>
+        </div>
+      </div>
+
+      <!-- LIVE TRADE CENTER PANEL -->
+      <div id="tradePanel" class="panel hidden">
+        <div class="modes-head">
+          <div>
+            <h1>🤝 Live Trade Center</h1>
+            <p class="muted">Swap up to 3 cards or graded slabs live with a friend using a room code and Fair Value Meter.</p>
+          </div>
+        </div>
+        <div id="tradeLobby" class="friend-panel">
+          <div class="field-row">
+            <label class="field" style="margin:0">
+              <span>Your trainer name</span>
+              <input id="tradePlayerName" type="text" maxlength="20" placeholder="Trainer name" />
+            </label>
+            <div class="field" style="margin:0">
+              <span>Join friend's Trade Code</span>
+              <div class="join-box">
+                <input id="tradeCodeInput" type="text" maxlength="8" placeholder="e.g. T7K2P" autocomplete="off" />
+                <button id="joinTradeBtn" class="btn">Join Trade</button>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:12px">
+            <button id="createTradeBtn" class="btn primary">Create Trade Room</button>
+          </div>
+          <p id="tradeLobbyStatus" class="muted small" style="margin:8px 0 0"></p>
+        </div>
+
+        <div id="tradeRoom" class="hidden">
+          <div class="invite-bar">
+            <div class="code-box">
+              <span class="k">Trade Code</span>
+              <div id="tradeCodeVal" class="code-val">-----</div>
+            </div>
+            <div class="invite-actions">
+              <button id="copyTradeLinkBtn" class="btn primary">Copy Trade Link</button>
+              <button id="leaveTradeBtn" class="btn ghost">Leave Trade</button>
+            </div>
+          </div>
+          <div id="tradeFairBar" class="mode-bar"></div>
+          <div id="tradeGrid" class="trade-grid"></div>
+          <div class="mode-bar">
+            <div id="tradeHint" class="muted small">Pick up to 3 cards below to offer. Both players must Lock In to complete the swap.</div>
+            <div class="mode-btns">
+              <button id="tradeLockBtn" class="btn green">🔒 Lock In Offer</button>
+            </div>
+          </div>
+          <h2 style="margin-top:12px">Tap Cards from Your Binder to Add / Remove (max 3)</h2>
+          <div id="tradeBinderGrid" class="binder-grid"></div>
+        </div>
+      </div>
     </section>
 
-    <!-- ================= BOOSTER BOX & CHASE HUNT VIEW ================= -->
+    <!-- ================= BOOSTER BOX, CHASE HUNT & VAULT VIEW ================= -->
     <section id="view-modes" class="view">
       <div class="panel">
         <div class="modes-head">
           <div>
-            <h1>Booster Box &amp; Chase Hunt</h1>
-            <p class="muted">Rip a full 36-pack seeded Booster Box or hunt a specific Chase Card until it drops.</p>
+            <h1>Rip &amp; Mystery Slab Vault</h1>
+            <p class="muted">Open 36-pack Booster Boxes, hunt a specific Chase Card, or crack Mystery Graded Slabs &amp; God Pack Tickets.</p>
           </div>
           <div class="seg" id="subModePick">
-            <button data-sm="box" class="on">📦 36-Pack Booster Box</button>
+            <button data-sm="box" class="on">📦 36-Pack Box</button>
             <button data-sm="hunt">🎯 Chase Hunt</button>
+            <button data-sm="vault">🏛️ Mystery Vault</button>
           </div>
         </div>
 
@@ -349,6 +446,13 @@
             <div id="huntHitsGrid" class="binder-grid"></div>
           </div>
         </div>
+
+        <!-- Mystery Slab Vault Stage -->
+        <div id="vaultStage" class="hidden">
+          <div id="vaultGrid" class="vault-grid"></div>
+          <div id="vaultGodBox" class="daily-drop-box" style="margin-bottom:14px"></div>
+          <div id="vaultRevealWrap" class="hidden"></div>
+        </div>
       </div>
     </section>
 
@@ -420,6 +524,7 @@
             </select>
             <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
             <button id="selectModeBtn" class="btn small" title="Select multiple cards to mass-sell at once">☑️ Select to Sell</button>
+            <button id="flexCardBtn" class="btn small" title="Generate a shareable PNG Flex Card of your Trophy Showcase & Net Worth">📸 Flex PNG</button>
             <button id="sellDupesBtn" class="btn primary small">Sell Dupes</button>
             <button id="clearBinder" class="btn ghost small">Reset</button>
           </div>
@@ -457,8 +562,11 @@
     <!-- ================= STATS VIEW ================= -->
     <section id="view-stats" class="view">
       <div class="panel">
-        <h1>Stats</h1>
+        <h1>Stats &amp; Hit Feed</h1>
         <div id="statsGrid" class="stats-grid"></div>
+        <div id="netWorthChartWrap" class="box-chart-wrap hidden"></div>
+        <h2>🔥 Personal Hit Feed (Last 50 Big Pulls)</h2>
+        <div id="hitFeed" class="hit-feed"></div>
         <h2>Recent battles</h2>
         <div id="history" class="history"></div>
         <button id="resetStats" class="btn ghost small">Reset stats</button>
@@ -534,10 +642,26 @@
     </div>
   </div>
 
+  <!-- Shareable Flex Card PNG Modal -->
+  <div id="flexModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card" style="max-width:720px;text-align:center">
+      <div class="daily-modal-head">
+        <h2 style="margin:0">📸 Your PokéPack Flex Card</h2>
+        <button id="flexCloseBtn" class="btn ghost small">✕</button>
+      </div>
+      <canvas id="flexCanvas" class="flex-canvas" width="900" height="520"></canvas>
+      <div class="modal-actions">
+        <button id="flexDownloadBtn" class="btn primary">⬇️ Download PNG</button>
+        <button id="flexCloseBtn2" class="btn ghost">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Card zoom & price breakdown -->
   <div id="zoomModal" class="modal hidden">
     <div class="zoom" id="zoomBox">
       <div id="zoomSlab" class="zoom-slab hidden"></div>
+      <div id="zoomSlabWrap" class="hidden"></div>
       <img id="zoomImg" alt="" />
       <div id="zoomInfo" class="zoom-info"></div>
       <div id="zoomPrices" class="zoom-prices"></div>
