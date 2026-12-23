@@ -1258,45 +1258,137 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .bcard.raw-holo-secret { border-color: #ffd84a; box-shadow: 0 0 24px rgba(255,216,74,.48), 0 0 14px rgba(255,111,216,.28); background: linear-gradient(180deg, #1f1908, var(--bg2)); }
 
 /* ---------- Authentic Era Reverse Holo Foils & EX Set Stamps ---------- */
+/* Real Reverse Holos foil the OUTER card body, borders & attack box while keeping the ARTWORK WINDOW 100% MATTE! */
 .rev-foil { position: relative; overflow: hidden; }
+.rev-foil::before,
 .rev-foil::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 4;
-  mix-blend-mode: screen;
 }
-/* Classic / Evolutions / e-Card / EX Energy Reverse Sheen */
-.rev-foil.rev-reverse::after,
+
+/* Matte Artwork Cutout (classic Base / XY Evolutions / Legendary Collection / e-Card frame: 10%..90% x 12.2%..49.8%) */
+.rev-foil.rev-evolutions::before,
 .rev-foil.rev-evolutions::after,
+.rev-foil.rev-fireworks::before,
+.rev-foil.rev-fireworks::after,
+.rev-foil.rev-ecard::before,
+.rev-foil.rev-ecard::after {
+  clip-path: polygon(
+    evenodd,
+    0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
+    10% 12.2%, 90% 12.2%, 90% 49.8%, 10% 49.8%, 10% 12.2%
+  );
+}
+/* Matte Artwork Cutout (modern EX / DP / BW / XY / SM / SWSH / SV frame: 8.2%..91.8% x 11.8%..50.2%) */
+.rev-foil.rev-reverse::before,
+.rev-foil.rev-reverse::after,
+.rev-foil.rev-ex-pattern::before,
+.rev-foil.rev-ex-pattern::after {
+  clip-path: polygon(
+    evenodd,
+    0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%,
+    8.2% 11.8%, 91.8% 11.8%, 91.8% 50.2%, 8.2% 50.2%, 8.2% 11.8%
+  );
+}
+
+/* Base Outer Metallic Foil Texture (always visible on the outer card body & attack text box!) */
+.rev-foil.rev-reverse::before,
+.rev-foil.rev-ecard::before,
+.rev-foil.rev-ex-pattern::before {
+  mix-blend-mode: overlay;
+  opacity: .72;
+  background:
+    repeating-linear-gradient(115deg, rgba(255,255,255,.16) 0 2px, rgba(0,0,0,.10) 2px 5px),
+    linear-gradient(130deg, rgba(255,255,255,.45) 0%, rgba(130,210,255,.28) 28%, rgba(255,255,255,.52) 52%, rgba(190,150,255,.26) 76%, rgba(255,255,255,.38) 100%);
+}
+.rev-foil.rev-reverse::after,
 .rev-foil.rev-ecard::after,
 .rev-foil.rev-ex-pattern::after {
-  opacity: .34;
-  background: linear-gradient(125deg, transparent 22%, rgba(190,228,255,.35) 38%, rgba(255,255,255,.42) 48%, rgba(180,235,255,.30) 58%, transparent 76%);
-  background-size: 240% 240%;
-  animation: holoUltraSweep 4.2s ease-in-out infinite;
+  mix-blend-mode: screen;
+  opacity: .56;
+  background: linear-gradient(122deg, transparent 14%, rgba(185,228,255,.32) 34%, rgba(255,255,255,.62) 48%, rgba(175,235,255,.34) 60%, transparent 78%);
+  background-size: 250% 250%;
+  animation: holoUltraSweep 3.8s ease-in-out infinite;
+}
+
+/* XY Evolutions Iconic Mirror-Brushed Outer Foil (bright gleaming metallic outer body & attack area, matte art!) */
+.rev-foil.rev-evolutions {
+  box-shadow: 0 0 18px rgba(255,216,74,.38), inset 0 0 0 1px rgba(255,238,145,.55);
+}
+.rev-foil.rev-evolutions::before {
+  mix-blend-mode: hard-light;
+  opacity: .54;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 1px, rgba(15,20,35,.16) 1px 3px),
+    linear-gradient(118deg,
+      rgba(255,244,180,.55) 0%,
+      rgba(255,255,255,.72) 22%,
+      rgba(120,210,255,.42) 44%,
+      rgba(255,236,135,.62) 66%,
+      rgba(255,255,255,.70) 84%,
+      rgba(160,220,255,.45) 100%);
 }
 .rev-foil.rev-evolutions::after {
-  opacity: .42;
-  background: linear-gradient(125deg, transparent 20%, rgba(255,232,120,.34) 38%, rgba(255,255,255,.46) 49%, rgba(125,220,255,.36) 60%, transparent 78%);
+  mix-blend-mode: screen;
+  opacity: .72;
+  background: linear-gradient(112deg,
+    transparent 12%,
+    rgba(255,235,140,.38) 30%,
+    rgba(255,255,255,.82) 46%,
+    rgba(135,225,255,.46) 58%,
+    rgba(255,242,165,.34) 70%,
+    transparent 84%);
+  background-size: 260% 260%;
+  animation: holoUltraSweep 3.4s ease-in-out infinite;
 }
-/* 2002 Legendary Collection Iconic Fireworks Starburst Reverse Foil */
+
+/* 2002 Legendary Collection Iconic Fireworks Starburst Reverse Foil (outer body & borders burst with fireworks, matte art!) */
 .rev-foil.rev-fireworks {
-  box-shadow: 0 0 20px rgba(255,120,220,.45), 0 0 12px rgba(255,216,74,.38);
+  box-shadow: 0 0 22px rgba(255,120,220,.5), 0 0 14px rgba(255,216,74,.45);
+}
+.rev-foil.rev-fireworks::before {
+  mix-blend-mode: overlay;
+  opacity: .75;
+  background:
+    repeating-conic-gradient(from 0deg at 22% 76%, rgba(255,255,255,.48) 0deg 6deg, transparent 6deg 20deg),
+    repeating-conic-gradient(from 14deg at 78% 66%, rgba(255,225,110,.45) 0deg 6deg, transparent 6deg 20deg),
+    repeating-conic-gradient(from 8deg at 50% 8%, rgba(140,245,255,.42) 0deg 6deg, transparent 6deg 20deg);
 }
 .rev-foil.rev-fireworks::after {
-  opacity: .52;
+  mix-blend-mode: screen;
+  opacity: .72;
   background:
-    repeating-conic-gradient(from 0deg at 26% 24%, rgba(255,255,255,.32) 0deg 8deg, transparent 8deg 24deg),
-    repeating-conic-gradient(from 12deg at 74% 72%, rgba(255,225,110,.30) 0deg 8deg, transparent 8deg 24deg),
-    linear-gradient(125deg, transparent 18%, rgba(255,110,210,.34) 36%, rgba(255,235,110,.38) 50%, rgba(105,245,255,.34) 64%, transparent 82%);
+    repeating-conic-gradient(from 4deg at 28% 82%, rgba(255,150,235,.38) 0deg 5deg, transparent 5deg 18deg),
+    repeating-conic-gradient(from 18deg at 76% 74%, rgba(255,235,120,.38) 0deg 5deg, transparent 5deg 18deg),
+    linear-gradient(125deg, transparent 15%, rgba(255,110,210,.42) 34%, rgba(255,240,120,.52) 50%, rgba(105,245,255,.42) 66%, transparent 84%);
   background-size: 100% 100%, 100% 100%, 260% 260%;
-  animation: holoUltraSweep 3.2s ease-in-out infinite;
+  animation: holoUltraSweep 3s ease-in-out infinite;
 }
-/* 2004-2007 EX Era Set-Stamped Reverse Holo (Gold Border Shimmer + Bottom-Right Art Stamp) */
+
+/* Interactive Tilt Specular Glare — stays strictly on the outer reverse-foil body (matte art stays clear!) */
+.card .front.foil-tilt.tilting {
+  transform: rotateY(180deg) perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.02) !important;
+}
+.foil-tilt.rev-foil:not(.rev-stamped).tilting::before {
+  mix-blend-mode: screen;
+  opacity: .76;
+  background:
+    radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.88) 0%, rgba(255,238,150,.48) 26%, rgba(125,225,255,.32) 50%, transparent 74%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.16) 0 1px, transparent 1px 3px);
+}
+
+/* 2004-2007 EX Era Set-Stamped Reverse Holo (Holo Artwork Window + Set Logo Stamp + Gold Border Shimmer!) */
 .rev-foil.rev-stamped {
   box-shadow: 0 0 18px rgba(255,212,72,.45), inset 0 0 0 1.5px rgba(255,225,110,.65);
 }
+.rev-foil.rev-stamped::before {
+  mix-blend-mode: overlay;
+  opacity: .42;
+  background: linear-gradient(135deg, rgba(255,228,110,.45), transparent 45%, rgba(255,205,75,.38));
+}
 .rev-foil.rev-stamped::after {
-  opacity: .38;
-  background: linear-gradient(122deg, transparent 22%, rgba(255,222,110,.42) 42%, rgba(255,255,255,.45) 50%, rgba(255,196,80,.36) 58%, transparent 76%);
+  mix-blend-mode: screen;
+  opacity: .42;
+  background: linear-gradient(122deg, transparent 20%, rgba(255,222,110,.48) 42%, rgba(255,255,255,.52) 50%, rgba(255,196,80,.40) 58%, transparent 78%);
   background-size: 250% 250%;
   animation: holoUltraSweep 3.6s ease-in-out infinite;
 }
@@ -1311,7 +1403,7 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   max-height: 12%;
   aspect-ratio: auto !important;
   object-fit: contain !important;
-  z-index: 6;
+  z-index: 6 !important;
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgba(0,0,0,.95)) drop-shadow(0 0 4px rgba(255,216,74,.82));
   opacity: .94;
