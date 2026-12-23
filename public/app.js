@@ -150,7 +150,20 @@
   function renderBankroll() {
     const br = getBankroll();
     $('#bankrollVal').textContent = money(br);
-    $('#stipendBtn').classList.toggle('hidden', br >= 15);
+    const binderEmpty = Object.keys(load('ppb_binder', {})).length === 0;
+    $('#stipendBtn').classList.toggle('hidden', !(br < 5 && binderEmpty));
+    const sp = $('#streakPill');
+    if (sp) {
+      const st = loadStats();
+      const s = st?.streak || 0;
+      if (s >= 2) {
+        const pct = s >= 5 ? 50 : s >= 3 ? 30 : 15;
+        sp.textContent = `🔥 ${s}W (+${pct}%)`;
+        sp.classList.remove('hidden');
+      } else {
+        sp.classList.add('hidden');
+      }
+    }
     updateCostReadout();
   }
 
@@ -2251,13 +2264,26 @@
       }
     }
 
+    let streakBonus = 0;
+    let streakPct = 0;
+    let curStreak = 0;
     if (!isFree) {
       const st = loadStats();
       st.battles++; st.spent += spent; st.pulledValue += youTotal; st.wonValue += wonValue;
       st.expectedValue = (st.expectedValue || 0) + ev * packs;
       st.packs += packs;
-      if (res === 'W') { st.wins++; st.streak = Math.max(1, st.streak + 1); Confetti.burst(100); }
-      else if (res === 'L') { st.losses++; st.streak = Math.min(-1, st.streak - 1); }
+      if (res === 'W') {
+        st.wins++;
+        st.streak = Math.max(1, st.streak + 1);
+        curStreak = st.streak;
+        if (spent > 0 && curStreak >= 2) {
+          streakPct = curStreak >= 5 ? 50 : curStreak >= 3 ? 30 : 15;
+          streakBonus = +(spent * (streakPct / 100)).toFixed(2);
+          addBankroll(streakBonus);
+          SFX.cash();
+        }
+        Confetti.burst(100);
+      } else if (res === 'L') { st.losses++; st.streak = Math.min(-1, st.streak - 1); }
       else { st.ties++; st.streak = 0; }
       st.bestStreak = Math.max(st.bestStreak, st.streak);
       if (yTop && yTop.price > (st.bestPull?.price || 0)) {
@@ -2266,6 +2292,7 @@
       st.history.unshift({ t: Date.now(), set: setName, packs, rule, you: youScore, cpu: oppScore, opp: oppName, res });
       st.history = st.history.slice(0, 30);
       save('ppb_stats', st);
+      renderBankroll();
       scheduleCloudSync();
     } else if (res === 'W') {
       Confetti.burst(100);
@@ -2277,6 +2304,7 @@
       : res === 'W'
         ? `You take all ${won.length} cards (${money(wonValue)}) into your Binder!`
         : res === 'L' ? `${oppName} takes every card. Ouch.` : 'Dead even — everyone keeps their own cards.';
+    if (streakBonus > 0) sub += ` 🔥 ${curStreak}-Win Streak Bonus: +${money(streakBonus)} (+${streakPct}%)!`;
     if (gymBonus) sub += ` Plus +${money(gymBonus)} Gym reward!`;
     if (newBadge) sub += ` Earned ${newBadge.emoji} ${newBadge.badge}!`;
     if (anteMsg) sub += anteMsg;
@@ -4413,7 +4441,25 @@
     $('#soundToggle').textContent = SFX.isOn() ? '🔊' : '🔇';
     $('#soundToggle').onclick = () => { $('#soundToggle').textContent = SFX.toggle() ? '🔊' : '🔇'; };
     $('#playerName').value = load('ppb_name', '');
-    $('#stipendBtn').onclick = () => { addBankroll(50); SFX.cash(); renderLadder(); };
+    $('#stipendBtn').onclick = () => {
+      if (getBankroll() >= 5 || Object.keys(load('ppb_binder', {})).length > 0) {
+        showToast('PokéMart Shift is only available when you are under $5 with an empty Binder!', 'info');
+        renderBankroll();
+        return;
+      }
+      const last = Number(load('ppb_bailout_ts', 0)) || 0;
+      const waitMs = 3600000 - (Date.now() - last);
+      if (waitMs > 0) {
+        const mins = Math.ceil(waitMs / 60000);
+        showToast(`Next PokéMart Shift available in ${mins} min!`, 'info');
+        return;
+      }
+      save('ppb_bailout_ts', Date.now());
+      addBankroll(25);
+      SFX.cash();
+      showToast('💼 PokéMart Shift complete! Earned +$25.00 — go rip a comeback pack!', 'win');
+      renderLadder();
+    };
     $('#signInBtn').onclick = doSignIn;
     $('#lbSignInBtn').onclick = doSignIn;
     $('#authBannerClose').onclick = () => $('#authBanner').classList.add('hidden');

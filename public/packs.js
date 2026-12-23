@@ -376,10 +376,10 @@
     gym1: 95, gym2: 110, neo1: 115, neo2: 120, neo3: 135, neo4: 150,
     ecard1: 160, ecard2: 185, ecard3: 220,
     sm9: 45, sm10: 18, sm11: 18, sm12: 24, sm115: 18,
-    swsh7: 20, swsh8: 8.5, swsh9: 7.5, swsh10: 7, swsh11: 8.5, swsh12: 7, swsh12pt5: 9,
+    swsh7: 15, swsh8: 8.5, swsh9: 7.5, swsh10: 7, swsh11: 8.5, swsh12: 7, swsh12pt5: 9,
     cel25: 9.5,
     sv1: 5, sv2: 6.5, sv3: 5.5, sv3pt5: 11, sv4: 5.5, sv4pt5: 8.5,
-    sv5: 5.5, sv6: 6.5, sv6pt5: 6, sv7: 5.5, sv8: 6.5, sv8pt5: 12,
+    sv5: 5.5, sv6: 6.5, sv6pt5: 6, sv7: 5.5, sv8: 6.5, sv8pt5: 9.5,
     sv9: 6.5, sv10: 7.5,
     me1: 6, me2: 6.5, me6: 7,
   };
