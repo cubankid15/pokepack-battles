@@ -191,6 +191,46 @@
       }
     }
     updateCostReadout();
+    renderPityMeter();
+  }
+
+  // ---------------- Hot Pack Pity Meter (Cold-Streak Protection: 8 dry packs -> Guaranteed Ultra+ Hit!) ----------------
+  const PITY_MAX = 8;
+  function getPity() { return Math.max(0, Math.min(PITY_MAX, Number(load('ppb_pity', 0)) || 0)); }
+  function setPity(v) {
+    save('ppb_pity', Math.max(0, Math.min(PITY_MAX, Math.floor(v))));
+    renderPityMeter();
+  }
+  function renderPityMeter() {
+    const p = getPity();
+    const pct = Math.round((p / PITY_MAX) * 100);
+    const hot = p >= PITY_MAX;
+    for (const [barSel, txtSel, subSel, fillSel] of [
+      ['#pityBar', '#pityText', '#pitySub', '#pityFill'],
+      ['#modePityBar', '#modePityText', '#modePitySub', '#modePityFill'],
+    ]) {
+      const bar = $(barSel);
+      if (!bar) continue;
+      bar.classList.toggle('hot-ready', hot);
+      const txt = $(txtSel), sub = $(subSel), fill = $(fillSel);
+      if (txt) txt.textContent = hot ? '🔥 HOT PACK READY! (8 / 8)' : `🔥 Hot Pack Meter: ${p} / ${PITY_MAX}`;
+      if (sub) sub.textContent = hot ? 'Next real-stakes pack guarantees an Ultra+ Hit!' : `${PITY_MAX - p} dry pack${PITY_MAX - p === 1 ? '' : 's'} left to guaranteed Ultra+ Hit`;
+      if (fill) fill.style.width = `${pct}%`;
+    }
+  }
+  function openPackWithPity(prep, isFree) {
+    if (isFree) return { pulls: P.openPack(prep), triggeredHot: false };
+    const p = getPity();
+    if (p >= PITY_MAX) {
+      setPity(0);
+      const pulls = P.openPack(prep, { hotPack: true });
+      showToast('🔥 HOT PACK TRIGGERED! Guaranteed Ultra, Illustration, or Secret Hit inside!', 'win');
+      return { pulls, triggeredHot: true };
+    }
+    const pulls = P.openPack(prep);
+    const hasHit = pulls.some((c) => ['ultra', 'illustration', 'special'].includes(c.tier) || c.price >= 10 || c.godPack);
+    setPity(hasHit ? 0 : p + 1);
+    return { pulls, triggeredHot: false };
   }
 
   function binderValue() {
@@ -1613,7 +1653,7 @@
     document.querySelectorAll('.pack').forEach((el) => el.classList.add('shake'));
 
     const prep = b.roundPreps[b.round];
-    const you = P.openPack(prep);
+    const { pulls: you, triggeredHot } = openPackWithPity(prep, b.isFree);
     const cpu = P.openPack(prep);
     b.curYou = you; b.curCpu = cpu;
     b.flippedYou = new Set(); b.flippedCpu = new Set();
@@ -1630,6 +1670,8 @@
     if (you[0]?.godPack) {
       showHitBanner('✨ GOD PACK!! ✨', { card: { name: 'Every single card is a HIT!' }, tier: 'special', price: you.reduce((a, p) => a + p.price, 0) });
       triggerDramaReveal();
+    } else if (triggeredHot) {
+      showHitBanner('🔥 HOT PACK!!', { card: { name: 'Pity Meter Full — Guaranteed Ultra+ Hit!' }, tier: 'ultra', price: you[you.length - 1]?.price || 0 });
     }
 
     if (S.cfg.flipMode === 'auto' || S.auto) {
@@ -2297,6 +2339,7 @@
     let streakBonus = 0;
     let streakPct = 0;
     let curStreak = 0;
+    let lossCashback = 0;
     if (!isFree) {
       const st = loadStats();
       st.battles++; st.spent += spent; st.pulledValue += youTotal; st.wonValue += wonValue;
@@ -2313,7 +2356,14 @@
           SFX.cash();
         }
         Confetti.burst(100);
-      } else if (res === 'L') { st.losses++; st.streak = Math.min(-1, st.streak - 1); }
+      } else if (res === 'L') {
+        st.losses++;
+        st.streak = Math.min(-1, st.streak - 1);
+        if (spent > 0) {
+          lossCashback = +(spent * 0.25).toFixed(2);
+          addBankroll(lossCashback);
+        }
+      }
       else { st.ties++; st.streak = 0; }
       st.bestStreak = Math.max(st.bestStreak, st.streak);
       if (yTop && yTop.price > (st.bestPull?.price || 0)) {
@@ -2335,6 +2385,7 @@
         ? `You take all ${won.length} cards (${money(wonValue)}) into your Binder!`
         : res === 'L' ? `${oppName} takes every card. Ouch.` : 'Dead even — everyone keeps their own cards.';
     if (streakBonus > 0) sub += ` 🔥 ${curStreak}-Win Streak Bonus: +${money(streakBonus)} (+${streakPct}%)!`;
+    if (lossCashback > 0) sub += ` 🛡️ Underdog Cashback: +${money(lossCashback)} (25% back)!`;
     if (gymBonus) sub += ` Plus +${money(gymBonus)} Gym reward!`;
     if (newBadge) sub += ` Earned ${newBadge.emoji} ${newBadge.badge}!`;
     if (anteMsg) sub += anteMsg;
@@ -3601,7 +3652,17 @@
     let bestNew = null;
     const tierOrder = { common: 0, uncommon: 1, rare: 2, holo: 3, double: 4, ultra: 5, illustration: 6, special: 7 };
     for (let k = 0; k < count; k++) {
-      const pk = b.packs[b.opened++];
+      let pk = b.packs[b.opened++];
+      if (!b.isFree) {
+        if (getPity() >= PITY_MAX && S.modes.prep) {
+          setPity(0);
+          pk = P.openPack(S.modes.prep, { hotPack: true });
+          showToast('🔥 HOT PACK TRIGGERED in Booster Box! Guaranteed Ultra+ Hit!', 'win');
+        } else {
+          const hasHit = pk.some((c) => ['ultra', 'illustration', 'special'].includes(c.tier) || c.price >= 10 || c.godPack);
+          setPity(hasHit ? 0 : getPity() + 1);
+        }
+      }
       b.lastPack = pk;
       let pkVal = 0, topTier = 'common';
       for (const p of pk) {
@@ -3722,7 +3783,7 @@
       if (unitCost > 0) addBankroll(-unitCost);
       h.spent += unitCost;
       h.packsOpened++;
-      const pk = P.openPack(prep);
+      const { pulls: pk } = openPackWithPity(prep, isFree);
       if (!isFree) recordQuest('packs', 1);
       for (const p of pk) {
         h.totalVal += p.price;
@@ -3822,7 +3883,8 @@
     const st = getDailyState();
     const nextStreak = st.packClaimed ? st.streak : st.streak + 1;
     const streakBonus = Math.min(50, nextStreak * 10);
-    $('#dailyStreakText').textContent = `🔥 Login Streak: ${st.streak} day${st.streak === 1 ? '' : 's'} · Daily Streak Bonus: +${money(streakBonus)}`;
+    const bCount = st.bountiesClaimed || 0;
+    $('#dailyStreakText').textContent = `🔥 Login Streak: ${st.streak} day${st.streak === 1 ? '' : 's'} · Daily Bonus: +${money(streakBonus)} · 🔄 Bounties Claimed Today: ${bCount}`;
     $('#dailyDropBox').innerHTML = st.packClaimed
       ? `<div>
           <div style="font-weight:900;font-size:16px;color:var(--win)">✅ Today's Mystery Pack Claimed!</div>
@@ -3918,13 +3980,21 @@
     const st = getDailyState();
     const q = st.quests[idx];
     if (!q || q.claimed || q.progress < q.target) return;
-    q.claimed = true;
+    const reward = q.reward;
+    const doneTitle = q.title;
+    st.bountiesClaimed = (st.bountiesClaimed || 0) + 1;
+    // Immediately refresh with a fresh Endless Bounty Quest!
+    const activeIds = new Set(st.quests.map((x, i) => (i === idx ? null : x.id)).filter(Boolean));
+    const candidates = P.DAILY_QUEST_POOL.filter((x) => !activeIds.has(x.id) && x.id !== q.id);
+    const pool = candidates.length ? candidates : P.DAILY_QUEST_POOL.filter((x) => x.id !== q.id);
+    const nextQ = pool[Math.floor(Math.random() * pool.length)] || P.DAILY_QUEST_POOL[0];
+    st.quests[idx] = { ...nextQ, progress: 0, claimed: false };
     save('ppb_daily', st);
-    addBankroll(q.reward);
+    addBankroll(reward);
     SFX.cash();
     Confetti.burst(45);
     updateDailyDot();
-    showToast(`Claimed +${money(q.reward)} for "${q.title}"!`, 'win');
+    showToast(`Claimed +${money(reward)} for "${doneTitle}"! 🔄 New Bounty: "${nextQ.title}"`, 'win');
     renderDailyModal();
   }
 
@@ -4408,6 +4478,173 @@
     $('#flexModal').classList.remove('hidden');
   }
 
+  // ---------------- Higher or Lower TCGplayer Price Guess (Free Cash Mini-Game!) ----------------
+  const GUESS_STATE = { pool: [], loading: false, pair: null, answered: false, streak: 0, earned: 0 };
+
+  function loadGuessStats() {
+    return load('ppb_guess_stats', { best: 0, totalEarned: 0, right: 0, total: 0 });
+  }
+
+  function renderGuessHud() {
+    const gs = loadGuessStats();
+    const s = GUESS_STATE.streak;
+    if ($('#guessStreak')) $('#guessStreak').textContent = s > 0 ? `🔥 ${s}` : '0';
+    if ($('#guessBest')) $('#guessBest').textContent = String(gs.best || 0);
+    if ($('#guessEarned')) $('#guessEarned').textContent = money(GUESS_STATE.earned);
+    const mod = s % 10;
+    const nextTxt = mod < 5 ? `${Math.floor(s / 10) * 10 + 5}W (+$25)` : `${Math.floor(s / 10) * 10 + 10}W (+$60)`;
+    if ($('#guessNextBonus')) $('#guessNextBonus').textContent = nextTxt;
+  }
+
+  async function initPriceGuess() {
+    renderGuessHud();
+    if (GUESS_STATE.pair && !GUESS_STATE.answered) return;
+    if (!GUESS_STATE.pool.length && !GUESS_STATE.loading) {
+      GUESS_STATE.loading = true;
+      $('#guessStage').innerHTML = '<div class="empty"><span class="spinner"></span>Shuffling real TCGplayer cards…</div>';
+      try {
+        const candidateIds = ['sv3pt5', 'sv8pt5', 'sv8', 'sv10', 'swsh7', 'me1', 'me55', 'base1']
+          .filter((id) => S.sets.some((s) => s.id === id));
+        const toLoad = candidateIds.length ? candidateIds.slice(0, 6) : S.sets.slice(0, 3).map((s) => s.id);
+        const preps = await Promise.all(toLoad.map((id) => getPreparedSet(id).catch(() => null)));
+        const pool = [];
+        for (const prep of preps) {
+          if (!prep) continue;
+          for (const c of prep.cards) {
+            if (!c.images?.small || !(c.pN >= 0.4)) continue;
+            if (!c.pNInfo?.source?.startsWith('TCGplayer')) continue;
+            pool.push({
+              id: c.id,
+              name: c.name,
+              number: c.number,
+              rarity: c.displayRarity || c.rarity || '',
+              tier: c.tier,
+              setName: prep.set.name,
+              price: c.pN,
+              img: c.images.small,
+              large: c.images.large || c.images.small,
+              tcgUrl: c.tcgUrl,
+            });
+          }
+        }
+        GUESS_STATE.pool = pool;
+      } finally {
+        GUESS_STATE.loading = false;
+      }
+    }
+    if (GUESS_STATE.pool.length < 2) {
+      $('#guessStage').innerHTML = '<div class="empty">Still loading card sets — pick any set on Pack Battle and try again!</div>';
+      return;
+    }
+    nextGuessPair();
+  }
+
+  function nextGuessPair() {
+    const pool = GUESS_STATE.pool;
+    if (pool.length < 2) return;
+    // Prefer interesting, memorable matchups ($2+ cards mixed with chases & surprises)
+    const spicy = pool.filter((c) => c.price >= 2.5);
+    const pickFrom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    let a = null, b = null;
+    for (let tries = 0; tries < 40; tries++) {
+      const ca = spicy.length >= 10 && Math.random() < 0.78 ? pickFrom(spicy) : pickFrom(pool);
+      const cb = spicy.length >= 10 && Math.random() < 0.78 ? pickFrom(spicy) : pickFrom(pool);
+      if (!ca || !cb || ca.id === cb.id) continue;
+      const hi = Math.max(ca.price, cb.price), lo = Math.min(ca.price, cb.price);
+      // Keep prices clearly distinguishable (at least 25% apart and $0.50+ difference)
+      // and avoid boring $0.50 vs $2000 blowouts every single turn (cap ratio most of the time)
+      const ratio = hi / Math.max(0.01, lo);
+      if (hi - lo >= 0.5 && ratio >= 1.25 && (ratio <= 14 || tries > 20)) {
+        a = ca; b = cb; break;
+      }
+    }
+    if (!a || !b) { a = pool[0]; b = pool[1]; }
+    GUESS_STATE.pair = [a, b];
+    GUESS_STATE.answered = false;
+    $('#guessBanner')?.classList.add('hidden');
+    $('#guessNextBtn')?.classList.add('hidden');
+    renderGuessPair();
+  }
+
+  function renderGuessPair(pickedIdx = null) {
+    const pair = GUESS_STATE.pair;
+    if (!pair) return;
+    const revealed = GUESS_STATE.answered;
+    const winIdx = pair[0].price >= pair[1].price ? 0 : 1;
+    const cardBlock = (c, idx) => {
+      const hc = holoTierClass(c.price, c.tier);
+      let stateCls = '';
+      if (revealed) {
+        if (idx === winIdx) stateCls = 'g-win';
+        else if (idx === pickedIdx) stateCls = 'g-wrong';
+        else stateCls = 'g-dim';
+      }
+      return `<button type="button" class="guess-card ${stateCls}" data-gidx="${idx}" ${revealed ? 'disabled' : ''}>
+        <div class="guess-img-wrap ${hc ? 'foil-tilt ' + hc : ''}">
+          <img src="${img(c.large || c.img)}" alt="${esc(c.name)}" />
+        </div>
+        <div class="guess-meta">
+          <div class="gm-name">${esc(c.name)} <span class="muted">#${esc(c.number)}</span></div>
+          <div class="gm-sub">${esc(c.setName)} · ${esc(c.rarity)}</div>
+          <div class="gm-price ${revealed ? 'show' : ''}">${revealed ? `${money(c.price)}${idx === winIdx ? ' 👑 HIGHER' : ''}` : 'Tap if HIGHER ↑'}</div>
+        </div>
+      </button>`;
+    };
+    $('#guessStage').innerHTML = `${cardBlock(pair[0], 0)}<div class="guess-vs">VS</div>${cardBlock(pair[1], 1)}`;
+    if (!revealed) {
+      $('#guessStage').querySelectorAll('[data-gidx]').forEach((btn) => {
+        btn.onclick = () => pickGuessCard(+btn.dataset.gidx);
+      });
+    }
+  }
+
+  function pickGuessCard(idx) {
+    if (GUESS_STATE.answered || !GUESS_STATE.pair) return;
+    GUESS_STATE.answered = true;
+    const [a, b] = GUESS_STATE.pair;
+    const winIdx = a.price >= b.price ? 0 : 1;
+    const correct = idx === winIdx;
+    const gs = loadGuessStats();
+    gs.total = (gs.total || 0) + 1;
+    const banner = $('#guessBanner');
+    if (correct) {
+      gs.right = (gs.right || 0) + 1;
+      GUESS_STATE.streak++;
+      if (GUESS_STATE.streak > (gs.best || 0)) gs.best = GUESS_STATE.streak;
+      let payout = 6;
+      let milestoneTxt = '';
+      if (GUESS_STATE.streak % 10 === 0) {
+        payout += 60;
+        milestoneTxt = ` 🏆 ${GUESS_STATE.streak}-STREAK MEGA BONUS (+$60.00)!!`;
+        Confetti.burst(130);
+      } else if (GUESS_STATE.streak % 5 === 0) {
+        payout += 25;
+        milestoneTxt = ` 🔥 ${GUESS_STATE.streak}-STREAK BONUS (+$25.00)!`;
+        Confetti.burst(80);
+      }
+      GUESS_STATE.earned += payout;
+      gs.totalEarned = +((gs.totalEarned || 0) + payout).toFixed(2);
+      addBankroll(payout);
+      SFX.cash();
+      if (banner) {
+        banner.className = 'guess-banner win';
+        banner.textContent = `✅ Spot on! Earned +${money(payout)}!${milestoneTxt}`;
+      }
+    } else {
+      const lostStreak = GUESS_STATE.streak;
+      GUESS_STATE.streak = 0;
+      SFX.flip();
+      if (banner) {
+        banner.className = 'guess-banner lose';
+        banner.textContent = `❌ ${GUESS_STATE.pair[winIdx].name} (${money(GUESS_STATE.pair[winIdx].price)}) was higher!${lostStreak >= 2 ? ` Streak of ${lostStreak} ended.` : ''}`;
+      }
+    }
+    save('ppb_guess_stats', gs);
+    renderGuessHud();
+    renderGuessPair(idx);
+    $('#guessNextBtn')?.classList.remove('hidden');
+  }
+
   function setBattleSubUI(sub) {
     S.battleSub = sub;
     $('#battleSubPick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bs === sub));
@@ -4417,7 +4654,9 @@
     $('#arena').classList.toggle('hidden', !inPacks || (!S.battle && (!S.net.room || S.net.room.status === 'lobby')));
     $('#clashPanel')?.classList.toggle('hidden', sub !== 'clash');
     $('#tradePanel')?.classList.toggle('hidden', sub !== 'trade');
+    $('#guessPanel')?.classList.toggle('hidden', sub !== 'guess');
     if (sub === 'clash') renderClashView();
+    if (sub === 'guess') initPriceGuess();
   }
 
   // ---------------- Interactive 3D Slab Turning & Calm Foil Tilt ----------------
@@ -4676,8 +4915,9 @@
       syncStackClasses();
     });
 
-    // Battle Sub-Modes (Pack Battle / 3v3 Binder Clash / Live Trade Center)
+    // Battle Sub-Modes (Pack Battle / Price Guess / 3v3 Binder Clash / Live Trade Center)
     seg('#battleSubPick', 'bs', setBattleSubUI);
+    $('#guessNextBtn')?.addEventListener('click', nextGuessPair);
     $('#clashAutoPickBtn')?.addEventListener('click', autoPickClash);
     $('#clashStartBtn')?.addEventListener('click', runClashBattle);
     $('#clashRematchBtn')?.addEventListener('click', runClashBattle);

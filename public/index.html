@@ -57,6 +57,7 @@
       <div class="battle-subnav">
         <div class="seg" id="battleSubPick">
           <button data-bs="packs" class="on">⚔️ Pack Battle</button>
+          <button data-bs="guess">🎯 Price Guess (+$)</button>
           <button data-bs="clash">⚡ 3v3 Binder Clash</button>
           <button data-bs="trade">🤝 Live Trade Center</button>
         </div>
@@ -137,6 +138,10 @@
             <span class="muted small">Pack price: <b id="packCostReadout">$5.00</b> · Entry total: <b id="entryTotalReadout">$15.00</b></span>
             <span id="riskPill" class="pill risk-pill hidden">⚡ High Volatility</span>
             <span id="godPackHint" class="pill god-pill">✨ God Packs Active</span>
+          </div>
+          <div id="pityBar" class="pity-bar" title="Every real-stakes dry pack charges your Hot Pack Meter — at 8/8 your next pack is a guaranteed Ultra, Illustration, or Secret Rare hit!">
+            <div class="pity-head"><span id="pityText">🔥 Hot Pack Meter: 0 / 8</span><span id="pitySub" class="muted small">8 dry packs = Guaranteed Ultra+ Hit</span></div>
+            <div class="pity-track"><div id="pityFill" class="pity-fill" style="width:0%"></div></div>
           </div>
 
           <div id="cpuControls">
@@ -358,6 +363,29 @@
           <div id="tradeBinderGrid" class="binder-grid"></div>
         </div>
       </div>
+
+      <!-- HIGHER OR LOWER TCGPLAYER PRICE GUESS (FREE CASH MINI-GAME!) -->
+      <div id="guessPanel" class="panel hidden">
+        <div class="modes-head">
+          <div>
+            <h1>🎯 Card Shop Appraiser — Higher or Lower</h1>
+            <p class="muted">Free to play even at <b>$0</b>! Tap whichever real Pokémon card sells for <b>MORE</b> on TCGplayer to earn cash: <b>+$6 / guess</b> · <b>+$25</b> at 5-streak · <b>+$60</b> at 10-streak!</p>
+          </div>
+        </div>
+        <div id="guessHud" class="guess-hud">
+          <div class="gh-stat"><span class="k">Streak</span><b id="guessStreak">0</b></div>
+          <div class="gh-stat"><span class="k">Best Streak</span><b id="guessBest">0</b></div>
+          <div class="gh-stat"><span class="k">Earned</span><b id="guessEarned" style="color:var(--win)">$0.00</b></div>
+          <div class="gh-stat"><span class="k">Next Bonus</span><b id="guessNextBonus" style="color:var(--yellow)">5W (+$25)</b></div>
+        </div>
+        <div id="guessStage" class="guess-stage">
+          <div class="empty"><span class="spinner"></span>Loading TCGplayer card deck…</div>
+        </div>
+        <div id="guessBanner" class="guess-banner hidden"></div>
+        <div class="modal-actions" style="margin-top:14px">
+          <button id="guessNextBtn" class="btn primary hidden">Next Pair →</button>
+        </div>
+      </div>
     </section>
 
     <!-- ================= BOOSTER BOX, CHASE HUNT & VAULT VIEW ================= -->
@@ -393,6 +421,11 @@
             <span>Target Chase Card</span>
             <select id="huntTargetSelect"></select>
           </label>
+        </div>
+
+        <div id="modePityBar" class="pity-bar" style="margin-bottom:12px" title="Every real-stakes dry pack charges your Hot Pack Meter — at 8/8 your next pack is a guaranteed Ultra, Illustration, or Secret Rare hit!">
+          <div class="pity-head"><span id="modePityText">🔥 Hot Pack Meter: 0 / 8</span><span id="modePitySub" class="muted small">8 dry packs = Guaranteed Ultra+ Hit</span></div>
+          <div class="pity-track"><div id="modePityFill" class="pity-fill" style="width:0%"></div></div>
         </div>
 
         <div id="modeChasesWrap" class="chases-wrap mode-chases hidden">
@@ -704,8 +737,8 @@
       </div>
 
       <div class="welcome-tips">
-        <span>🎁 <b>Daily Freebies:</b> Claim a free Daily Mystery Pack &amp; 3 cash Quests every day!</span>
-        <span>💼 <b>Never Stuck:</b> Hit $0 with an empty Binder? Claim a free <b>+$25 PokéMart Shift</b> bailout.</span>
+        <span>🎯 <b>Need Cash?</b> Play <b>Price Guess (+$)</b> or <b>3v3 Binder Clash (+$35)</b> free anytime — even at $0!</span>
+        <span>🔥 <b>Cold-Streak Protection:</b> 8 dry packs charge a guaranteed <b>Hot Pack</b>, losing battles gives <b>25% cashback</b>, and <b>Daily Bounties</b> refresh endlessly.</span>
         <span>☁️ <b>Save &amp; Rank:</b> Sign in with Google anytime to sync your collection &amp; hit the Leaderboard.</span>
       </div>
 

@@ -681,10 +681,22 @@
     }
     const rarePulls = [];
     for (let i = 0; i < L.r; i++) {
-      const rt = weightedPick(prep.rareWeights);
+      let rt;
+      if (opts.hotPack) {
+        const hotW = {};
+        for (const t of ['special', 'illustration', 'ultra']) {
+          if (prep.pools[t]?.length && prep.rareWeights[t] > 0) hotW[t] = prep.rareWeights[t];
+        }
+        if (!Object.keys(hotW).length && prep.pools.holo?.length) hotW.holo = 1;
+        rt = Object.keys(hotW).length ? weightedPick(hotW) : weightedPick(prep.rareWeights);
+      } else {
+        rt = weightedPick(prep.rareWeights);
+      }
       const pool = poolOr(rt);
       const c = rt === 'special' ? pickWeightedCard(pool) : pick(pool);
-      rarePulls.push(packCard(c, false, true, setName, false));
+      const cardObj = packCard(c, false, true, setName, false);
+      if (opts.hotPack) cardObj.hotPack = true;
+      rarePulls.push(cardObj);
     }
     // Always keep the rare/hit slot dead last for maximum TCG Pocket-style final-card suspense!
     // If a reverse holo happens to outprice a standard rare, keep rareSlot on the true final card.
