@@ -1358,8 +1358,8 @@
         peekCard = null;
         pc.el.classList.remove('peeling-slow', 'peeking');
         pc.el.style.removeProperty('--peel');
-        // Quick tap OR dragged past 38% reveals the final hit; gentle tease (<38%) snaps back so you can peek again!
-        if (pc.moved < 14 || pc.pct >= 38) {
+        // Quick tap OR dragged past 26% reveals the final hit; gentle tease (<26%) snaps back so you can peek again!
+        if (pc.moved < 14 || pc.pct >= 26) {
           handleManualFlip(pc.idx);
         }
       }
@@ -4574,7 +4574,7 @@
         acc += s.weight;
         const midDeg = ((start + acc) / 2) * 3.6;
         stops.push(`${s.color} ${start}% ${acc}%`);
-        labels.push(`<div class="wheel-lbl" style="transform:translate(-50%,-50%) rotate(${midDeg.toFixed(1)}deg) translateY(-102px)"><span>${s.emoji} ${esc(s.short)}</span></div>`);
+        labels.push(`<div class="wheel-lbl" style="transform:translate(-50%,-50%) rotate(${midDeg.toFixed(1)}deg) translateY(-82px)"><span>${s.emoji} ${esc(s.short)}</span></div>`);
       }
       wheelEl.style.background = `conic-gradient(${stops.join(', ')})`;
       wheelEl.innerHTML = labels.join('');
