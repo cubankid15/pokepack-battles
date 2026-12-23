@@ -464,21 +464,14 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .card .tag .r { display: block; font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .rev { position: absolute; top: 4px; left: 4px; z-index: 2; font-size: 10px; font-weight: 800; padding: 2px 5px; border-radius: 4px; background: rgba(0,0,0,.78); color: #cfe; }
 
-.card.flipped.t-rare .front { box-shadow: 0 0 0 2px var(--t-rare), 0 0 14px var(--t-rare); }
-.card.flipped.t-holo .front { box-shadow: 0 0 0 2px var(--t-holo), 0 0 18px var(--t-holo); }
-.card.flipped.t-double .front { box-shadow: 0 0 0 2px var(--t-double), 0 0 20px var(--t-double); }
-.card.flipped.t-ultra .front { box-shadow: 0 0 0 3px var(--t-ultra), 0 0 26px var(--t-ultra); }
-.card.flipped.t-illustration .front { box-shadow: 0 0 0 3px var(--t-illustration), 0 0 30px var(--t-illustration); }
-.card.flipped.t-special .front { box-shadow: 0 0 0 3px var(--t-special), 0 0 40px var(--t-special); animation: pulse 1.4s ease-in-out infinite; }
+.card.flipped.t-rare .front { box-shadow: 0 0 0 1.5px rgba(110,168,255,.45); }
+.card.flipped.t-holo .front { box-shadow: 0 0 0 1.5px rgba(155,140,255,.55); }
+.card.flipped.t-double .front { box-shadow: 0 0 0 2px var(--t-double); }
+.card.flipped.t-ultra .front { box-shadow: 0 0 0 2.5px var(--t-ultra), 0 0 22px rgba(255,165,60,.45); }
+.card.flipped.t-illustration .front { box-shadow: 0 0 0 2.5px var(--t-illustration), 0 0 24px rgba(126,249,255,.45); }
+.card.flipped.t-special .front { box-shadow: 0 0 0 3px #ffd84a, 0 0 38px rgba(255,216,74,.75), 0 0 20px rgba(255,111,216,.55); animation: pulseSecret 1.6s ease-in-out infinite; }
 .card.flipped.big-hit .tag { color: var(--win); }
-@keyframes pulse { 50% { box-shadow: 0 0 0 3px var(--t-special), 0 0 60px var(--t-special); } }
-.card.flipped .front::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: 0;
-  background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.55) 45%, rgba(120,200,255,.4) 52%, transparent 65%);
-  background-size: 250% 250%;
-}
-.card.flipped.shine .front::after { opacity: .9; animation: shine 2.2s ease-in-out infinite; }
-@keyframes shine { 0% { background-position: 100% 100%; } 100% { background-position: 0% 0%; } }
+@keyframes pulseSecret { 50% { box-shadow: 0 0 0 3px #fff3b0, 0 0 56px rgba(255,216,74,.95), 0 0 30px rgba(126,249,255,.7); } }
 
 .hit-banner {
   position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%) scale(.6); z-index: 45; pointer-events: none;
@@ -1159,61 +1152,84 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .bsh-cgc-p { background: #0e0d0a; color: #ffd84a; border: 2px solid #ffd84a; }
 .bsh-tag { background: rgba(10,30,42,.82); color: #8af7ff; border: 1.5px solid #8af7ff; font-family: ui-monospace, SFMono-Regular, monospace; }
 
-/* ---------- Tiered High-Value Raw Card Holographic & Shiny Foil Effects ---------- */
-.holo-foil, .holo-prism, .holo-sir, .holo-grail { position: relative; overflow: hidden; }
-.holo-foil::after, .holo-prism::after, .holo-sir::after, .holo-grail::after {
+/* ---------- Two-Tier Holographic Foil: Ultra+ Only (holo-ultra vs Super-Shiny holo-secret) ---------- */
+.holo-ultra, .holo-secret { position: relative; overflow: hidden; }
+.holo-ultra::after, .holo-secret::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 4;
+}
+
+/* Tier 1 (Ultra & Illustration Rares): Clean Prismatic Rainbow Sheen */
+.holo-ultra::after {
   mix-blend-mode: color-dodge;
+  opacity: .78;
+  background: linear-gradient(
+    120deg,
+    transparent 16%,
+    rgba(255,110,195,.32) 32%,
+    rgba(255,232,105,.34) 46%,
+    rgba(105,245,255,.36) 60%,
+    rgba(175,125,255,.28) 74%,
+    transparent 88%
+  );
+  background-size: 250% 250%;
+  animation: holoUltraSweep 3.4s ease-in-out infinite;
 }
-/* Tier 1: Standard Holo / Reverse / $3+ */
-.holo-foil::after {
-  background: linear-gradient(125deg, transparent 22%, rgba(255,255,255,.30) 44%, rgba(160,235,255,.22) 52%, transparent 74%);
-  background-size: 230% 230%; animation: holoSweep 3.8s ease-in-out infinite;
+@keyframes holoUltraSweep {
+  0% { background-position: 0% 0%; }
+  50% { background-position: 100% 100%; }
+  100% { background-position: 0% 0%; }
 }
-/* Tier 2: Big Hit $10+ / Ultra Rare — Prismatic Rainbow Sheen */
-.holo-prism::after {
-  background: linear-gradient(120deg, transparent 10%, rgba(255,95,180,.34) 28%, rgba(255,230,90,.36) 44%, rgba(95,245,255,.38) 60%, rgba(180,120,255,.32) 74%, transparent 90%);
-  background-size: 260% 260%; animation: holoSweep 3.1s ease-in-out infinite;
+
+/* Tier 2 (Secret Rares / SIR / Hyper / Gold / RGB Rare): Super-Shiny Diamond & Gold Prismatic Etched Foil */
+.holo-secret {
+  box-shadow: 0 0 28px rgba(255,216,74,.65), 0 0 18px rgba(255,105,220,.48), inset 0 0 0 1.5px rgba(255,236,140,.75);
 }
-/* Tier 3: Monster Hit $30+ / Illustration / Special — Etched SIR Foil + Sparkle */
-.holo-sir {
-  box-shadow: 0 0 22px rgba(255,111,216,.42), 0 0 10px rgba(126,249,255,.32);
-}
-.holo-sir::after {
+.holo-secret::after {
+  mix-blend-mode: color-dodge;
+  opacity: .96;
   background:
-    radial-gradient(circle at 22% 28%, rgba(255,255,255,.65) 0 1.5px, transparent 3px),
-    radial-gradient(circle at 76% 64%, rgba(255,240,140,.7) 0 1.8px, transparent 3.5px),
-    radial-gradient(circle at 58% 22%, rgba(126,249,255,.65) 0 1.5px, transparent 3px),
-    repeating-linear-gradient(132deg, rgba(255,255,255,.07) 0 2px, transparent 2px 5px),
-    linear-gradient(118deg, transparent 6%, rgba(255,80,190,.42) 24%, rgba(255,228,80,.46) 42%, rgba(90,250,255,.46) 58%, rgba(175,115,255,.42) 76%, transparent 94%);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 280% 280%;
-  animation: holoSweep 2.6s ease-in-out infinite;
+    radial-gradient(circle at 18% 20%, rgba(255,255,255,.95) 0 2px, transparent 5px),
+    radial-gradient(circle at 82% 26%, rgba(255,238,120,.95) 0 2.2px, transparent 5.5px),
+    radial-gradient(circle at 30% 68%, rgba(130,252,255,.92) 0 2px, transparent 5px),
+    radial-gradient(circle at 74% 76%, rgba(255,135,230,.92) 0 2.2px, transparent 5.5px),
+    radial-gradient(circle at 52% 44%, rgba(255,255,255,.9) 0 1.8px, transparent 4.5px),
+    radial-gradient(circle at 64% 14%, rgba(255,225,95,.88) 0 1.6px, transparent 4px),
+    repeating-linear-gradient(128deg, rgba(255,238,150,.14) 0 1.5px, transparent 1.5px 4.5px),
+    linear-gradient(
+      112deg,
+      rgba(255,216,74,.20) 0%,
+      rgba(255,75,200,.58) 20%,
+      rgba(255,248,155,.72) 38%,
+      rgba(80,252,255,.64) 54%,
+      rgba(190,110,255,.58) 70%,
+      rgba(255,232,110,.68) 86%,
+      rgba(255,110,215,.30) 100%
+    );
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 320% 320%;
+  animation: holoSecretSweep 2.1s ease-in-out infinite;
 }
-/* Tier 4: $100+ Grail Raw Card — Gold-Trimmed Diamond Prismatic Foil */
-.holo-grail {
-  box-shadow: 0 0 32px rgba(255,216,74,.62), 0 0 18px rgba(255,111,216,.45);
+@keyframes holoSecretSweep {
+  0% { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0% 0%; filter: brightness(1); }
+  50% { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 100% 100%; filter: brightness(1.14); }
+  100% { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0% 0%; filter: brightness(1); }
 }
-.holo-grail::after {
-  background:
-    radial-gradient(circle at 20% 22%, rgba(255,255,255,.85) 0 2px, transparent 4px),
-    radial-gradient(circle at 80% 34%, rgba(255,232,100,.85) 0 2px, transparent 4px),
-    radial-gradient(circle at 36% 74%, rgba(130,250,255,.8) 0 2px, transparent 4px),
-    radial-gradient(circle at 72% 80%, rgba(255,140,225,.8) 0 1.8px, transparent 4px),
-    repeating-linear-gradient(128deg, rgba(255,228,110,.12) 0 2px, transparent 2px 5px),
-    linear-gradient(115deg, rgba(255,216,74,.22), rgba(255,90,200,.48) 25%, rgba(255,244,140,.58) 44%, rgba(95,250,255,.52) 62%, rgba(190,120,255,.46) 80%, rgba(255,216,74,.25));
-  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 300% 300%;
-  animation: holoSweep 2.2s ease-in-out infinite;
+.foil-tilt.holo-secret.tilting::before {
+  opacity: .95;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.92) 0%, rgba(255,232,110,.62) 22%, rgba(126,249,255,.48) 42%, rgba(255,105,215,.38) 60%, transparent 78%);
 }
-@keyframes holoSweep { 0% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } 100% { background-position: 0% 0%; } }
 
 .raw-zoom-card {
   width: 268px; max-width: 100%; border-radius: 13px; padding: 3px;
   background: linear-gradient(145deg, rgba(255,255,255,.32), rgba(255,216,74,.18), rgba(126,249,255,.28));
 }
+.raw-zoom-card.holo-secret {
+  padding: 4px;
+  background: linear-gradient(135deg, #ffe680, #ff7ae0 36%, #7ef9ff 68%, #ffd84a);
+  box-shadow: 0 0 42px rgba(255,216,74,.65), 0 0 24px rgba(255,111,216,.48);
+}
 .raw-zoom-card img { width: 100%; display: block; border-radius: 11px; aspect-ratio: 63/88; object-fit: cover; }
-.bcard.raw-holo-prism { border-color: rgba(145,190,255,.62); }
-.bcard.raw-holo-sir { border-color: rgba(255,120,220,.72); box-shadow: 0 0 18px rgba(255,120,220,.26); }
-.bcard.raw-holo-grail { border-color: #ffd84a; box-shadow: 0 0 24px rgba(255,216,74,.44); background: linear-gradient(180deg, #1d180a, var(--bg2)); }
+.bcard.raw-holo-ultra { border-color: rgba(145,195,255,.65); box-shadow: 0 0 14px rgba(130,185,255,.2); }
+.bcard.raw-holo-secret { border-color: #ffd84a; box-shadow: 0 0 24px rgba(255,216,74,.48), 0 0 14px rgba(255,111,216,.28); background: linear-gradient(180deg, #1f1908, var(--bg2)); }
 
 /* ---------- Risk/Reward Volatility Pills & Live Pack Profit Badge ---------- */
 .risk-pill { font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px; }

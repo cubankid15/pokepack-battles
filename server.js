@@ -129,9 +129,9 @@ function normalizeTcgdexCard(setId, raw) {
   const num = String(raw.localId || '').replace(/^0+(?=\d)/, '') || String(raw.localId || '');
   const tcgRaw = raw.pricing?.tcgplayer;
   let tcgplayer = undefined;
+  let productId = null;
   if (tcgRaw && typeof tcgRaw === 'object') {
     const prices = {};
-    let productId = null;
     for (const [k, v] of Object.entries(tcgRaw)) {
       if (k === 'unit' || k === 'updated' || !v || typeof v !== 'object') continue;
       if (!productId && v.productId) productId = v.productId;
@@ -173,9 +173,15 @@ function normalizeTcgdexCard(setId, raw) {
     }
   }
   const imgBase = raw.image || '';
-  const images = imgBase
-    ? { small: `${imgBase}/low.webp`, large: `${imgBase}/high.webp` }
-    : { small: `${IMG_HOST}/${setId}/${num}.png`, large: `${IMG_HOST}/${setId}/${num}_hires.png` };
+  const useTcgCdn = productId && (!imgBase || /^[A-Z]$/i.test(num) || /rgb rare/i.test(rarity));
+  const images = useTcgCdn
+    ? {
+        small: `https://product-images.tcgplayer.com/fit-in/437x437/${productId}.jpg`,
+        large: `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_in_1000x1000.jpg`,
+      }
+    : imgBase
+      ? { small: `${imgBase}/low.webp`, large: `${imgBase}/high.webp` }
+      : { small: `${IMG_HOST}/${setId}/${num}.png`, large: `${IMG_HOST}/${setId}/${num}_hires.png` };
   return {
     id: `${setId}-${num}`,
     name: raw.name || 'Unknown',
@@ -296,7 +302,9 @@ const prefetched = new Set();
 function prefetchImages(cards) {
   if (process.env.K_SERVICE) return;
   const queue = cards
-    .map(c => (c.images?.small || '').replace(IMG_HOST + '/', ''))
+    .map(c => c.images?.small || '')
+    .filter(u => u.startsWith(IMG_HOST + '/'))
+    .map(u => u.slice(IMG_HOST.length + 1))
     .filter(rel => rel && !prefetched.has(rel));
   queue.forEach(rel => prefetched.add(rel));
   const worker = async () => {

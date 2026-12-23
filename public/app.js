@@ -58,7 +58,33 @@
   const $ = (sel) => document.querySelector(sel);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const money = (n) => '$' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const img = (u) => (u || '').replace('https://images.pokemontcg.io/', '/img/');
+  const KNOWN_IMG_FIX = {
+    'https://assets.tcgdex.net/en/me/30th/B/low.webp': 'https://product-images.tcgplayer.com/fit-in/437x437/717609.jpg',
+    'https://assets.tcgdex.net/en/me/30th/B/high.webp': 'https://tcgplayer-cdn.tcgplayer.com/product/717609_in_1000x1000.jpg',
+    'https://assets.tcgdex.net/en/me/30th/G/low.webp': 'https://product-images.tcgplayer.com/fit-in/437x437/717608.jpg',
+    'https://assets.tcgdex.net/en/me/30th/G/high.webp': 'https://tcgplayer-cdn.tcgplayer.com/product/717608_in_1000x1000.jpg',
+    'https://assets.tcgdex.net/en/me/30th/R/low.webp': 'https://product-images.tcgplayer.com/fit-in/437x437/717607.jpg',
+    'https://assets.tcgdex.net/en/me/30th/R/high.webp': 'https://tcgplayer-cdn.tcgplayer.com/product/717607_in_1000x1000.jpg',
+  };
+  const fallbackImgMap = new Map();
+  const img = (u) => {
+    if (!u) return '';
+    if (KNOWN_IMG_FIX[u]) return KNOWN_IMG_FIX[u];
+    return u.replace('https://images.pokemontcg.io/', '/img/');
+  };
+  function registerCardFallbacks(cards) {
+    if (!Array.isArray(cards)) return;
+    for (const c of cards) {
+      const pid = (c.tcgUrl || c.tcgplayer?.url || '').match(/\/product\/(\d+)/)?.[1];
+      if (!pid) continue;
+      const sm = img(c.images?.small);
+      const lg = img(c.images?.large);
+      const fbSm = `https://product-images.tcgplayer.com/fit-in/437x437/${pid}.jpg`;
+      const fbLg = `https://tcgplayer-cdn.tcgplayer.com/product/${pid}_in_1000x1000.jpg`;
+      if (sm && sm !== fbSm) fallbackImgMap.set(sm, fbSm);
+      if (lg && lg !== fbLg) fallbackImgMap.set(lg, fbLg);
+    }
+  }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -311,10 +337,17 @@
   document.addEventListener('error', (e) => {
     const el = e.target;
     if (!(el instanceof HTMLImageElement) || !el.getAttribute('src')) return;
+    const rawSrc = el.getAttribute('src');
+    const baseSrc = rawSrc.split('?')[0];
+    const tcgFb = fallbackImgMap.get(baseSrc);
+    if (tcgFb && !el.dataset.tcgFallback && baseSrc !== tcgFb) {
+      el.dataset.tcgFallback = '1';
+      el.src = tcgFb;
+      return;
+    }
     if (!el.dataset.retried) {
       el.dataset.retried = '1';
-      const src = el.getAttribute('src');
-      setTimeout(() => { el.src = src + (src.includes('?') ? '&' : '?') + 'r=' + Date.now(); }, 700);
+      setTimeout(() => { el.src = rawSrc + (rawSrc.includes('?') ? '&' : '?') + 'r=' + Date.now(); }, 700);
     } else {
       el.style.visibility = 'hidden';
     }
@@ -452,6 +485,7 @@
     const raw = await api('/api/cards/' + encodeURIComponent(setId));
     if (!raw.length) throw new Error('No cards in set');
     const prep = P.prepareSet(set, raw);
+    registerCardFallbacks(prep.cards);
     S.prepCache.set(setId, prep);
     return prep;
   }
@@ -632,7 +666,8 @@
     grid.classList.toggle('expanded', !!expanded);
     grid.innerHTML = visible.map((ch, i) => {
       const isTarget = !!targetId && ch.card.id === targetId;
-      const cls = `chase-card rank-${i + 1} foil-tilt${onSelect ? ' hunt-pick' : ''}${isTarget ? ' target-on' : ''}`;
+      const hc = holoTierClass(ch.price, ch.card.tier);
+      const cls = `chase-card rank-${i + 1}${hc ? ' foil-tilt ' + hc : ''}${onSelect ? ' hunt-pick' : ''}${isTarget ? ' target-on' : ''}`;
       return `
         <div class="${cls}" data-i="${i}">
           <div class="chase-top">
@@ -781,13 +816,10 @@
     }
   }
 
-  // Tiered holographic foil intensity for high-value raw cards
-  function holoTierClass(price, tier, reverse) {
-    const p = Number(price) || 0;
-    if (p >= 100) return 'holo-grail';
-    if (p >= 30 || tier === 'special' || tier === 'illustration') return 'holo-sir';
-    if (p >= 10 || tier === 'ultra') return 'holo-prism';
-    if (reverse || tier === 'holo' || tier === 'double' || p >= 3) return 'holo-foil';
+  // Two-tier holographic shine: ONLY Ultra/Illustration Rares (holo-ultra) and Secret Rares (holo-secret) shine!
+  function holoTierClass(_price, tier) {
+    if (tier === 'special') return 'holo-secret';
+    if (tier === 'ultra' || tier === 'illustration') return 'holo-ultra';
     return '';
   }
 
@@ -948,11 +980,10 @@
     const isRare = !!p.rareSlot;
     const flipped = !!p.flipped;
     const tierCls = hidden ? '' : `t-${p.tier}`;
-    const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier, p.reverse) : '';
-    const shineCls = (!hidden && flipped && holoCls) ? `shine ${holoCls}` : '';
+    const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier) : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
     const isHotFinal = !hidden && isRare && (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier));
-    return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${flipped ? 'flipped' : ''} ${shineCls} ${bigCls}" data-i="${i}">
+    return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${flipped ? 'flipped' : ''} ${bigCls}" data-i="${i}">
       <div class="inner">
         <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · HOLD TO PEEK</span>' : ''}</div>
         <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : ''}">
@@ -973,10 +1004,9 @@
     }
     const tag = el.querySelector('.tag');
     if (tag) tag.innerHTML = `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`;
-    const holoCls = holoTierClass(p.price, p.tier, p.reverse);
-    if (holoCls) {
-      el.classList.add('shine', holoCls);
-      if (front) front.classList.add('foil-tilt', holoCls);
+    const holoCls = holoTierClass(p.price, p.tier);
+    if (holoCls && front) {
+      front.classList.add('foil-tilt', holoCls);
     }
     if (p.price >= BIG_HIT_USD) el.classList.add('big-hit');
   }
@@ -3004,7 +3034,7 @@
           </div>`;
         }
         const sm = slabMeta(e);
-        const rawHolo = !sm ? holoTierClass(e.price, e.tier, e.reverse) : '';
+        const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity)) : '';
         const pinned = showcaseSet.has(e.id);
         const isSel = selMode && S.binderSelected.has(e.id);
         return `<div class="bcard ${sm?.cardCls || ''} ${rawHolo ? 'raw-' + rawHolo : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
@@ -3485,12 +3515,15 @@
         ? `Top Box Hits (${b.opened} / 36 packs — Free Play practice, not added to Binder)`
         : `Top Box Hits (${b.opened} / 36 packs — all cards added to your Binder)`;
       const top = b.hits.slice().sort((a, z) => z.price - a.price).slice(0, 24);
-      $('#boxHitsGrid').innerHTML = top.map((p, i) => `
-        <div class="bcard" data-bh="${i}">
-          <div class="bframe foil-tilt"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
+      $('#boxHitsGrid').innerHTML = top.map((p, i) => {
+        const hc = holoTierClass(p.price, p.tier);
+        return `
+        <div class="bcard ${hc ? 'raw-' + hc : ''}" data-bh="${i}">
+          <div class="bframe ${hc ? 'foil-tilt ' + hc : ''}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
           <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
           <div class="meta"><span class="n">${esc(p.card.rarity || '')}</span></div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
       $('#boxHitsGrid').querySelectorAll('[data-bh]').forEach((el) => {
         el.onclick = () => openZoomPull(top[+el.dataset.bh], b.setName);
       });
@@ -3653,12 +3686,15 @@
     if (h.hits.length) {
       $('#huntHitsWrap').classList.remove('hidden');
       const top = h.hits.slice().sort((a, z) => z.price - a.price).slice(0, 20);
-      $('#huntHitsGrid').innerHTML = top.map((p, i) => `
-        <div class="bcard" data-hh="${i}">
-          <div class="bframe foil-tilt"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
+      $('#huntHitsGrid').innerHTML = top.map((p, i) => {
+        const hc = holoTierClass(p.price, p.tier);
+        return `
+        <div class="bcard ${hc ? 'raw-' + hc : ''}" data-hh="${i}">
+          <div class="bframe ${hc ? 'foil-tilt ' + hc : ''}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
           <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
           <div class="meta"><span class="n">${esc(p.card.rarity || '')}</span></div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
       $('#huntHitsGrid').querySelectorAll('[data-hh]').forEach((el) => {
         el.onclick = () => openZoomPull(top[+el.dataset.hh], h.setName);
       });
@@ -3855,11 +3891,14 @@
 
       const pullsEl = $('#dailyPackPulls');
       pullsEl.classList.remove('hidden');
-      pullsEl.innerHTML = pulls.map((p, i) => `
-        <div class="daily-pull-item foil-tilt" data-dp="${i}">
+      pullsEl.innerHTML = pulls.map((p, i) => {
+        const hc = holoTierClass(p.price, p.tier);
+        return `
+        <div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-dp="${i}">
           <img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}">
           <div class="dp-p">${money(p.price)}</div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
       pullsEl.querySelectorAll('[data-dp]').forEach((el) => {
         el.onclick = () => openZoomPull(pulls[+el.dataset.dp], prep.set.name);
       });
@@ -3995,7 +4034,7 @@
     rev.innerHTML = `
       <div class="panel">
         <div class="k" style="color:var(--yellow);margin-bottom:8px">✨ GOD PACK TICKET — ${esc(prep.set.name)} · Total ${money(totalVal)}!</div>
-        <div class="daily-pulls">${pulls.map((p, i) => `<div class="daily-pull-item foil-tilt" data-gp="${i}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`).join('')}</div>
+        <div class="daily-pulls">${pulls.map((p, i) => { const hc = holoTierClass(p.price, p.tier); return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-gp="${i}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`; }).join('')}</div>
       </div>`;
     rev.querySelectorAll('[data-gp]').forEach((el) => {
       el.onclick = () => openZoomPull(pulls[+el.dataset.gp], prep.set.name);
