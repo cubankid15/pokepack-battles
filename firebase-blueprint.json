@@ -1,0 +1,79 @@
+{
+  "entities": {
+    "TrainerProfile": {
+      "title": "Trainer Profile",
+      "description": "Private player progression including virtual bankroll, gym badges, and lifetime battle stats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 40 },
+        "bankroll": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "badges": { "type": "array", "maxItems": 12 },
+        "stats": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "bankroll", "stats", "updatedAt"]
+    },
+    "BinderCard": {
+      "title": "Binder Card",
+      "description": "A pulled or won card owned by the trainer, including optional virtual PSA grade.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "cardId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "number": { "type": "string", "maxLength": 32 },
+        "set": { "type": "string", "maxLength": 120 },
+        "rarity": { "type": "string", "maxLength": 80 },
+        "variant": { "type": "string", "maxLength": 60 },
+        "reverse": { "type": "boolean" },
+        "tier": { "type": "string", "maxLength": 32 },
+        "price": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "basePrice": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "grade": { "type": "number", "minimum": 0, "maximum": 10 },
+        "qty": { "type": "number", "minimum": 1, "maximum": 9999 },
+        "img": { "type": "string", "maxLength": 512 },
+        "large": { "type": "string", "maxLength": 512 },
+        "tcgUrl": { "type": "string", "maxLength": 512 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "cardId", "name", "set", "reverse", "tier", "price", "basePrice", "grade", "qty", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "Leaderboard Entry",
+      "description": "PII-free public summary for global and friend leaderboards.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 40 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "netWorth": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "bestPullPrice": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "bestPullName": { "type": "string", "maxLength": 120 },
+        "bestPullImg": { "type": "string", "maxLength": 512 },
+        "bestPullSet": { "type": "string", "maxLength": 120 },
+        "luckPct": { "type": "number", "minimum": -100, "maximum": 100000 },
+        "wins": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "battles": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "bestStreak": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "badgesCount": { "type": "number", "minimum": 0, "maximum": 12 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "netWorth", "bestPullPrice", "luckPct", "wins", "battles", "bestStreak", "badgesCount", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": "TrainerProfile",
+      "description": "Owner-only trainer profile, bankroll, gym badges, and stats."
+    },
+    "/profiles/{userId}/binder/{cardKey}": {
+      "schema": "BinderCard",
+      "description": "Owner-only collection of won cards and their PSA grades."
+    },
+    "/leaderboard/{userId}": {
+      "schema": "LeaderboardEntry",
+      "description": "Authenticated-readable, owner-writable global leaderboard stats."
+    }
+  }
+}

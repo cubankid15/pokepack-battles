@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyBI2R9eMM8P1Og5b9ojENNzcTKp_tG2LTQ",
+  "appId": "1:761524173062:web:2229ca6a81db393fb1c687",
+  "authDomain": "noted-ruler-rskhn.firebaseapp.com",
+  "messagingSenderId": "761524173062",
+  "projectId": "noted-ruler-rskhn",
+  "projectNumber": "761524173062",
+  "storageBucket": "noted-ruler-rskhn.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "pokepack-battles-db"
+}

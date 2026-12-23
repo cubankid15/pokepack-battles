@@ -1,0 +1,712 @@
+/* Shared Pokémon TCG pricing, rarity tiers, EV calculation, God Packs,
+ * Virtual Grading (PSA 7-10), Gym Ladder definitions, and pack generator.
+ * Loaded both in Node (server.js for fair multiplayer packs) and in the browser. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.PokePacks = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const TIERS = ['common', 'uncommon', 'rare', 'holo', 'double', 'ultra', 'illustration', 'special'];
+  const TIER_LABEL = {
+    common: 'Common',
+    uncommon: 'Uncommon',
+    rare: 'Rare',
+    holo: 'Holo Rare',
+    double: 'DOUBLE RARE!',
+    ultra: 'ULTRA RARE!',
+    illustration: 'ILLUSTRATION RARE!',
+    special: 'SECRET HIT!!',
+  };
+  const TIER_COLOR = {
+    rare: 'var(--t-rare)',
+    holo: 'var(--t-holo)',
+    double: 'var(--t-double)',
+    ultra: 'var(--t-ultra)',
+    illustration: 'var(--t-illustration)',
+    special: 'var(--t-special)',
+  };
+
+  const FALLBACK_PRICE = {
+    common: 0.05, uncommon: 0.1, rare: 0.25, holo: 0.65,
+    double: 1.5, ultra: 4.5, illustration: 6.0, special: 25.0,
+  };
+
+  // Approximate booster-pack rare-slot odds (renormalized over tiers present in a set).
+  const RARE_W_SV = { rare: 0.655, holo: 0.04, double: 0.14, illustration: 0.075, ultra: 0.062, special: 0.028 };
+  const RARE_W_SWSH = { rare: 0.56, holo: 0.17, double: 0.145, ultra: 0.075, illustration: 0.025, special: 0.025 };
+  const RARE_W_VINTAGE = { rare: 0.667, holo: 0.333 };
+  const REVERSE_W = { common: 0.58, uncommon: 0.30, rare: 0.12 };
+  const VINTAGE_SERIES = ['Base', 'Gym', 'Neo', 'E-Card', 'Legendary Collection'];
+  const EUR_TO_USD = 1.08;
+  const GOD_PACK_CHANCE = 0.004; // ~1 in 250 packs!
+
+  // Curated pool for Chaos Draft mode (always pre-warmed on server!).
+  const CHAOS_SET_IDS = ['sv3pt5', 'sv8pt5', 'swsh7', 'me1', 'base1'];
+
+  // Trainer / Gym Leader solo campaign ladder.
+  const LADDER = [
+    {
+      id: 'rookie', name: 'Youngster Joey', title: 'Rookie Trainer', badge: 'Rookie Badge', emoji: '🧢',
+      setId: 'me1', setLabel: 'Mega Evolution', packs: 1, rule: 'total', entryFee: 5, reward: 25,
+      tagline: 'Warm up with a 1-pack Mega Evolution duel!',
+    },
+    {
+      id: 'boulder', name: 'Gym Leader Brock', title: 'Pewter City Gym', badge: 'Boulder Badge', emoji: '🪨',
+      setId: 'sv3pt5', setLabel: '151', packs: 3, rule: 'total', entryFee: 15, reward: 65,
+      tagline: 'Classic Kanto 151 — 3 packs each, total value wins.',
+    },
+    {
+      id: 'cascade', name: 'Gym Leader Misty', title: 'Cerulean City Gym', badge: 'Cascade Badge', emoji: '💧',
+      setId: 'me1', setLabel: 'Mega Evolution', packs: 3, rule: 'highest', entryFee: 25, reward: 100,
+      tagline: 'Sudden Death: only your single biggest hit counts!',
+    },
+    {
+      id: 'rainbow', name: 'Gym Leader Erika', title: 'Celadon City Gym', badge: 'Rainbow Badge', emoji: '🌸',
+      setId: 'sv8pt5', setLabel: 'Prismatic Evolutions', packs: 5, rule: 'total', entryFee: 45, reward: 175,
+      tagline: '5 packs of Prismatic Evolutions — chase the Eeveelutions!',
+    },
+    {
+      id: 'earth', name: 'Boss Giovanni', title: 'Viridian Gym Boss', badge: 'Earth Badge', emoji: '🕶️',
+      setId: 'swsh7', setLabel: 'Evolving Skies', packs: 5, rule: 'highest', entryFee: 70, reward: 300,
+      tagline: 'High-stakes Evolving Skies — highest single card takes all!',
+    },
+    {
+      id: 'champion', name: 'Champion Cynthia', title: 'League Champion', badge: 'Champion Crown', emoji: '👑',
+      setId: 'chaos', setLabel: 'Chaos Draft', packs: 3, rule: 'total', entryFee: 120, reward: 550,
+      tagline: '3 random-era packs (Base, Evolving Skies, 151, Prismatic, Mega)!',
+    },
+  ];
+
+  // Era detection for realistic grading curves & multipliers.
+  const MID_SERIES = ['EX', 'DP', 'Diamond & Pearl', 'Platinum', 'HeartGold & SoulSilver', 'Black & White', 'XY', 'Sun & Moon', 'POP', 'NP'];
+  const ERA_META = {
+    vintage: { id: 'vintage', label: 'Vintage (1999–2003)', note: 'Ultra-strict gem rate · massive 10x–40x upside' },
+    mid: { id: 'mid', label: 'Mid-Era (2004–2019)', note: 'Moderate gem rate · strong 4x–14x upside' },
+    modern: { id: 'modern', label: 'Modern (2020+)', note: 'Pack-fresh high gem rate · 2x–6x upside + slab floor' },
+  };
+
+  function eraOfSet(setOrName, seriesOpt) {
+    const series = typeof setOrName === 'object' ? (setOrName?.series || '') : (seriesOpt || '');
+    const name = typeof setOrName === 'object' ? (setOrName?.name || '') : String(setOrName || '');
+    const s = `${series} ${name}`;
+    if (VINTAGE_SERIES.some((v) => series === v) || /\b(Base|Jungle|Fossil|Team Rocket|Gym Heroes|Gym Challenge|Neo |Expedition|Aquapolis|Skyridge|Legendary Collection)\b/i.test(name)) {
+      return 'vintage';
+    }
+    if (MID_SERIES.some((m) => series.includes(m)) || /\b(EX |Diamond|Pearl|Platinum|HeartGold|SoulSilver|Black & White|XY|Sun & Moon|Hidden Fates|Team Up|Unbroken Bonds|Cosmic Eclipse|Dragon Majesty)\b/i.test(s)) {
+      return 'mid';
+    }
+    return 'modern';
+  }
+
+  // Era-calibrated grade tables for PSA, BGS (Beckett), CGC, and TAG.
+  const GRADERS = {
+    PSA: {
+      id: 'PSA',
+      name: 'PSA',
+      tagline: 'Classic Red/Gold Label · Most liquid standard Gem Mint 10',
+      baseFee: 15,
+      highFee: 25,
+      eras: {
+        vintage: [
+          { grade: 10, disp: '10', label: 'PSA 10 GEM MINT', short: 'PSA 10', mult: 18.0, floor: 65, weight: 0.03 },
+          { grade: 9, disp: '9', label: 'PSA 9 MINT', short: 'PSA 9', mult: 4.2, floor: 25, weight: 0.16 },
+          { grade: 8, disp: '8', label: 'PSA 8 NM-MT', short: 'PSA 8', mult: 1.6, floor: 14, weight: 0.36 },
+          { grade: 7, disp: '7', label: 'PSA 7 NEAR MINT', short: 'PSA 7', mult: 1.05, floor: 9, weight: 0.30 },
+          { grade: 6, disp: '6', label: 'PSA 6 EX-MT', short: 'PSA 6', mult: 0.72, floor: 6, weight: 0.15 },
+        ],
+        mid: [
+          { grade: 10, disp: '10', label: 'PSA 10 GEM MINT', short: 'PSA 10', mult: 5.2, floor: 24, weight: 0.18 },
+          { grade: 9, disp: '9', label: 'PSA 9 MINT', short: 'PSA 9', mult: 1.8, floor: 12, weight: 0.38 },
+          { grade: 8, disp: '8', label: 'PSA 8 NM-MT', short: 'PSA 8', mult: 1.05, floor: 7, weight: 0.28 },
+          { grade: 7, disp: '7', label: 'PSA 7 NEAR MINT', short: 'PSA 7', mult: 0.78, floor: 5, weight: 0.16 },
+        ],
+        modern: [
+          { grade: 10, disp: '10', label: 'PSA 10 GEM MINT', short: 'PSA 10', mult: 2.35, floor: 14, weight: 0.46 },
+          { grade: 9, disp: '9', label: 'PSA 9 MINT', short: 'PSA 9', mult: 1.2, floor: 7, weight: 0.39 },
+          { grade: 8, disp: '8', label: 'PSA 8 NM-MT', short: 'PSA 8', mult: 0.88, floor: 4, weight: 0.12 },
+          { grade: 7, disp: '7', label: 'PSA 7 NEAR MINT', short: 'PSA 7', mult: 0.68, floor: 3, weight: 0.03 },
+        ],
+      },
+    },
+    BGS: {
+      id: 'BGS',
+      name: 'BGS',
+      tagline: 'Beckett Subgrades + Half-Grades · Hunt the Quad-10 BLACK LABEL!',
+      baseFee: 18,
+      highFee: 30,
+      eras: {
+        vintage: [
+          { grade: 10, disp: '10', blackLabel: true, pristine: true, label: 'BGS 10 BLACK LABEL', short: 'BGS 10 BL', mult: 40.0, floor: 200, weight: 0.005 },
+          { grade: 10, disp: '10', pristine: true, label: 'BGS 10 PRISTINE', short: 'BGS 10★', mult: 22.0, floor: 90, weight: 0.015 },
+          { grade: 9, disp: '9.5', label: 'BGS 9.5 GEM MINT', short: 'BGS 9.5', mult: 11.5, floor: 45, weight: 0.06 },
+          { grade: 9, disp: '9', label: 'BGS 9 MINT', short: 'BGS 9', mult: 3.6, floor: 20, weight: 0.20 },
+          { grade: 8, disp: '8.5', label: 'BGS 8.5 NM-MT+', short: 'BGS 8.5', mult: 2.0, floor: 14, weight: 0.26 },
+          { grade: 8, disp: '8', label: 'BGS 8 NM-MT', short: 'BGS 8', mult: 1.35, floor: 10, weight: 0.26 },
+          { grade: 7, disp: '7', label: 'BGS 7 NEAR MINT', short: 'BGS 7', mult: 0.9, floor: 7, weight: 0.20 },
+        ],
+        mid: [
+          { grade: 10, disp: '10', blackLabel: true, pristine: true, label: 'BGS 10 BLACK LABEL', short: 'BGS 10 BL', mult: 14.0, floor: 75, weight: 0.015 },
+          { grade: 10, disp: '10', pristine: true, label: 'BGS 10 PRISTINE', short: 'BGS 10★', mult: 7.5, floor: 36, weight: 0.045 },
+          { grade: 9, disp: '9.5', label: 'BGS 9.5 GEM MINT', short: 'BGS 9.5', mult: 4.1, floor: 20, weight: 0.22 },
+          { grade: 9, disp: '9', label: 'BGS 9 MINT', short: 'BGS 9', mult: 1.65, floor: 10, weight: 0.36 },
+          { grade: 8, disp: '8.5', label: 'BGS 8.5 NM-MT+', short: 'BGS 8.5', mult: 1.15, floor: 7, weight: 0.22 },
+          { grade: 8, disp: '8', label: 'BGS 8 NM-MT', short: 'BGS 8', mult: 0.9, floor: 5, weight: 0.14 },
+        ],
+        modern: [
+          { grade: 10, disp: '10', blackLabel: true, pristine: true, label: 'BGS 10 BLACK LABEL', short: 'BGS 10 BL', mult: 6.0, floor: 45, weight: 0.03 },
+          { grade: 10, disp: '10', pristine: true, label: 'BGS 10 PRISTINE', short: 'BGS 10★', mult: 3.4, floor: 24, weight: 0.09 },
+          { grade: 9, disp: '9.5', label: 'BGS 9.5 GEM MINT', short: 'BGS 9.5', mult: 1.95, floor: 12, weight: 0.42 },
+          { grade: 9, disp: '9', label: 'BGS 9 MINT', short: 'BGS 9', mult: 1.15, floor: 7, weight: 0.32 },
+          { grade: 8, disp: '8.5', label: 'BGS 8.5 NM-MT+', short: 'BGS 8.5', mult: 0.92, floor: 5, weight: 0.10 },
+          { grade: 8, disp: '8', label: 'BGS 8 NM-MT', short: 'BGS 8', mult: 0.78, floor: 4, weight: 0.04 },
+        ],
+      },
+    },
+    CGC: {
+      id: 'CGC',
+      name: 'CGC',
+      tagline: 'Lowest fee + Half-Grades · Chase the Gold Label Pristine 10★',
+      baseFee: 12,
+      highFee: 20,
+      eras: {
+        vintage: [
+          { grade: 10, disp: '10', pristine: true, label: 'CGC 10 PRISTINE', short: 'CGC 10★', mult: 24.0, floor: 85, weight: 0.01 },
+          { grade: 10, disp: '10', label: 'CGC 10 GEM MINT', short: 'CGC 10', mult: 14.5, floor: 50, weight: 0.03 },
+          { grade: 9, disp: '9.5', label: 'CGC 9.5 MINT+', short: 'CGC 9.5', mult: 6.0, floor: 28, weight: 0.07 },
+          { grade: 9, disp: '9', label: 'CGC 9 MINT', short: 'CGC 9', mult: 3.4, floor: 18, weight: 0.18 },
+          { grade: 8, disp: '8.5', label: 'CGC 8.5 NM/MINT+', short: 'CGC 8.5', mult: 1.9, floor: 13, weight: 0.26 },
+          { grade: 8, disp: '8', label: 'CGC 8 NM/MINT', short: 'CGC 8', mult: 1.35, floor: 10, weight: 0.25 },
+          { grade: 7, disp: '7', label: 'CGC 7 NEAR MINT', short: 'CGC 7', mult: 0.95, floor: 7, weight: 0.20 },
+        ],
+        mid: [
+          { grade: 10, disp: '10', pristine: true, label: 'CGC 10 PRISTINE', short: 'CGC 10★', mult: 7.5, floor: 32, weight: 0.04 },
+          { grade: 10, disp: '10', label: 'CGC 10 GEM MINT', short: 'CGC 10', mult: 4.3, floor: 20, weight: 0.17 },
+          { grade: 9, disp: '9.5', label: 'CGC 9.5 MINT+', short: 'CGC 9.5', mult: 2.3, floor: 13, weight: 0.16 },
+          { grade: 9, disp: '9', label: 'CGC 9 MINT', short: 'CGC 9', mult: 1.5, floor: 9, weight: 0.30 },
+          { grade: 8, disp: '8.5', label: 'CGC 8.5 NM/MINT+', short: 'CGC 8.5', mult: 1.05, floor: 6, weight: 0.19 },
+          { grade: 8, disp: '8', label: 'CGC 8 NM/MINT', short: 'CGC 8', mult: 0.85, floor: 5, weight: 0.14 },
+        ],
+        modern: [
+          { grade: 10, disp: '10', pristine: true, label: 'CGC 10 PRISTINE', short: 'CGC 10★', mult: 3.3, floor: 22, weight: 0.12 },
+          { grade: 10, disp: '10', label: 'CGC 10 GEM MINT', short: 'CGC 10', mult: 2.05, floor: 12, weight: 0.36 },
+          { grade: 9, disp: '9.5', label: 'CGC 9.5 MINT+', short: 'CGC 9.5', mult: 1.45, floor: 9, weight: 0.15 },
+          { grade: 9, disp: '9', label: 'CGC 9 MINT', short: 'CGC 9', mult: 1.12, floor: 6, weight: 0.24 },
+          { grade: 8, disp: '8.5', label: 'CGC 8.5 NM/MINT+', short: 'CGC 8.5', mult: 0.9, floor: 4, weight: 0.09 },
+          { grade: 8, disp: '8', label: 'CGC 8 NM/MINT', short: 'CGC 8', mult: 0.78, floor: 3, weight: 0.04 },
+        ],
+      },
+    },
+    TAG: {
+      id: 'TAG',
+      name: 'TAG',
+      tagline: 'Clear acrylic slab + 1000-pt laser scan score & 4 subgrades',
+      baseFee: 14,
+      highFee: 22,
+      eras: {
+        vintage: [
+          { grade: 10, disp: '10', pristine: true, label: 'TAG 10 PRISTINE', short: 'TAG 10★', mult: 22.0, floor: 80, weight: 0.01, minPts: 990, maxPts: 1000 },
+          { grade: 10, disp: '10', label: 'TAG 10 GEM MINT', short: 'TAG 10', mult: 14.0, floor: 48, weight: 0.03, minPts: 950, maxPts: 989 },
+          { grade: 9, disp: '9', label: 'TAG 9 MINT', short: 'TAG 9', mult: 3.6, floor: 20, weight: 0.18, minPts: 900, maxPts: 949 },
+          { grade: 8, disp: '8', label: 'TAG 8 NM-MT', short: 'TAG 8', mult: 1.45, floor: 11, weight: 0.42, minPts: 850, maxPts: 899 },
+          { grade: 7, disp: '7', label: 'TAG 7 NEAR MINT', short: 'TAG 7', mult: 0.95, floor: 7, weight: 0.36, minPts: 800, maxPts: 849 },
+        ],
+        mid: [
+          { grade: 10, disp: '10', pristine: true, label: 'TAG 10 PRISTINE', short: 'TAG 10★', mult: 7.2, floor: 30, weight: 0.04, minPts: 990, maxPts: 1000 },
+          { grade: 10, disp: '10', label: 'TAG 10 GEM MINT', short: 'TAG 10', mult: 4.5, floor: 20, weight: 0.16, minPts: 950, maxPts: 989 },
+          { grade: 9, disp: '9', label: 'TAG 9 MINT', short: 'TAG 9', mult: 1.65, floor: 10, weight: 0.40, minPts: 900, maxPts: 949 },
+          { grade: 8, disp: '8', label: 'TAG 8 NM-MT', short: 'TAG 8', mult: 1.0, floor: 6, weight: 0.26, minPts: 850, maxPts: 899 },
+          { grade: 7, disp: '7', label: 'TAG 7 NEAR MINT', short: 'TAG 7', mult: 0.75, floor: 4, weight: 0.14, minPts: 800, maxPts: 849 },
+        ],
+        modern: [
+          { grade: 10, disp: '10', pristine: true, label: 'TAG 10 PRISTINE', short: 'TAG 10★', mult: 3.5, floor: 24, weight: 0.10, minPts: 990, maxPts: 1000 },
+          { grade: 10, disp: '10', label: 'TAG 10 GEM MINT', short: 'TAG 10', mult: 2.2, floor: 13, weight: 0.36, minPts: 950, maxPts: 989 },
+          { grade: 9, disp: '9', label: 'TAG 9 MINT', short: 'TAG 9', mult: 1.18, floor: 7, weight: 0.39, minPts: 900, maxPts: 949 },
+          { grade: 8, disp: '8', label: 'TAG 8 NM-MT', short: 'TAG 8', mult: 0.88, floor: 4, weight: 0.12, minPts: 850, maxPts: 899 },
+          { grade: 7, disp: '7', label: 'TAG 7 NEAR MINT', short: 'TAG 7', mult: 0.68, floor: 3, weight: 0.03, minPts: 800, maxPts: 849 },
+        ],
+      },
+    },
+  };
+  const GRADE_TABLE = GRADERS.PSA.eras.modern;
+
+  const VARIANT_LABEL = {
+    normal: 'Normal',
+    unlimited: 'Unlimited',
+    holofoil: 'Holofoil',
+    unlimitedHolofoil: 'Unlimited Holo',
+    reverseHolofoil: 'Reverse Holo',
+    '1stEdition': '1st Edition',
+    '1stEditionHolofoil': '1st Ed Holo',
+  };
+
+  function pick(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function weightedPick(weights) {
+    const entries = Object.entries(weights).filter(([, w]) => w > 0);
+    const sum = entries.reduce((a, [, w]) => a + w, 0);
+    let r = Math.random() * sum;
+    for (const [k, w] of entries) {
+      if ((r -= w) <= 0) return k;
+    }
+    return entries[entries.length - 1][0];
+  }
+
+  function gradingFeeFor(basePrice, graderId = 'PSA') {
+    const g = GRADERS[graderId] || GRADERS.PSA;
+    return basePrice >= 100 ? g.highFee : g.baseFee;
+  }
+
+  function calcSlabPrice(basePrice, row) {
+    const rawScaled = basePrice * row.mult;
+    const floorBoost = row.floor ? Math.min(row.floor, basePrice + row.floor * 0.55) : 0;
+    return +Math.max(rawScaled, floorBoost).toFixed(2);
+  }
+
+  function graderPreview(basePrice, graderId = 'PSA', era = 'modern') {
+    const g = GRADERS[graderId] || GRADERS.PSA;
+    const tiers = g.eras[era] || g.eras.modern;
+    const gemRate = tiers.filter((t) => t.grade === 10 || t.disp === '9.5').reduce((a, t) => a + t.weight, 0);
+    const top = tiers[0];
+    return {
+      grader: g,
+      era: ERA_META[era] || ERA_META.modern,
+      fee: gradingFeeFor(basePrice, g.id),
+      gemRatePct: +(gemRate * 100).toFixed(1),
+      topLabel: top.short,
+      topMult: top.mult,
+      topValue: calcSlabPrice(basePrice, top),
+      tiers,
+    };
+  }
+
+  function rollSubgradesFor(graderId, picked, tagScore) {
+    if (graderId === 'BGS') {
+      if (picked.blackLabel) return { centering: 10, corners: 10, edges: 10, surface: 10 };
+      const num = parseFloat(picked.disp);
+      if (picked.pristine) {
+        const arr = [10, 10, 10, 9.5].sort(() => Math.random() - 0.5);
+        return { centering: arr[0], corners: arr[1], edges: arr[2], surface: arr[3] };
+      }
+      const step = () => {
+        const delta = pick([-0.5, 0, 0, 0.5]);
+        return Math.min(10, Math.max(6, +(num + delta).toFixed(1)));
+      };
+      return { centering: step(), corners: step(), edges: step(), surface: step() };
+    }
+    if (graderId === 'TAG' && tagScore != null) {
+      const baseSub = Math.min(10, Math.max(7, +(tagScore / 100).toFixed(1)));
+      const jitter = () => Math.min(10, Math.max(6.5, +(baseSub + (Math.random() - 0.5) * 0.4).toFixed(1)));
+      return { centering: jitter(), surface: jitter(), corners: jitter(), edges: jitter() };
+    }
+    return null;
+  }
+
+  function rollGrade(basePrice, graderId = 'PSA', era = 'modern') {
+    const g = GRADERS[graderId] || GRADERS.PSA;
+    const tiers = g.eras[era] || g.eras.modern;
+    let r = Math.random();
+    let picked = tiers[Math.min(1, tiers.length - 1)];
+    for (const row of tiers) {
+      if ((r -= row.weight) <= 0) { picked = row; break; }
+    }
+    const fee = gradingFeeFor(basePrice, g.id);
+    const gradedPrice = calcSlabPrice(basePrice, picked);
+    const cert = String(10000000 + Math.floor(Math.random() * 89999999));
+    const gemRatePct = +(tiers.filter((t) => t.grade === 10).reduce((a, t) => a + t.weight, 0) * 100).toFixed(1);
+    let tagScore = null;
+    if (g.id === 'TAG' && picked.minPts != null) {
+      tagScore = picked.minPts + Math.floor(Math.random() * (picked.maxPts - picked.minPts + 1));
+    }
+    const subgrades = rollSubgradesFor(g.id, picked, tagScore);
+    return {
+      ...picked,
+      grader: g.id,
+      era,
+      eraLabel: (ERA_META[era] || ERA_META.modern).label,
+      gemRatePct,
+      cert,
+      fee,
+      gradedPrice,
+      tagScore,
+      subgrades,
+    };
+  }
+
+  // Generate a realistic 36-pack Booster Box with hobby-like minimum hit seeding.
+  function openBoosterBox(prep) {
+    const packs = Array.from({ length: 36 }, () => openPack(prep));
+    const countTier = (t) => packs.filter((pk) => pk.some((c) => c.tier === t)).length;
+    const swapRare = (packIdx, tier) => {
+      const pool = prep.pools[tier];
+      if (!pool || !pool.length) return;
+      const pk = packs[packIdx];
+      const c = pick(pool);
+      pk[pk.length - 1] = packCard(c, false, true, prep.set?.name || '', false);
+    };
+    const used = new Set();
+    const pickIdx = () => {
+      for (let tries = 0; tries < 50; tries++) {
+        const i = Math.floor(Math.random() * 36);
+        if (!used.has(i)) { used.add(i); return i; }
+      }
+      return 0;
+    };
+    if (prep.pools.special?.length && countTier('special') < 1) swapRare(pickIdx(), 'special');
+    if (prep.pools.illustration?.length && countTier('illustration') < 2) {
+      for (let k = countTier('illustration'); k < 2; k++) swapRare(pickIdx(), 'illustration');
+    }
+    if (prep.pools.ultra?.length && countTier('ultra') < 2) {
+      for (let k = countTier('ultra'); k < 2; k++) swapRare(pickIdx(), 'ultra');
+    }
+    if (prep.pools.double?.length && countTier('double') < 4) {
+      for (let k = countTier('double'); k < 4; k++) swapRare(pickIdx(), 'double');
+    }
+    if (prep.layout.vintage && prep.pools.holo?.length && countTier('holo') < 11) {
+      for (let k = countTier('holo'); k < 11; k++) swapRare(pickIdx(), 'holo');
+    }
+    return packs;
+  }
+
+  function suggestPackCost(set, ev) {
+    const isVintage = VINTAGE_SERIES.includes(set?.series || '');
+    if (isVintage) return Math.max(20, Math.round((ev * 1.1) / 5) * 5);
+    const raw = Math.max(5, ev * 1.05);
+    return Math.round(raw * 2) / 2;
+  }
+
+  // Compute battle score according to battle rule ('total' or 'highest').
+  function scorePulls(pulls, rule) {
+    if (!pulls || !pulls.length) return 0;
+    if (rule === 'highest') return pulls.reduce((m, p) => Math.max(m, p.price || 0), 0);
+    return pulls.reduce((s, p) => s + (p.price || 0), 0);
+  }
+
+  function tierOf(rarity) {
+    const r = (rarity || '').toLowerCase().trim();
+    if (!r || r === 'common') return 'common';
+    if (r === 'uncommon') return 'uncommon';
+    if (/special illustration|hyper|secret|rainbow|gold|shiny ultra|shiny gx|black white|mega attack|mega hyper/.test(r)) return 'special';
+    if (/illustration rare|trainer gallery|shiny rare|rare shiny|shiny holo|amazing|radiant|ace spec|classic/.test(r)) return 'illustration';
+    if (/^double rare$|^(rare holo|holo rare|rare) (v|ex|gx)$/.test(r)) return 'double';
+    if (/ultra|vmax|vstar|break|prime|legend|lv\.x|star|prism|\bex\b|\bgx\b|full art|rare ace/.test(r)) return 'ultra';
+    if (/holo/.test(r)) return 'holo';
+    if (/rare|promo/.test(r)) return 'rare';
+    return 'common';
+  }
+
+  function resolveTcgPrice(card, keys) {
+    const p = card.tcgplayer?.prices || {};
+    for (const k of keys) {
+      const m = p[k]?.market;
+      if (typeof m === 'number' && m > 0) {
+        return { price: m, variant: VARIANT_LABEL[k] || k, source: 'TCGplayer Market', breakdown: p[k] };
+      }
+    }
+    for (const k of keys) {
+      const alt = p[k]?.low ?? p[k]?.mid;
+      if (typeof alt === 'number' && alt > 0) {
+        return { price: alt, variant: VARIANT_LABEL[k] || k, source: p[k]?.low ? 'TCGplayer Low' : 'TCGplayer Mid', breakdown: p[k] };
+      }
+    }
+    return null;
+  }
+
+  function priceNormalInfo(card, tier) {
+    const nonHoloPreferred = tier === 'common' || tier === 'uncommon' || tier === 'rare';
+    const keys = nonHoloPreferred
+      ? ['normal', 'unlimited', 'holofoil', 'unlimitedHolofoil', '1stEdition', '1stEditionHolofoil']
+      : ['holofoil', 'unlimitedHolofoil', 'normal', 'unlimited', '1stEditionHolofoil', '1stEdition', 'reverseHolofoil'];
+    const tcg = resolveTcgPrice(card, keys);
+    if (tcg) return tcg;
+    const cm = card.cardmarket?.prices?.trendPrice ?? card.cardmarket?.prices?.averageSellPrice;
+    if (typeof cm === 'number' && cm > 0) {
+      return { price: +(cm * EUR_TO_USD).toFixed(2), variant: tier === 'holo' ? 'Holofoil' : 'Standard', source: 'Cardmarket Est. USD', breakdown: null };
+    }
+    return { price: FALLBACK_PRICE[tier] || 0.1, variant: 'Standard', source: 'Estimated', breakdown: null };
+  }
+
+  function priceReverseInfo(card, tier, normalInfo) {
+    const tcg = resolveTcgPrice(card, ['reverseHolofoil']);
+    if (tcg) return tcg;
+    const cmRev = card.cardmarket?.prices?.reverseHoloTrend;
+    if (typeof cmRev === 'number' && cmRev > 0) {
+      return { price: +(cmRev * EUR_TO_USD).toFixed(2), variant: 'Reverse Holo', source: 'Cardmarket Est. USD', breakdown: null };
+    }
+    return {
+      price: +((normalInfo?.price || FALLBACK_PRICE[tier] || 0.1) * 1.4).toFixed(2),
+      variant: 'Reverse Holo',
+      source: 'Estimated',
+      breakdown: null,
+    };
+  }
+
+  function displayRarity(card) {
+    if (card.rarity) return card.rarity;
+    if (card.supertype === 'Energy') return 'Basic Energy';
+    return 'Common';
+  }
+
+  function prepareSet(set, rawCards) {
+    let latestUpdated = '';
+    const cards = rawCards.map((c) => {
+      const tier = tierOf(c.rarity);
+      const nInfo = priceNormalInfo(c, tier);
+      const rInfo = priceReverseInfo(c, tier, nInfo);
+      const upd = c.tcgplayer?.updatedAt || '';
+      if (upd > latestUpdated) latestUpdated = upd;
+      return {
+        ...c,
+        displayRarity: displayRarity(c),
+        tier,
+        pN: nInfo.price,
+        pNInfo: nInfo,
+        pR: rInfo.price,
+        pRInfo: rInfo,
+        tcgUrl: c.tcgplayer?.url || '',
+        updatedAt: upd,
+      };
+    });
+
+    const pools = Object.fromEntries(TIERS.map((t) => [t, cards.filter((c) => c.tier === t)]));
+    const series = set?.series || '';
+    const isVintage = VINTAGE_SERIES.includes(series);
+    const isSV = /Scarlet|Mega Evolution/.test(series);
+    const layout = isVintage
+      ? { c: 7, u: 3, rev: 0, r: 1, vintage: true }
+      : isSV
+        ? { c: 4, u: 3, rev: 2, r: 1, sv: true }
+        : { c: 5, u: 3, rev: 1, r: 1 };
+
+    const poolOr = (t) => (pools[t]?.length ? pools[t] : cards);
+    const avg = (arr, f) => (arr.length ? arr.reduce((a, c) => a + f(c), 0) / arr.length : 0);
+
+    const baseW = isVintage ? RARE_W_VINTAGE : isSV ? RARE_W_SV : RARE_W_SWSH;
+    const rareWeights = {};
+    for (const [t, v] of Object.entries(baseW)) if (pools[t]?.length) rareWeights[t] = v;
+    if (!Object.keys(rareWeights).length) rareWeights.rare = 1;
+    const rwSum = Object.values(rareWeights).reduce((a, b) => a + b, 0);
+    for (const t in rareWeights) rareWeights[t] /= rwSum;
+
+    const revWeights = {};
+    for (const [t, v] of Object.entries(REVERSE_W)) if (pools[t]?.length) revWeights[t] = v;
+    if (!Object.keys(revWeights).length) revWeights.common = 1;
+    const revSum = Object.values(revWeights).reduce((a, b) => a + b, 0);
+    for (const t in revWeights) revWeights[t] /= revSum;
+
+    let ev = layout.c * avg(poolOr('common'), (c) => c.pN) + layout.u * avg(poolOr('uncommon'), (c) => c.pN);
+    let revEv = 0;
+    for (const [t, w] of Object.entries(revWeights)) revEv += w * avg(poolOr(t), (c) => c.pR);
+    ev += layout.rev * revEv;
+    for (const [t, w] of Object.entries(rareWeights)) ev += layout.r * w * avg(poolOr(t), (c) => c.pN);
+
+    const tierRank = Object.fromEntries(TIERS.map((t, idx) => [t, idx]));
+    const pricedCount = cards.filter((c) => c.pNInfo.source.startsWith('TCGplayer') || c.pNInfo.source.startsWith('Cardmarket')).length;
+    const topChases = cards
+      .map((c) => {
+        const useRev = layout.rev > 0 && c.pR > c.pN && c.pRInfo.source.startsWith('TCGplayer');
+        return {
+          card: c,
+          price: useRev ? c.pR : c.pN,
+          info: useRev ? c.pRInfo : c.pNInfo,
+          reverse: useRev,
+        };
+      })
+      .sort((a, b) =>
+        (b.price - a.price)
+        || ((tierRank[b.card.tier] || 0) - (tierRank[a.card.tier] || 0))
+        || ((parseInt(b.card.number, 10) || 0) - (parseInt(a.card.number, 10) || 0))
+      )
+      .slice(0, 10);
+
+    const suggestedCost = suggestPackCost(set, ev);
+    return { set, cards, pools, layout, rareWeights, revWeights, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
+  }
+
+  function drawDistinct(pool, n) {
+    const copy = pool.slice();
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (!copy.length) { out.push(pick(pool)); continue; }
+      out.push(copy.splice(Math.floor(Math.random() * copy.length), 1)[0]);
+    }
+    return out;
+  }
+
+  function packCard(c, reverse, rareSlot, setName, isGodPack) {
+    const info = reverse ? c.pRInfo : c.pNInfo;
+    return {
+      card: {
+        id: c.id,
+        name: c.name,
+        number: c.number,
+        rarity: c.displayRarity,
+        images: c.images,
+        tcgUrl: c.tcgUrl,
+        updatedAt: c.updatedAt,
+        setName: setName || '',
+      },
+      tier: c.tier,
+      reverse: !!reverse,
+      rareSlot: !!rareSlot,
+      godPack: !!isGodPack,
+      price: reverse ? c.pR : c.pN,
+      variant: info.variant,
+      source: info.source,
+      breakdown: info.breakdown || null,
+    };
+  }
+
+  function openPack(prep, opts = {}) {
+    const L = prep.layout;
+    const setName = prep.set?.name || '';
+    const hitPool = [...(prep.pools.illustration || []), ...(prep.pools.ultra || []), ...(prep.pools.special || [])];
+    const allowGod = opts.allowGodPack !== false && hitPool.length >= 6;
+    const isGodPack = allowGod && (opts.forceGodPack || Math.random() < GOD_PACK_CHANCE);
+
+    if (isGodPack) {
+      const totalCards = L.c + L.u + L.rev + L.r;
+      const specials = prep.pools.special || [];
+      const nonSpecialHits = [...(prep.pools.illustration || []), ...(prep.pools.ultra || [])];
+      const pulls = [];
+      const frontPool = nonSpecialHits.length ? nonSpecialHits : hitPool;
+      drawDistinct(frontPool, totalCards - 2).forEach((c) => pulls.push(packCard(c, false, false, setName, true)));
+      const endPool = specials.length ? specials : hitPool;
+      drawDistinct(endPool, 2).forEach((c, idx) => pulls.push(packCard(c, false, idx === 1, setName, true)));
+      return pulls;
+    }
+
+    const poolOr = (t) => (prep.pools[t]?.length ? prep.pools[t] : prep.cards);
+    const pulls = [];
+    drawDistinct(poolOr('common'), L.c).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
+    drawDistinct(poolOr('uncommon'), L.u).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
+    for (let i = 0; i < L.rev; i++) {
+      const c = pick(poolOr(weightedPick(prep.revWeights)));
+      pulls.push(packCard(c, true, false, setName, false));
+    }
+    for (let i = 0; i < L.r; i++) {
+      const c = pick(poolOr(weightedPick(prep.rareWeights)));
+      pulls.push(packCard(c, false, true, setName, false));
+    }
+    return pulls;
+  }
+
+  // Era-specific booster foil themes for pack wrappers
+  function packThemeOf(set) {
+    if (!set || set.id === 'chaos') return 'chaos';
+    const id = String(set.id || '').toLowerCase();
+    const series = String(set.series || '');
+    if (id.startsWith('me') || /mega evolution/i.test(series)) return 'mega';
+    if (id.startsWith('sv') || id.startsWith('rsv') || id.startsWith('zsv') || /scarlet & violet/i.test(series)) return 'sv';
+    if (id.startsWith('swsh') || /sword & shield/i.test(series)) return 'swsh';
+    const era = eraOfSet(set);
+    if (era === 'vintage') return 'vintage';
+    return 'mid';
+  }
+
+  // Exact per-pack odds & EV breakdown computed directly from a prepared set
+  function setOddsSummary(prep) {
+    if (!prep) return null;
+    const rw = prep.rareWeights || {};
+    const sumW = Object.values(rw).reduce((a, b) => a + b, 0) || 1;
+    const order = ['special', 'illustration', 'ultra', 'double', 'holo', 'rare'];
+    const niceName = {
+      special: 'Special / Secret / Hyper Rare',
+      illustration: 'Illustration / Shiny / ACE SPEC',
+      ultra: 'Ultra Rare / Full Art / VMAX',
+      double: 'Double Rare (ex / V / GX)',
+      holo: 'Holo Rare',
+      rare: 'Standard Rare',
+    };
+    const tiers = order
+      .filter((t) => rw[t] > 0 && prep.pools[t]?.length)
+      .map((t) => {
+        const p = rw[t] / sumW;
+        const pool = prep.pools[t];
+        const avgPrice = pool.reduce((a, c) => a + c.pN, 0) / pool.length;
+        return {
+          tier: t,
+          label: niceName[t] || t,
+          count: pool.length,
+          pct: +(p * 100).toFixed(2),
+          oneIn: Math.max(1, Math.round(1 / p)),
+          avgPrice: +avgPrice.toFixed(2),
+        };
+      });
+
+    const hitPool = [...(prep.pools.illustration || []), ...(prep.pools.ultra || []), ...(prep.pools.special || [])];
+    const godPackActive = hitPool.length >= 6;
+    const top1 = prep.topChases?.[0];
+    let top1OneIn = null;
+    if (top1) {
+      const t = top1.card.tier;
+      const tierP = (rw[t] || 0) / sumW;
+      const poolLen = prep.pools[t]?.length || 1;
+      if (tierP > 0) top1OneIn = Math.max(1, Math.round(poolLen / tierP));
+    }
+
+    const boxCost = Math.round(prep.suggestedCost * 36 * 0.85);
+    const boxEv = +(prep.ev * 36).toFixed(2);
+    const L = prep.layout;
+    return {
+      packSize: L.c + L.u + L.rev + L.r,
+      ev: +prep.ev.toFixed(2),
+      suggestedCost: prep.suggestedCost,
+      boxCost,
+      boxEv,
+      roiPct: prep.suggestedCost > 0 ? +((prep.ev / prep.suggestedCost) * 100).toFixed(0) : 100,
+      boxRoiPct: boxCost > 0 ? +((boxEv / boxCost) * 100).toFixed(0) : 100,
+      godPackActive,
+      godPackOneIn: Math.round(1 / GOD_PACK_CHANCE),
+      top1Name: top1?.card?.name || '',
+      top1Price: top1?.price || 0,
+      top1OneIn,
+      tiers,
+    };
+  }
+
+  // Authentic Crossover Grading: submit an existing slab to another company.
+  // Crosses over only if the new slab meets/beats the current slab's value (min-grade protection!).
+  function rollCrossover(basePrice, currentPrice, targetGraderId, era = 'modern') {
+    const res = rollGrade(basePrice, targetGraderId, era);
+    const crossed = res.gradedPrice >= currentPrice;
+    return { ...res, crossed };
+  }
+
+  // 8-Trainer Knockout Tournament Cups & Rivals
+  const CUP_TIERS = [
+    { id: 'cup_amateur', name: 'Bronze Poké Cup', emoji: '🥉', entryFee: 15, prize: 100, packsPerRound: [1, 2, 3], tagline: '3 knockout rounds · 1→2→3 packs · Win $100 + Trophy!' },
+    { id: 'cup_pro', name: 'Ultra Ball Open', emoji: '🥈', entryFee: 40, prize: 280, packsPerRound: [2, 3, 4], tagline: 'High-stakes 8-trainer bracket · Win $280 + Trophy!' },
+    { id: 'cup_master', name: 'Master Ball Championship', emoji: '🏆', entryFee: 100, prize: 750, packsPerRound: [3, 4, 5], tagline: 'Elite Championship Cup · Win $750 + Grand Trophy!' },
+  ];
+
+  const CUP_RIVALS = [
+    { name: 'Ace Trainer Red', emoji: '🧢' },
+    { name: 'Rival Blue', emoji: '⚡' },
+    { name: 'Dragon Master Lance', emoji: '🐉' },
+    { name: 'Champion Steven', emoji: '💎' },
+    { name: 'Psychic Sabrina', emoji: '🔮' },
+    { name: 'Blaine (Cinnabar)', emoji: '🔥' },
+    { name: 'Lt. Surge', emoji: '⚙️' },
+    { name: 'Erika', emoji: '🌸' },
+    { name: 'Champion Leon', emoji: '👑' },
+    { name: 'Nemona', emoji: '🌟' },
+  ];
+
+  const DAILY_QUEST_POOL = [
+    { id: 'rip_3', title: 'Rip 3 Packs', desc: 'Open 3 packs in Battle, Box, Hunt, or Daily Drop', type: 'packs', target: 3, reward: 20 },
+    { id: 'win_1', title: 'Win a Pack Battle', desc: 'Beat a CPU, Gym Leader, Cup rival, or Friend', type: 'wins', target: 1, reward: 30 },
+    { id: 'hit_10', title: 'Pull a $10+ Card', desc: 'Pull any card worth $10.00 or more', type: 'hit10', target: 1, reward: 35 },
+    { id: 'grade_1', title: 'Visit the Grader', desc: 'Grade, crack out, or crossover 1 card in your Binder', type: 'grade', target: 1, reward: 35 },
+    { id: 'buy_1', title: 'Singles Shopper', desc: 'Buy 1 missing single from your Master Set Binder', type: 'buy', target: 1, reward: 25 },
+  ];
+
+  return {
+    TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
+    CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL,
+    tierOf, eraOfSet, packThemeOf, setOddsSummary, prepareSet, openPack, openBoosterBox,
+    scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, suggestPackCost,
+  };
+});

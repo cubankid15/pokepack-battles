@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PokéPack Battles</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
+  <div id="dramaOverlay" class="drama-overlay hidden" aria-hidden="true"></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="ball" aria-hidden="true"></span>
+      <span>PokéPack <b>Battles</b></span>
+    </div>
+
+    <div class="topbar-mid">
+      <div class="bank-pill" title="Virtual bankroll">
+        <span>💵</span>
+        <b id="bankrollVal">$100.00</b>
+        <button id="stipendBtn" class="stipend-btn hidden" title="Claim $50 PokéCenter refill">+$50</button>
+      </div>
+      <button id="dailyBtn" class="daily-btn" title="Free Daily Mystery Pack & Quests">🎁 Daily <span id="dailyDot" class="daily-dot hidden"></span></button>
+      <div id="authArea" class="auth-area">
+        <button id="signInBtn" class="btn small">Sign in</button>
+      </div>
+      <button id="soundToggle" class="icon-btn" title="Toggle sound effects" aria-label="Toggle sound effects">🔊</button>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-view="battle" role="tab">⚔️ Battle</button>
+      <button class="tab" data-view="modes" role="tab">📦 Box &amp; Hunt</button>
+      <button class="tab" data-view="ladder" role="tab">🏅 Ladder</button>
+      <button class="tab" data-view="binder" role="tab">🃏 Binder <span id="binderTabBadge" class="tab-badge hidden">0</span></button>
+      <button class="tab" data-view="leaderboard" role="tab">🏆 Ranks</button>
+      <button class="tab" data-view="stats" role="tab">📊 Stats</button>
+    </nav>
+  </header>
+
+  <div id="authBanner" class="auth-banner hidden">
+    <span id="authBannerText"></span>
+    <a id="authOpenTab" class="btn small primary hidden" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>
+    <button id="authBannerClose" class="btn ghost small">✕</button>
+  </div>
+
+  <main>
+    <!-- ================= BATTLE VIEW ================= -->
+    <section id="view-battle" class="view active">
+
+      <!-- SETUP -->
+      <div id="setup" class="panel setup">
+        <div class="setup-left">
+          <h1>Pack Battle</h1>
+          <p class="muted">Tear open packs and flip cards with your finger or mouse. Highest value wins &mdash; winner takes <b>every</b> card.</p>
+
+          <div class="field-row">
+            <div class="field">
+              <span>Opponent</span>
+              <div class="seg" id="modePick">
+                <button data-m="cpu" class="on">VS CPU</button>
+                <button data-m="friend">VS Friend</button>
+              </div>
+            </div>
+            <div class="field">
+              <span>Win Rule</span>
+              <div class="seg" id="rulePick">
+                <button data-r="total" class="on">Total Value</button>
+                <button data-r="highest">Highest Hit</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Friend online options -->
+          <div id="friendPanel" class="friend-panel hidden">
+            <label class="field">
+              <span>Your trainer name</span>
+              <input id="playerName" type="text" maxlength="20" placeholder="Trainer name (e.g. Ash)" />
+            </label>
+            <div class="field">
+              <span>Cash wager (winner takes from loser)</span>
+              <div class="seg" id="wagerPick">
+                <button data-w="0" class="on">$0 Friendly</button>
+                <button data-w="25">$25</button>
+                <button data-w="50">$50</button>
+                <button data-w="100">$100</button>
+              </div>
+            </div>
+            <div class="join-box">
+              <input id="joinCodeInput" type="text" maxlength="6" placeholder="Room code (e.g. K7M2)" autocomplete="off" />
+              <button id="joinRoomBtn" class="btn">Join Room</button>
+            </div>
+            <div class="or-line"><span>or host a new room below</span></div>
+          </div>
+
+          <div class="field">
+            <span>Popular Sets</span>
+            <div id="quickSets" class="quick-sets"></div>
+          </div>
+
+          <label class="field">
+            <span>All Sets (130+ Sets &amp; Chaos Draft)</span>
+            <select id="setSelect" disabled><option>Loading sets…</option></select>
+          </label>
+
+          <div class="field-row">
+            <div class="field">
+              <span>Packs each</span>
+              <div class="seg" id="packCount">
+                <button data-n="1">1</button><button data-n="3" class="on">3</button><button data-n="5">5</button><button data-n="10">10</button>
+              </div>
+            </div>
+            <div class="field">
+              <span>Stakes</span>
+              <div class="seg" id="stakesPick">
+                <button data-k="bankroll" class="on">Bankroll</button>
+                <button data-k="free">Free Play</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="cost-bar">
+            <span class="muted small">Pack price: <b id="packCostReadout">$5.00</b> · Entry total: <b id="entryTotalReadout">$15.00</b></span>
+            <span id="godPackHint" class="pill god-pill">✨ God Packs Active</span>
+          </div>
+
+          <div id="cpuControls">
+            <div class="field-row">
+              <div class="field">
+                <span>Card reveal</span>
+                <div class="seg" id="flipMode">
+                  <button data-f="manual" class="on">Flip Yourself</button>
+                  <button data-f="auto">Auto-Flip</button>
+                </div>
+              </div>
+              <div class="field" id="speedField">
+                <span>Auto speed</span>
+                <div class="seg" id="speed">
+                  <button data-s="slow">Slow</button><button data-s="normal" class="on">Normal</button><button data-s="fast">Fast</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button id="startBtn" class="btn primary big" disabled>Start Battle</button>
+          <p id="setStatus" class="muted small"></p>
+        </div>
+
+        <div class="setup-right">
+          <div class="logo-wrap"><img id="setLogo" alt="" /></div>
+          <div id="setInfo" class="set-info"></div>
+          <div id="chasesWrap" class="chases-wrap hidden">
+            <div class="chases-head">
+              <span id="chasesTitle" class="k">Top Chases (TCGplayer Market)</span>
+              <div class="chases-head-r">
+                <span id="priceDate" class="muted small"></span>
+                <button id="oddsBtn" class="btn ghost small hidden" type="button">📊 Odds</button>
+                <button id="chasesToggleBtn" class="btn ghost small hidden" type="button">Show Top 10</button>
+              </div>
+            </div>
+            <div id="chasesGrid" class="chases-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FRIEND LOBBY -->
+      <div id="lobby" class="panel lobby hidden">
+        <div class="lobby-top">
+          <div>
+            <span class="pill live">LIVE ROOM</span>
+            <h1 id="lobbyTitle">Waiting for friend…</h1>
+            <p class="muted" id="lobbySub">Share the invite link or room code so your friend can join on their phone or computer.</p>
+          </div>
+          <img id="lobbyLogo" class="lobby-logo" alt="" />
+        </div>
+
+        <div class="invite-bar">
+          <div class="code-box">
+            <span class="k">Room Code</span>
+            <div id="lobbyCode" class="code-val">----</div>
+          </div>
+          <div class="invite-actions">
+            <button id="copyLinkBtn" class="btn primary">Copy Invite Link</button>
+            <button id="shareLinkBtn" class="btn hidden">Share…</button>
+            <button id="leaveLobbyBtn" class="btn ghost">Leave</button>
+          </div>
+        </div>
+
+        <div class="lobby-players" id="lobbyPlayers"></div>
+        <div class="lobby-ante" id="lobbyAnte"></div>
+        <div class="lobby-meta muted small" id="lobbyMeta"></div>
+
+        <div class="lobby-foot">
+          <button id="lobbyStartBtn" class="btn primary big" disabled>Waiting for friend to join…</button>
+          <p id="lobbyStatus" class="muted small"></p>
+        </div>
+      </div>
+
+      <!-- ARENA -->
+      <div id="arena" class="hidden">
+        <div class="scoreboard panel">
+          <div class="side-score you">
+            <div class="who" id="youNameLabel">You</div>
+            <div class="total" id="youTotal">$0.00</div>
+            <div class="luck" id="youLuck"></div>
+          </div>
+          <div class="mid">
+            <div class="round-badges">
+              <span id="roundLabel" class="round">Pack 1 / 3</span>
+              <span id="ruleBadge" class="pill rule-pill">Total Value</span>
+            </div>
+            <img id="arenaLogo" class="arena-logo" alt="" />
+            <div class="ev muted small" id="evLabel"></div>
+            <div class="controls">
+              <button id="ripBtn" class="btn primary">Rip Pack!</button>
+              <button id="flipNextBtn" class="btn hidden">Flip Next</button>
+              <button id="flipAllBtn" class="btn hidden">Flip All</button>
+              <button id="autoBtn" class="btn">Auto-rip all</button>
+              <button id="quitBtn" class="btn ghost">Quit</button>
+            </div>
+            <div id="arenaHint" class="hint small"></div>
+          </div>
+          <div class="side-score cpu">
+            <div class="who" id="oppNameLabel">Rival</div>
+            <div class="total" id="cpuTotal">$0.00</div>
+            <div class="luck" id="cpuLuck"></div>
+          </div>
+          <div id="scoreMeter" class="score-meter">
+            <div class="meter-track">
+              <div id="meterYou" class="meter-you" style="width:50%"></div>
+              <div id="meterCpu" class="meter-cpu" style="width:50%"></div>
+            </div>
+            <div id="meterDiff" class="meter-diff muted small">Even — Rip your first pack!</div>
+          </div>
+        </div>
+
+        <div class="lane">
+          <div class="lane-title">
+            <span class="dot you"></span>
+            <span id="youLaneLabel">Your pack</span>
+            <span id="youPackVal" class="pack-val"></span>
+            <span id="youProgress" class="lane-status muted small"></span>
+          </div>
+          <div id="youCards" class="cards interactive"></div>
+        </div>
+
+        <div class="lane">
+          <div class="lane-title">
+            <span class="dot cpu"></span>
+            <span id="oppLaneLabel">Rival's pack</span>
+            <span id="cpuPackVal" class="pack-val"></span>
+            <span id="oppProgress" class="lane-status muted small"></span>
+          </div>
+          <div id="cpuCards" class="cards"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= BOOSTER BOX & CHASE HUNT VIEW ================= -->
+    <section id="view-modes" class="view">
+      <div class="panel">
+        <div class="modes-head">
+          <div>
+            <h1>Booster Box &amp; Chase Hunt</h1>
+            <p class="muted">Rip a full 36-pack seeded Booster Box or hunt a specific Chase Card until it drops.</p>
+          </div>
+          <div class="seg" id="subModePick">
+            <button data-sm="box" class="on">📦 36-Pack Booster Box</button>
+            <button data-sm="hunt">🎯 Chase Hunt</button>
+          </div>
+        </div>
+
+        <div id="modeQuickSets" class="quick-sets mode-quick"></div>
+
+        <div class="modes-setup">
+          <label class="field">
+            <span>Set</span>
+            <select id="modeSetSelect"></select>
+          </label>
+          <div class="field">
+            <span>Stakes</span>
+            <div class="seg" id="modeStakesPick">
+              <button data-mk="bankroll" class="on">Bankroll</button>
+              <button data-mk="free">Free Play</button>
+            </div>
+          </div>
+          <label class="field hidden" id="huntTargetField">
+            <span>Target Chase Card</span>
+            <select id="huntTargetSelect"></select>
+          </label>
+        </div>
+
+        <div id="modeChasesWrap" class="chases-wrap mode-chases hidden">
+          <div class="chases-head">
+            <span id="modeChasesTitle" class="k">Top Chases (TCGplayer Market)</span>
+            <div class="chases-head-r">
+              <span id="modeChasesDate" class="muted small"></span>
+              <button id="modeOddsBtn" class="btn ghost small hidden" type="button">📊 Odds</button>
+              <button id="modeChasesToggleBtn" class="btn ghost small hidden" type="button">Show Top 10</button>
+            </div>
+          </div>
+          <div id="modeChasesGrid" class="chases-grid"></div>
+        </div>
+
+        <!-- Booster Box Stage -->
+        <div id="boxStage">
+          <div class="mode-bar" id="boxBar">
+            <div id="boxSummary" class="muted">Select a set and open a 36-pack Booster Box!</div>
+            <div class="mode-btns">
+              <button id="buyBoxBtn" class="btn primary">Open 36-Pack Box</button>
+              <button id="boxRip1Btn" class="btn primary hidden">Rip 1 Pack</button>
+              <button id="boxRip6Btn" class="btn hidden">Rip 6 Packs</button>
+              <button id="boxRipAllBtn" class="btn green hidden">Open All Left</button>
+            </div>
+          </div>
+          <div id="boxStats" class="stats-grid hidden"></div>
+          <div id="boxChartWrap" class="box-chart-wrap hidden"></div>
+          <div id="boxLastWrap" class="hidden">
+            <h2 id="boxLastTitle">Latest Pack</h2>
+            <div id="boxLastCards" class="cards"></div>
+          </div>
+          <div id="boxHitsWrap" class="hidden">
+            <h2>Top Box Hits (All 360 cards added to your Binder)</h2>
+            <div id="boxHitsGrid" class="binder-grid"></div>
+          </div>
+        </div>
+
+        <!-- Chase Hunt Stage -->
+        <div id="huntStage" class="hidden">
+          <div class="hunt-hero" id="huntHero"></div>
+          <div class="mode-bar">
+            <div class="mode-btns">
+              <button id="huntRip1Btn" class="btn primary">Rip 1 Pack</button>
+              <button id="huntRip5Btn" class="btn">Rip 5 Packs</button>
+              <button id="huntRip10Btn" class="btn">Rip 10 Packs</button>
+              <button id="huntAutoBtn" class="btn green">⚡ Auto-Hunt Until Hit</button>
+              <button id="huntResetBtn" class="btn ghost">Reset Hunt</button>
+            </div>
+          </div>
+          <div id="huntStats" class="stats-grid"></div>
+          <div id="huntWinBanner" class="hunt-win hidden"></div>
+          <div id="huntHitsWrap" class="hidden">
+            <h2>Notable Pulls Along the Way</h2>
+            <div id="huntHitsGrid" class="binder-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= GYM LADDER & 8-TRAINER CUP VIEW ================= -->
+    <section id="view-ladder" class="view">
+      <div class="panel">
+        <div class="ladder-head">
+          <div>
+            <h1>Gym Ladder &amp; Knockout Cup</h1>
+            <p class="muted">Earn Gym Badges or enter an 8-Trainer Knockout Tournament for big cash prizes and Cup Trophies.</p>
+          </div>
+          <div class="seg" id="ladderSubPick">
+            <button data-ls="gym" class="on">🏅 Gym Ladder</button>
+            <button data-ls="cup">🏆 8-Trainer Cup</button>
+          </div>
+        </div>
+        <div id="badgeCase" class="badge-case" style="margin-bottom:16px"></div>
+
+        <div id="gymStage">
+          <div id="ladderGrid" class="ladder-grid"></div>
+        </div>
+
+        <div id="cupStage" class="hidden">
+          <div id="cupSetup" class="cup-setup">
+            <div class="cup-setup-row">
+              <label class="field" style="margin:0">
+                <span>Tournament Set</span>
+                <select id="cupSetSelect"></select>
+              </label>
+              <div class="field" style="margin:0">
+                <span>Win Rule</span>
+                <div class="seg" id="cupRulePick">
+                  <button data-cr="total" class="on">Total Value</button>
+                  <button data-cr="highest">Highest Hit</button>
+                </div>
+              </div>
+            </div>
+            <div id="cupTierGrid" class="ladder-grid" style="margin-top:14px"></div>
+          </div>
+          <div id="cupActive" class="hidden">
+            <div class="mode-bar" id="cupBar"></div>
+            <div id="cupBracket" class="bracket"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= BINDER & GRADING VIEW ================= -->
+    <section id="view-binder" class="view">
+      <div class="panel">
+        <div class="binder-head">
+          <div>
+            <h1>Set Binders &amp; Grading</h1>
+            <p class="muted" id="binderSummary"></p>
+          </div>
+          <div class="binder-tools">
+            <input id="binderSearch" type="text" placeholder="Search cards…" class="binder-search" />
+            <div class="seg" id="binderFilter">
+              <button data-bf="all" class="on">All</button>
+              <button data-bf="graded">Slabs</button>
+              <button data-bf="raw">Raw</button>
+            </div>
+            <select id="binderSort">
+              <option value="value">Sort: Value</option>
+              <option value="number">Sort: Set #</option>
+              <option value="graded">Sort: Graded</option>
+              <option value="recent">Sort: Recent</option>
+              <option value="name">Sort: Name</option>
+            </select>
+            <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
+            <button id="selectModeBtn" class="btn small" title="Select multiple cards to mass-sell at once">☑️ Select to Sell</button>
+            <button id="sellDupesBtn" class="btn primary small">Sell Dupes</button>
+            <button id="clearBinder" class="btn ghost small">Reset</button>
+          </div>
+        </div>
+        <div id="showcaseWrap" class="showcase-wrap hidden"></div>
+        <div id="binderSetTabs" class="set-shelf"></div>
+        <div id="massSellBar" class="mass-sell-bar hidden"></div>
+        <div id="binderSections" class="binder-sections"></div>
+      </div>
+    </section>
+
+    <!-- ================= LEADERBOARD VIEW ================= -->
+    <section id="view-leaderboard" class="view">
+      <div class="panel">
+        <div class="lb-head">
+          <div>
+            <h1>Global Leaderboard</h1>
+            <p class="muted">Sign in with Google to save your Binder &amp; Bankroll to the cloud and compete on the live rankings.</p>
+          </div>
+          <div class="seg" id="lbMetric">
+            <button data-k="netWorth" class="on">Net Worth</button>
+            <button data-k="bestPullPrice">Biggest Pull</button>
+            <button data-k="luckPct">Luck %</button>
+            <button data-k="wins">Wins</button>
+          </div>
+        </div>
+        <div id="lbGate" class="lb-gate hidden">
+          <p class="muted">Sign in with Google to view live rankings and sync your collection across phone &amp; desktop.</p>
+          <button id="lbSignInBtn" class="btn primary">Sign in with Google</button>
+        </div>
+        <div id="lbList" class="lb-list"></div>
+      </div>
+    </section>
+
+    <!-- ================= STATS VIEW ================= -->
+    <section id="view-stats" class="view">
+      <div class="panel">
+        <h1>Stats</h1>
+        <div id="statsGrid" class="stats-grid"></div>
+        <h2>Recent battles</h2>
+        <div id="history" class="history"></div>
+        <button id="resetStats" class="btn ghost small">Reset stats</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Result modal -->
+  <div id="resultModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card result">
+      <div id="resultTitle" class="result-title"></div>
+      <div id="resultBody"></div>
+      <div id="rematchNote" class="muted small" style="text-align:center;min-height:18px;margin-top:6px"></div>
+      <div class="modal-actions">
+        <button id="rematchBtn" class="btn primary">Rematch</button>
+        <button id="newSetupBtn" class="btn">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Virtual Grading Modal (PSA / BGS / CGC / TAG) -->
+  <div id="gradeModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card grade-card">
+      <h2 id="gradeTitle" style="margin:0 0 8px;text-align:center">Grade Card — Choose Company</h2>
+      <div id="gradeStage" class="grade-stage"></div>
+      <div class="modal-actions">
+        <button id="gradeCloseBtn" class="btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Friend Card / Slab Ante Picker Modal -->
+  <div id="anteModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h2 style="margin:0 0 6px">Put a Card or Slab on the Line</h2>
+      <p class="muted small" style="margin:0 0 12px">Pick any card or graded slab from your Binder to wager. Winner takes the opponent's staked card!</p>
+      <div id="antePickerGrid" class="binder-grid"></div>
+      <div class="modal-actions">
+        <button id="anteClearBtn" class="btn ghost">Remove My Ante</button>
+        <button id="anteCloseBtn" class="btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Daily Mystery Pack & Quests Modal -->
+  <div id="dailyModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card daily-card">
+      <div class="daily-modal-head">
+        <div>
+          <h2 style="margin:0">🎁 Daily Mystery Pack &amp; Quests</h2>
+          <div id="dailyStreakText" class="muted small" style="margin-top:2px"></div>
+        </div>
+        <button id="dailyCloseBtn" class="btn ghost small">✕</button>
+      </div>
+      <div id="dailyDropBox" class="daily-drop-box"></div>
+      <div id="dailyPackPulls" class="daily-pulls hidden"></div>
+      <h2 style="margin:18px 0 8px;font-size:16px">Today's Quests</h2>
+      <div id="dailyQuestsList" class="quest-list"></div>
+    </div>
+  </div>
+
+  <!-- Set Odds & Pull Rates Modal -->
+  <div id="oddsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card odds-card">
+      <div class="daily-modal-head">
+        <div>
+          <h2 id="oddsTitle" style="margin:0">📊 Set Odds &amp; Pull Rates</h2>
+          <div id="oddsSub" class="muted small" style="margin-top:2px"></div>
+        </div>
+        <button id="oddsCloseBtn" class="btn ghost small">✕</button>
+      </div>
+      <div id="oddsBody"></div>
+    </div>
+  </div>
+
+  <!-- Card zoom & price breakdown -->
+  <div id="zoomModal" class="modal hidden">
+    <div class="zoom" id="zoomBox">
+      <div id="zoomSlab" class="zoom-slab hidden"></div>
+      <img id="zoomImg" alt="" />
+      <div id="zoomInfo" class="zoom-info"></div>
+      <div id="zoomPrices" class="zoom-prices"></div>
+      <div class="zoom-actions">
+        <a id="zoomLink" class="btn small hidden" target="_blank" rel="noopener noreferrer">Verify on TCGplayer ↗</a>
+        <button id="zoomCloseBtn" class="btn ghost small">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="foot muted small">
+    Fan-made, non-commercial. Card data, images &amp; TCGplayer market prices via the Pokémon TCG API.
+    Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
+  </footer>
+
+  <script src="packs.js"></script>
+  <script type="module" src="cloud.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

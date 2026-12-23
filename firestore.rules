@@ -1,0 +1,308 @@
+rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// Collection: /profiles/{userId}
+// Document ID: Firebase Auth UID (1..128 chars)
+// Fields:
+//   - uid: string (required, immutable, == userId, 1..128 chars)
+//   - displayName: string (required, 1..40 chars)
+//   - bankroll: number (required, 0..100000000)
+//   - badges: list<string> (optional, 0..12 unique non-empty strings, each 1..32 chars)
+//   - stats: map (required, exact 16 keys):
+//       - battles: int (0..1000000)
+//       - wins: int (0..1000000)
+//       - losses: int (0..1000000)
+//       - ties: int (0..1000000)
+//       - spent: number (0..100000000)
+//       - pulledValue: number (0..100000000)
+//       - wonValue: number (0..100000000)
+//       - expectedValue: number (0..100000000)
+//       - packs: int (0..1000000)
+//       - streak: int (-100000..100000)
+//       - bestStreak: int (0..100000)
+//       - bestPullName: string (0..120 chars)
+//       - bestPullPrice: number (0..1000000)
+//       - bestPullImg: string (0..512 chars, empty or http(s) URL)
+//       - bestPullSet: string (0..120 chars)
+//       - bestPullRarity: string (0..80 chars)
+//   - updatedAt: timestamp (required)
+//
+// Collection: /profiles/{userId}/binder/{cardKey}
+// Document ID: sanitized card key (1..80 chars, [a-zA-Z0-9._-])
+// Fields:
+//   - uid: string (required, immutable, == userId, 1..128 chars)
+//   - cardId: string (required, immutable, 1..64 chars)
+//   - name: string (required, 1..120 chars)
+//   - number: string (optional, 0..32 chars)
+//   - set: string (required, 0..120 chars)
+//   - rarity: string (optional, 0..80 chars)
+//   - variant: string (optional, 0..60 chars)
+//   - reverse: bool (required)
+//   - tier: string (required, enum: common|uncommon|rare|holo|double|ultra|illustration|special)
+//   - price: number (required, 0..1000000)
+//   - basePrice: number (required, 0..1000000)
+//   - grade: int (required, 0..10)
+//   - qty: int (required, 1..9999)
+//   - img: string (optional, 0..512 chars, empty or http(s) URL)
+//   - large: string (optional, 0..512 chars, empty or http(s) URL)
+//   - tcgUrl: string (optional, 0..512 chars, empty or http(s) URL)
+//   - updatedAt: timestamp (required)
+//
+// Collection: /leaderboard/{userId}
+// Document ID: Firebase Auth UID (1..128 chars) — strictly PII-free public stats
+// Fields:
+//   - uid: string (required, immutable, == userId, 1..128 chars)
+//   - displayName: string (required, 1..40 chars)
+//   - photoURL: string (optional, 0..512 chars, empty or http(s) URL)
+//   - netWorth: number (required, 0..100000000)
+//   - bestPullPrice: number (required, 0..1000000)
+//   - bestPullName: string (optional, 0..120 chars)
+//   - bestPullImg: string (optional, 0..512 chars, empty or http(s) URL)
+//   - bestPullSet: string (optional, 0..120 chars)
+//   - luckPct: number (required, -100..100000)
+//   - wins: int (required, 0..1000000)
+//   - battles: int (required, 0..1000000)
+//   - bestStreak: int (required, 0..100000)
+//   - badgesCount: int (required, 0..12)
+//   - updatedAt: timestamp (required)
+//
+// =============================================================================
+// Access Matrix
+// =============================================================================
+//
+// Path                                | Unauth | Signed-In Non-Owner | Owner
+// ------------------------------------|--------|---------------------|------------------
+// /profiles/{userId}                  | none   | none                | get, create, update, delete (no list)
+// /profiles/{userId}/binder/{cardKey} | none   | none                | get, list, create, update, delete
+// /leaderboard/{userId}               | none   | get, list           | get, list, create, update, delete
+// /{document=**}                      | none   | none                | none (default deny)
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidNotModified() {
+      return request.resource.data.uid == resource.data.uid;
+    }
+
+    function isIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isNumInRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isStringInRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalStringField(data, field, minLen, maxLen) {
+      return !(field in data) || isStringInRange(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalUrl(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        (val == '' || val.matches('^https://.*') || val.matches('^http://.*'));
+    }
+
+    function isValidOptionalUrlField(data, field, maxLen) {
+      return !(field in data) || isValidOptionalUrl(data[field], maxLen);
+    }
+
+    function isValidCardKey(cardKey) {
+      return cardKey is string &&
+        cardKey.size() >= 1 &&
+        cardKey.size() <= 80 &&
+        cardKey.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isValidBadgeItem(badges, idx) {
+      return badges.size() <= idx || isStringInRange(badges[idx], 1, 32);
+    }
+
+    function isValidBadges(badges) {
+      return badges is list &&
+        badges.size() <= 12 &&
+        badges.toSet().size() == badges.size() &&
+        isValidBadgeItem(badges, 0) &&
+        isValidBadgeItem(badges, 1) &&
+        isValidBadgeItem(badges, 2) &&
+        isValidBadgeItem(badges, 3) &&
+        isValidBadgeItem(badges, 4) &&
+        isValidBadgeItem(badges, 5) &&
+        isValidBadgeItem(badges, 6) &&
+        isValidBadgeItem(badges, 7) &&
+        isValidBadgeItem(badges, 8) &&
+        isValidBadgeItem(badges, 9) &&
+        isValidBadgeItem(badges, 10) &&
+        isValidBadgeItem(badges, 11);
+    }
+
+    // =========================================================================
+    // Domain Validators
+    // =========================================================================
+
+    function isValidProfileStats(s) {
+      return s is map &&
+        s.keys().hasAll([
+          'battles', 'wins', 'losses', 'ties',
+          'spent', 'pulledValue', 'wonValue', 'expectedValue',
+          'packs', 'streak', 'bestStreak',
+          'bestPullName', 'bestPullPrice', 'bestPullImg', 'bestPullSet', 'bestPullRarity'
+        ]) &&
+        s.keys().hasOnly([
+          'battles', 'wins', 'losses', 'ties',
+          'spent', 'pulledValue', 'wonValue', 'expectedValue',
+          'packs', 'streak', 'bestStreak',
+          'bestPullName', 'bestPullPrice', 'bestPullImg', 'bestPullSet', 'bestPullRarity'
+        ]) &&
+        isIntInRange(s.battles, 0, 1000000) &&
+        isIntInRange(s.wins, 0, 1000000) &&
+        isIntInRange(s.losses, 0, 1000000) &&
+        isIntInRange(s.ties, 0, 1000000) &&
+        isNumInRange(s.spent, 0, 100000000) &&
+        isNumInRange(s.pulledValue, 0, 100000000) &&
+        isNumInRange(s.wonValue, 0, 100000000) &&
+        isNumInRange(s.expectedValue, 0, 100000000) &&
+        isIntInRange(s.packs, 0, 1000000) &&
+        isIntInRange(s.streak, -100000, 100000) &&
+        isIntInRange(s.bestStreak, 0, 100000) &&
+        isStringInRange(s.bestPullName, 0, 120) &&
+        isNumInRange(s.bestPullPrice, 0, 1000000) &&
+        isValidOptionalUrl(s.bestPullImg, 512) &&
+        isStringInRange(s.bestPullSet, 0, 120) &&
+        isStringInRange(s.bestPullRarity, 0, 80);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'bankroll', 'stats', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'bankroll', 'badges', 'stats', 'updatedAt']) &&
+        isStringInRange(data.uid, 1, 128) &&
+        data.uid == userId &&
+        isStringInRange(data.displayName, 1, 40) &&
+        isNumInRange(data.bankroll, 0, 100000000) &&
+        (!('badges' in data) || isValidBadges(data.badges)) &&
+        isValidProfileStats(data.stats) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBinderCard(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'cardId', 'name', 'set', 'reverse', 'tier',
+          'price', 'basePrice', 'grade', 'qty', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'cardId', 'name', 'number', 'set', 'rarity', 'variant',
+          'reverse', 'tier', 'price', 'basePrice', 'grade', 'qty',
+          'img', 'large', 'tcgUrl', 'updatedAt'
+        ]) &&
+        isStringInRange(data.uid, 1, 128) &&
+        data.uid == userId &&
+        isStringInRange(data.cardId, 1, 64) &&
+        isStringInRange(data.name, 1, 120) &&
+        isValidOptionalStringField(data, 'number', 0, 32) &&
+        isStringInRange(data.set, 0, 120) &&
+        isValidOptionalStringField(data, 'rarity', 0, 80) &&
+        isValidOptionalStringField(data, 'variant', 0, 60) &&
+        data.reverse is bool &&
+        data.tier is string &&
+        data.tier in ['common', 'uncommon', 'rare', 'holo', 'double', 'ultra', 'illustration', 'special'] &&
+        isNumInRange(data.price, 0, 1000000) &&
+        isNumInRange(data.basePrice, 0, 1000000) &&
+        isIntInRange(data.grade, 0, 10) &&
+        isIntInRange(data.qty, 1, 9999) &&
+        isValidOptionalUrlField(data, 'img', 512) &&
+        isValidOptionalUrlField(data, 'large', 512) &&
+        isValidOptionalUrlField(data, 'tcgUrl', 512) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboard(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'netWorth', 'bestPullPrice', 'luckPct',
+          'wins', 'battles', 'bestStreak', 'badgesCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'netWorth', 'bestPullPrice',
+          'bestPullName', 'bestPullImg', 'bestPullSet', 'luckPct',
+          'wins', 'battles', 'bestStreak', 'badgesCount', 'updatedAt'
+        ]) &&
+        isStringInRange(data.uid, 1, 128) &&
+        data.uid == userId &&
+        isStringInRange(data.displayName, 1, 40) &&
+        isValidOptionalUrlField(data, 'photoURL', 512) &&
+        isNumInRange(data.netWorth, 0, 100000000) &&
+        isNumInRange(data.bestPullPrice, 0, 1000000) &&
+        isValidOptionalStringField(data, 'bestPullName', 0, 120) &&
+        isValidOptionalUrlField(data, 'bestPullImg', 512) &&
+        isValidOptionalStringField(data, 'bestPullSet', 0, 120) &&
+        isNumInRange(data.luckPct, -100, 100000) &&
+        isIntInRange(data.wins, 0, 1000000) &&
+        isIntInRange(data.battles, 0, 1000000) &&
+        isIntInRange(data.bestStreak, 0, 100000) &&
+        isIntInRange(data.badgesCount, 0, 12) &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /profiles/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+        isValidProfile(request.resource.data, userId) &&
+        uidNotModified();
+      allow delete: if isOwner(userId);
+
+      match /binder/{cardKey} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidCardKey(cardKey) &&
+          isValidBinderCard(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          isValidCardKey(cardKey) &&
+          isValidBinderCard(request.resource.data, userId) &&
+          uidNotModified() &&
+          request.resource.data.cardId == resource.data.cardId;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /leaderboard/{userId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isOwner(userId) &&
+        isValidLeaderboard(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+        isValidLeaderboard(request.resource.data, userId) &&
+        uidNotModified();
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

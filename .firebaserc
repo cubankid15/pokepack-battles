@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "noted-ruler-rskhn",
+    "production": "noted-ruler-rskhn"
+  }
+}

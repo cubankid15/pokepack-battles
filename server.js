@@ -1,0 +1,800 @@
+// PokéPack Battles - tiny zero-dependency server.
+// Serves the game from ./public and proxies + caches the public Pokémon TCG API
+// (api.pokemontcg.io) and its card images so repeat loads are instant.
+// Personal / non-commercial fan project only.
+
+const http = require('http');
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const crypto = require('crypto');
+const PokePacks = require('./public/packs.js');
+
+const PORT = Number(process.env.PORT) || 5173;
+const ROOT = __dirname;
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const SEED_DIR = path.join(ROOT, 'cache');
+const CACHE_DIR = process.env.K_SERVICE ? '/tmp/pokepack-cache' : SEED_DIR;
+const IMG_DIR = path.join(CACHE_DIR, 'img');
+const API = 'https://api.pokemontcg.io/v2';
+const IMG_HOST = 'https://images.pokemontcg.io';
+const API_KEY = process.env.POKEMONTCG_API_KEY || ''; // optional, raises rate limits
+
+const CARD_FIELDS = 'id,name,number,rarity,supertype,subtypes,images,tcgplayer,cardmarket';
+const SETS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const CARDS_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+fs.mkdirSync(IMG_DIR, { recursive: true });
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+// ---------- helpers ----------
+const inflight = new Map(); // de-dupe concurrent fetches of the same resource
+function once(key, fn) {
+  if (inflight.has(key)) return inflight.get(key);
+  const p = fn().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+async function fetchWithRetry(url, opts = {}, tries = 2) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(30000) });
+      if (res.ok) return res;
+      lastErr = new Error(`HTTP ${res.status} for ${url}`);
+      if (res.status === 404) break;
+    } catch (e) {
+      lastErr = e;
+    }
+    await new Promise(r => setTimeout(r, 800 * (i + 1)));
+  }
+  throw lastErr;
+}
+
+async function apiJSON(pathAndQuery) {
+  const headers = API_KEY ? { 'X-Api-Key': API_KEY } : {};
+  const res = await fetchWithRetry(API + pathAndQuery, { headers });
+  return res.json();
+}
+
+async function readCache(name, ttl) {
+  for (const dir of CACHE_DIR === SEED_DIR ? [CACHE_DIR] : [CACHE_DIR, SEED_DIR]) {
+    try {
+      const file = path.join(dir, name);
+      const st = await fsp.stat(file);
+      const fresh = Date.now() - st.mtimeMs < ttl;
+      return { data: JSON.parse(await fsp.readFile(file, 'utf8')), fresh };
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+// ---------- data ----------
+async function getSets() {
+  const name = 'sets.json';
+  const file = path.join(CACHE_DIR, name);
+  const cached = await readCache(name, SETS_TTL_MS);
+  if (cached && cached.fresh) return cached.data;
+  try {
+    return await once('sets', async () => {
+      const json = await apiJSON('/sets?pageSize=250&orderBy=-releaseDate&select=id,name,series,releaseDate,total,printedTotal,images');
+      await fsp.writeFile(file, JSON.stringify(json.data));
+      return json.data;
+    });
+  } catch (e) {
+    if (cached) return cached.data; // stale beats nothing
+    throw e;
+  }
+}
+
+const TCGDEX_API = 'https://api.tcgdex.net/v2/en';
+let tcgdexSetsCache = null;
+
+async function getTcgdexSets() {
+  if (tcgdexSetsCache) return tcgdexSetsCache;
+  return once('tcgdex:sets', async () => {
+    const res = await fetchWithRetry(`${TCGDEX_API}/sets`, { headers: { 'User-Agent': 'PokePackBattles/3.0' } }, 2);
+    tcgdexSetsCache = await res.json();
+    return tcgdexSetsCache;
+  });
+}
+
+function mapTcgdexVariantKey(k) {
+  const m = {
+    'normal': 'normal',
+    'holofoil': 'holofoil',
+    'reverse-holofoil': 'reverseHolofoil',
+    '1st-edition-holofoil': '1stEditionHolofoil',
+    '1st-edition': '1stEdition',
+    '1st-edition-normal': '1stEdition',
+    'unlimited-holofoil': 'unlimitedHolofoil',
+    'unlimited': 'unlimited',
+    'unlimited-normal': 'unlimited',
+  };
+  return m[k] || k;
+}
+
+function normalizeTcgdexCard(setId, raw) {
+  const num = String(raw.localId || '').replace(/^0+(?=\d)/, '') || String(raw.localId || '');
+  const tcgRaw = raw.pricing?.tcgplayer;
+  let tcgplayer = undefined;
+  if (tcgRaw && typeof tcgRaw === 'object') {
+    const prices = {};
+    let productId = null;
+    for (const [k, v] of Object.entries(tcgRaw)) {
+      if (k === 'unit' || k === 'updated' || !v || typeof v !== 'object') continue;
+      if (!productId && v.productId) productId = v.productId;
+      const mapped = mapTcgdexVariantKey(k);
+      prices[mapped] = {
+        low: v.lowPrice ?? null,
+        mid: v.midPrice ?? null,
+        high: v.highPrice ?? null,
+        market: v.marketPrice ?? null,
+        directLow: v.directLowPrice ?? null,
+      };
+    }
+    if (Object.keys(prices).length) {
+      tcgplayer = {
+        url: productId ? `https://www.tcgplayer.com/product/${productId}` : `https://prices.pokemontcg.io/tcgplayer/${setId}-${num}`,
+        updatedAt: tcgRaw.updated ? String(tcgRaw.updated).slice(0, 10).replace(/-/g, '/') : '',
+        prices,
+      };
+    }
+  }
+  const cmRaw = raw.pricing?.cardmarket;
+  let cardmarket = undefined;
+  if (cmRaw && typeof cmRaw === 'object' && (cmRaw.trend || cmRaw.avg)) {
+    cardmarket = {
+      updatedAt: cmRaw.updated ? String(cmRaw.updated).slice(0, 10).replace(/-/g, '/') : '',
+      prices: {
+        averageSellPrice: cmRaw.avg ?? null,
+        trendPrice: cmRaw.trend ?? null,
+        reverseHoloTrend: cmRaw['trend-holo'] ?? null,
+      },
+    };
+  }
+  let rarity = raw.rarity || '';
+  if (rarity === 'Rare') {
+    const hasHoloPrice = !!(tcgplayer?.prices?.holofoil || tcgplayer?.prices?.unlimitedHolofoil || tcgplayer?.prices?.['1stEditionHolofoil']);
+    const hasNormalPrice = !!(tcgplayer?.prices?.normal || tcgplayer?.prices?.unlimited || tcgplayer?.prices?.['1stEdition']);
+    if ((raw.variants?.holo && !raw.variants?.normal) || (hasHoloPrice && !hasNormalPrice)) {
+      rarity = 'Rare Holo';
+    }
+  }
+  const imgBase = raw.image || '';
+  const images = imgBase
+    ? { small: `${imgBase}/low.webp`, large: `${imgBase}/high.webp` }
+    : { small: `${IMG_HOST}/${setId}/${num}.png`, large: `${IMG_HOST}/${setId}/${num}_hires.png` };
+  return {
+    id: `${setId}-${num}`,
+    name: raw.name || 'Unknown',
+    number: num,
+    rarity,
+    supertype: raw.category === 'Pokemon' ? 'Pokémon' : (raw.category || 'Pokémon'),
+    subtypes: raw.stage ? [raw.stage] : [],
+    images,
+    ...(tcgplayer ? { tcgplayer } : {}),
+    ...(cardmarket ? { cardmarket } : {}),
+  };
+}
+
+async function fetchCardsFromTcgdex(setId) {
+  const [localSets, tdSets] = await Promise.all([getSets(), getTcgdexSets()]);
+  const ls = localSets.find((s) => s.id === setId);
+  const byId = new Map(tdSets.map((s) => [s.id.toLowerCase(), s]));
+  const normId = setId.replace(/pt/g, '.').replace(/^([a-z]+)(\d)(?!\d)/i, '$10$2').toLowerCase();
+  const byName = new Map(tdSets.map((s) => [s.name.toLowerCase().replace(/[^a-z0-9]/g, ''), s]));
+  const match = byId.get(setId.toLowerCase())
+    || byId.get(normId)
+    || (ls ? byName.get(ls.name.toLowerCase().replace(/[^a-z0-9]/g, '')) : null);
+  if (!match) throw new Error(`Set ${setId} not found on TCGdex`);
+
+  const setRes = await fetchWithRetry(`${TCGDEX_API}/sets/${encodeURIComponent(match.id)}`, { headers: { 'User-Agent': 'PokePackBattles/3.0' } }, 2);
+  const setData = await setRes.json();
+  const stubCards = setData.cards || [];
+  if (!stubCards.length) throw new Error(`No cards returned by TCGdex for ${setId}`);
+
+  const out = new Array(stubCards.length);
+  let idx = 0;
+  async function worker() {
+    while (idx < stubCards.length) {
+      const i = idx++;
+      const cid = stubCards[i].id;
+      try {
+        const r = await fetch(`${TCGDEX_API}/cards/${encodeURIComponent(cid)}`, {
+          headers: { 'User-Agent': 'PokePackBattles/3.0' },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (r.ok) {
+          out[i] = normalizeTcgdexCard(setId, await r.json());
+          continue;
+        }
+      } catch { /* fallback to stub below */ }
+      out[i] = normalizeTcgdexCard(setId, stubCards[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(18, stubCards.length) }, worker));
+  return out.filter(Boolean);
+}
+
+async function getCards(setId) {
+  const name = `cards-${setId}.json`;
+  const file = path.join(CACHE_DIR, name);
+  const cached = await readCache(name, CARDS_TTL_MS);
+  if (cached && cached.fresh) return cached.data;
+  try {
+    return await once('cards:' + setId, async () => {
+      // Primary: TCGdex (fast, reliable, daily TCGplayer USD + Cardmarket EUR pricing across all eras including 2026 sets)
+      try {
+        const all = await fetchCardsFromTcgdex(setId);
+        if (all.length) {
+          await fsp.writeFile(file, JSON.stringify(all));
+          return all;
+        }
+      } catch (e) {
+        console.warn(`TCGdex fetch for ${setId} failed (${e.message}); falling back to pokemontcg.io`);
+      }
+
+      // Fallback: api.pokemontcg.io
+      const q = encodeURIComponent(`set.id:${setId}`);
+      let all = [], lastErr;
+      for (const pageSize of [100, 50]) {
+        try {
+          let page = 1, total = Infinity;
+          all = [];
+          while (all.length < total) {
+            const json = await apiJSON(`/cards?q=${q}&page=${page}&pageSize=${pageSize}&select=${CARD_FIELDS}`);
+            all = all.concat(json.data || []);
+            total = json.totalCount ?? all.length;
+            if (!json.data || json.data.length === 0) break;
+            page++;
+          }
+          lastErr = null;
+          break;
+        } catch (e) {
+          lastErr = e;
+          console.warn(`cards ${setId} pageSize=${pageSize} failed: ${e.message}`);
+        }
+      }
+      if (lastErr) throw lastErr;
+      await fsp.writeFile(file, JSON.stringify(all));
+      return all;
+    });
+  } catch (e) {
+    if (cached) return cached.data;
+    throw e;
+  }
+}
+
+async function getImage(relPath) {
+  const file = path.join(IMG_DIR, relPath);
+  try {
+    return await fsp.readFile(file);
+  } catch { /* not cached yet */ }
+  return once('img:' + relPath, async () => {
+    const res = await fetchWithRetry(`${IMG_HOST}/${relPath}`, {}, 2);
+    const buf = Buffer.from(await res.arrayBuffer());
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await fsp.writeFile(file, buf);
+    return buf;
+  });
+}
+
+// ---------- http ----------
+const prefetched = new Set();
+function prefetchImages(cards) {
+  if (process.env.K_SERVICE) return;
+  const queue = cards
+    .map(c => (c.images?.small || '').replace(IMG_HOST + '/', ''))
+    .filter(rel => rel && !prefetched.has(rel));
+  queue.forEach(rel => prefetched.add(rel));
+  const worker = async () => {
+    while (queue.length) {
+      const rel = queue.shift();
+      await getImage(rel).catch(() => prefetched.delete(rel));
+    }
+  };
+  for (let i = 0; i < 4; i++) worker();
+}
+function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
+  res.writeHead(status, { 'Content-Type': type, ...extra });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+function readJSON(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 64 * 1024) { req.destroy(); reject(new Error('payload too large')); }
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try { resolve(JSON.parse(raw)); } catch { reject(new Error('invalid JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+// ---------- multiplayer rooms ----------
+const rooms = new Map();
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_TTL_MS = 45 * 60 * 1000;
+
+function makeCode() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let c = '';
+    for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+    if (!rooms.has(c)) return c;
+  }
+  return crypto.randomBytes(3).toString('hex').toUpperCase();
+}
+
+function cleanName(s, fallback) {
+  const n = String(s || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+  return n || fallback;
+}
+
+function roomPlayerIndex(room, playerId) {
+  return room.players.findIndex((p) => p && p.id === playerId);
+}
+
+function sanitizeRoomFor(room, viewerIdx) {
+  const round = room.round;
+  const activeSet = room.roundSets?.[round] || room.setMeta;
+  const players = room.players.map((p, idx) => {
+    if (!p) return null;
+    const roundPack = room.packsData?.[idx]?.[round] || [];
+    const flippedSet = room.flipped?.[idx]?.[round] || new Set();
+    const isSelf = idx === viewerIdx;
+    const revealed = room.status === 'finished';
+    const currentPack = (room.status === 'playing' || room.status === 'finished')
+      ? roundPack.map((cardPull, ci) => {
+          const isFlipped = flippedSet.has(ci);
+          if (isFlipped || revealed || (isSelf && room.ripped[idx])) {
+            return { ...cardPull, flipped: isFlipped };
+          }
+          return { flipped: false, hidden: true, rareSlot: cardPull.rareSlot };
+        })
+      : [];
+
+    let total = 0;
+    let bestCard = 0;
+    let packTotal = 0;
+    let allPulls = [];
+    if (room.packsData?.[idx]) {
+      for (let r = 0; r < room.packsData[idx].length; r++) {
+        const pack = room.packsData[idx][r];
+        const fSet = room.flipped[idx][r];
+        for (let ci = 0; ci < pack.length; ci++) {
+          if (fSet.has(ci) || revealed) {
+            total += pack[ci].price;
+            if (pack[ci].price > bestCard) bestCard = pack[ci].price;
+            if (r === round) packTotal += pack[ci].price;
+          }
+        }
+        if (revealed) allPulls.push(...pack);
+      }
+    }
+
+    const score = room.rule === 'highest' ? bestCard : total;
+    return {
+      name: p.name,
+      isHost: idx === 0,
+      ripped: !!room.ripped[idx],
+      isGodPack: !!(room.ripped[idx] && roundPack[0]?.godPack),
+      flippedCount: flippedSet.size,
+      packSize: roundPack.length,
+      doneRound: room.ripped[idx] && roundPack.length > 0 && flippedSet.size >= roundPack.length,
+      nextReady: !!room.nextReady[idx],
+      rematchReady: !!room.rematchReady[idx],
+      ante: room.ante?.[idx] || null,
+      total,
+      score,
+      bestCard,
+      packTotal,
+      currentPack,
+      allPulls: revealed ? allPulls : undefined,
+    };
+  });
+
+  const bothDoneRound = players[0]?.doneRound && players[1]?.doneRound;
+  return {
+    code: room.code,
+    status: room.status,
+    set: activeSet,
+    baseSet: room.setMeta,
+    rule: room.rule,
+    chaos: !!room.chaos,
+    wager: room.wager || 0,
+    packs: room.packs,
+    cost: room.cost,
+    ev: room.ev,
+    round: room.round,
+    youIndex: viewerIdx,
+    bothDoneRound: !!bothDoneRound,
+    lastHit: room.lastHit || null,
+    players,
+  };
+}
+
+function broadcastRoom(room) {
+  room.updatedAt = Date.now();
+  for (const client of room.clients) {
+    try {
+      const payload = JSON.stringify(sanitizeRoomFor(room, client.playerIdx));
+      client.res.write(`event: state\ndata: ${payload}\n\n`);
+    } catch { /* disconnected */ }
+  }
+}
+
+async function dealRoomBattle(room) {
+  const sets = await getSets();
+  if (room.chaos) {
+    const poolIds = PokePacks.CHAOS_SET_IDS.filter((id) => sets.some((s) => s.id === id));
+    const preps = {};
+    for (const id of poolIds) {
+      const s = sets.find((x) => x.id === id);
+      const cards = await getCards(id);
+      if (cards.length) preps[id] = PokePacks.prepareSet(s, cards);
+    }
+    const avail = Object.keys(preps);
+    if (!avail.length) throw new Error('Chaos Draft sets unavailable');
+    room.roundSets = [];
+    room.packsData = [[], []];
+    let totalEv = 0;
+    for (let r = 0; r < room.packs; r++) {
+      const chosenId = avail[crypto.randomInt(avail.length)];
+      const prep = preps[chosenId];
+      room.roundSets.push({ id: prep.set.id, name: prep.set.name, series: prep.set.series, images: prep.set.images });
+      room.packsData[0].push(PokePacks.openPack(prep));
+      room.packsData[1].push(PokePacks.openPack(prep));
+      totalEv += prep.ev;
+    }
+    room.ev = totalEv / room.packs;
+    room.setMeta = { id: 'chaos', name: 'Chaos Draft', series: 'Multi-Era', images: room.roundSets[0].images };
+  } else {
+    const setMeta = sets.find((s) => s.id === room.setId);
+    if (!setMeta) throw new Error('Set not found');
+    const rawCards = await getCards(room.setId);
+    if (!rawCards.length) throw new Error('No cards in set');
+    const prep = PokePacks.prepareSet(setMeta, rawCards);
+    room.setMeta = { id: setMeta.id, name: setMeta.name, series: setMeta.series, images: setMeta.images };
+    room.roundSets = Array.from({ length: room.packs }, () => room.setMeta);
+    room.ev = prep.ev;
+    room.packsData = [
+      Array.from({ length: room.packs }, () => PokePacks.openPack(prep)),
+      Array.from({ length: room.packs }, () => PokePacks.openPack(prep)),
+    ];
+  }
+  room.flipped = [
+    Array.from({ length: room.packs }, () => new Set()),
+    Array.from({ length: room.packs }, () => new Set()),
+  ];
+  room.round = 0;
+  room.ripped = [false, false];
+  room.nextReady = [false, false];
+  room.rematchReady = [false, false];
+  room.lastHit = null;
+  room.status = 'playing';
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    if (now - room.updatedAt > ROOM_TTL_MS && room.clients.size === 0) {
+      rooms.delete(code);
+    }
+  }
+}, 5 * 60 * 1000).unref();
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const p = decodeURIComponent(url.pathname);
+  try {
+    if (p === '/api/sets') {
+      return send(res, 200, await getSets());
+    }
+    if (p === '/firebase-config.json') {
+      try {
+        const cfg = await fsp.readFile(path.join(ROOT, 'firebase-applet-config.json'), 'utf8');
+        return send(res, 200, cfg, 'application/json; charset=utf-8', { 'Cache-Control': 'no-cache' });
+      } catch {
+        return send(res, 200, {});
+      }
+    }
+    if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
+
+    // --- Multiplayer Room API ---
+    if (req.method === 'POST' && p === '/api/rooms') {
+      const body = await readJSON(req);
+      const sets = await getSets();
+      const chaos = !!body.chaos || body.setId === 'chaos';
+      const setId = chaos ? 'chaos' : String(body.setId || 'sv3pt5');
+      const setMeta = chaos
+        ? { id: 'chaos', name: 'Chaos Draft (Multi-Era)', series: 'Multi-Era', images: (sets.find((s) => s.id === 'sv3pt5') || sets[0])?.images }
+        : (sets.find((s) => s.id === setId) || sets[0]);
+      const packs = [1, 3, 5, 10].includes(Number(body.packs)) ? Number(body.packs) : 3;
+      const cost = Math.max(0, Math.min(500, Number(body.cost) || 5));
+      const wager = Math.max(0, Math.min(10000, Number(body.wager) || 0));
+      const rule = body.rule === 'highest' ? 'highest' : 'total';
+      const code = makeCode();
+      const playerId = crypto.randomUUID();
+      const room = {
+        code,
+        status: 'lobby',
+        setId: setMeta.id,
+        setMeta: { id: setMeta.id, name: setMeta.name, series: setMeta.series, images: setMeta.images },
+        roundSets: null,
+        chaos,
+        rule,
+        wager,
+        ante: [null, null],
+        packs,
+        cost,
+        ev: 0,
+        round: 0,
+        ripped: [false, false],
+        nextReady: [false, false],
+        rematchReady: [false, false],
+        players: [{ id: playerId, name: cleanName(body.name, 'Player 1') }, null],
+        packsData: null,
+        flipped: null,
+        lastHit: null,
+        clients: new Set(),
+        updatedAt: Date.now(),
+      };
+      rooms.set(code, room);
+      return send(res, 200, { code, playerId, room: sanitizeRoomFor(room, 0) });
+    }
+
+    let rm = p.match(/^\/api\/rooms\/([A-Z0-9]{4,8})(?:\/(join|events|start|rip|flip|next|rematch|settings|ante))?$/i);
+    if (rm) {
+      const code = rm[1].toUpperCase();
+      const action = (rm[2] || '').toLowerCase();
+      const room = rooms.get(code);
+      if (!room) return send(res, 404, { error: 'Room not found or expired.' });
+
+      if (req.method === 'POST' && action === 'ante') {
+        const body = await readJSON(req);
+        const idx = roomPlayerIndex(room, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in room.' });
+        if (room.status === 'playing') return send(res, 400, { error: 'Cannot change ante mid-battle.' });
+        if (!body.card) {
+          room.ante[idx] = null;
+        } else {
+          const c = body.card;
+          room.ante[idx] = {
+            id: String(c.id || '').slice(0, 80),
+            cardId: String(c.cardId || c.id || '').slice(0, 64),
+            name: String(c.name || '').slice(0, 120),
+            number: String(c.number || '').slice(0, 32),
+            set: String(c.set || '').slice(0, 120),
+            rarity: String(c.rarity || '').slice(0, 80),
+            variant: String(c.variant || '').slice(0, 60),
+            reverse: !!c.reverse,
+            tier: String(c.tier || 'common').slice(0, 32),
+            price: Math.max(0, Math.min(1000000, Number(c.price) || 0)),
+            basePrice: Math.max(0, Math.min(1000000, Number(c.basePrice ?? c.price) || 0)),
+            grade: Math.max(0, Math.min(10, Math.floor(Number(c.grade) || 0))),
+            grader: String(c.grader || '').slice(0, 12),
+            pristine: !!c.pristine,
+            blackLabel: !!c.blackLabel,
+            tagScore: c.tagScore ? Number(c.tagScore) : null,
+            gradeLabel: String(c.gradeLabel || '').slice(0, 60),
+            img: String(c.img || '').slice(0, 512),
+            large: String(c.large || '').slice(0, 512),
+            tcgUrl: String(c.tcgUrl || '').slice(0, 512),
+          };
+        }
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      if (req.method === 'GET' && !action) {
+        const pid = url.searchParams.get('playerId') || '';
+        const idx = roomPlayerIndex(room, pid);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      if (req.method === 'GET' && action === 'events') {
+        const pid = url.searchParams.get('playerId') || '';
+        const idx = roomPlayerIndex(room, pid);
+        if (idx === -1) return send(res, 403, { error: 'Not a player in this room.' });
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        const client = { res, playerIdx: idx };
+        room.clients.add(client);
+        res.write(`event: state\ndata: ${JSON.stringify(sanitizeRoomFor(room, idx))}\n\n`);
+        const hb = setInterval(() => {
+          try { res.write(': ping\n\n'); } catch { clearInterval(hb); }
+        }, 15000);
+        req.on('close', () => {
+          clearInterval(hb);
+          room.clients.delete(client);
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && action === 'join') {
+        const body = await readJSON(req);
+        if (body.playerId) {
+          const existing = roomPlayerIndex(room, body.playerId);
+          if (existing !== -1) {
+            return send(res, 200, { code, playerId: body.playerId, room: sanitizeRoomFor(room, existing) });
+          }
+        }
+        if (room.players[1]) return send(res, 409, { error: 'Room is already full.' });
+        const playerId = crypto.randomUUID();
+        room.players[1] = { id: playerId, name: cleanName(body.name, 'Player 2') };
+        broadcastRoom(room);
+        return send(res, 200, { code, playerId, room: sanitizeRoomFor(room, 1) });
+      }
+
+      if (req.method === 'POST' && action === 'settings') {
+        const body = await readJSON(req);
+        if (roomPlayerIndex(room, body.playerId) !== 0) return send(res, 403, { error: 'Only host can change settings.' });
+        if (room.status === 'playing') return send(res, 400, { error: 'Cannot change settings mid-battle.' });
+        if (body.setId) {
+          const sets = await getSets();
+          const setMeta = sets.find((s) => s.id === body.setId);
+          if (setMeta) {
+            room.setId = setMeta.id;
+            room.setMeta = { id: setMeta.id, name: setMeta.name, series: setMeta.series, images: setMeta.images };
+          }
+        }
+        if ([1, 3, 5, 10].includes(Number(body.packs))) room.packs = Number(body.packs);
+        if (body.cost !== undefined) room.cost = Math.max(0, Math.min(500, Number(body.cost) || 0));
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, 0) });
+      }
+
+      if (req.method === 'POST' && action === 'start') {
+        const body = await readJSON(req);
+        const idx = roomPlayerIndex(room, body.playerId);
+        if (idx !== 0) return send(res, 403, { error: 'Only the host can start the battle.' });
+        if (!room.players[1]) return send(res, 400, { error: 'Waiting for your friend to join.' });
+        await dealRoomBattle(room);
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      if (req.method === 'POST' && action === 'rip') {
+        const body = await readJSON(req);
+        const idx = roomPlayerIndex(room, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in room.' });
+        if (room.status !== 'playing') return send(res, 400, { error: 'Battle not active.' });
+        room.ripped[idx] = true;
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      if (req.method === 'POST' && action === 'flip') {
+        const body = await readJSON(req);
+        const idx = roomPlayerIndex(room, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in room.' });
+        if (room.status !== 'playing') return send(res, 400, { error: 'Battle not active.' });
+        room.ripped[idx] = true;
+        const pack = room.packsData[idx][room.round];
+        const fSet = room.flipped[idx][room.round];
+        const indices = Array.isArray(body.indices) ? body.indices : [body.index];
+        let bestHit = null;
+        for (const rawI of indices) {
+          const i = Number(rawI);
+          if (Number.isInteger(i) && i >= 0 && i < pack.length && !fSet.has(i)) {
+            fSet.add(i);
+            const pull = pack[i];
+            if (['ultra', 'illustration', 'special'].includes(pull.tier) || pull.price >= 20) {
+              if (!bestHit || pull.price > bestHit.price) bestHit = pull;
+            }
+          }
+        }
+        if (bestHit) {
+          room.lastHit = {
+            id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            playerIdx: idx,
+            playerName: room.players[idx].name,
+            cardName: bestHit.card.name,
+            tier: bestHit.tier,
+            price: bestHit.price,
+          };
+        }
+        // If both players have finished flipping the final pack, finish the battle!
+        const p0Done = room.ripped[0] && room.flipped[0][room.round].size >= room.packsData[0][room.round].length;
+        const p1Done = room.ripped[1] && room.flipped[1][room.round].size >= room.packsData[1][room.round].length;
+        if (p0Done && p1Done && room.round >= room.packs - 1) {
+          room.status = 'finished';
+        }
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      if (req.method === 'POST' && action === 'next') {
+        const body = await readJSON(req);
+        const idx = roomPlayerIndex(room, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in room.' });
+        if (room.status !== 'playing') return send(res, 400, { error: 'Battle not active.' });
+        const p0Done = room.ripped[0] && room.flipped[0][room.round].size >= room.packsData[0][room.round].length;
+        const p1Done = room.ripped[1] && room.flipped[1][room.round].size >= room.packsData[1][room.round].length;
+        if (!p0Done || !p1Done) return send(res, 400, { error: 'Wait for both players to finish flipping.' });
+        room.nextReady[idx] = true;
+        if (room.nextReady[0] && room.nextReady[1]) {
+          if (room.round + 1 < room.packs) {
+            room.round++;
+            room.ripped = [false, false];
+            room.nextReady = [false, false];
+            room.lastHit = null;
+          } else {
+            room.status = 'finished';
+          }
+        }
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      if (req.method === 'POST' && action === 'rematch') {
+        const body = await readJSON(req);
+        const idx = roomPlayerIndex(room, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in room.' });
+        room.rematchReady[idx] = true;
+        if (room.rematchReady[0] && room.rematchReady[1]) {
+          room.ante = [null, null];
+          await dealRoomBattle(room);
+        }
+        broadcastRoom(room);
+        return send(res, 200, { room: sanitizeRoomFor(room, idx) });
+      }
+
+      return send(res, 405, { error: 'method not allowed' });
+    }
+
+    let m = p.match(/^\/api\/cards\/([a-z0-9.\-]+)$/i);
+    if (m) {
+      const cards = await getCards(m[1]);
+      prefetchImages(cards);
+      return send(res, 200, cards);
+    }
+    m = p.match(/^\/img\/([a-z0-9._\-]+\/[a-z0-9._\-]+\.(png|jpg))$/i);
+    if (m) {
+      const buf = await getImage(m[1]);
+      return send(res, 200, buf, MIME['.' + m[2].toLowerCase()], { 'Cache-Control': 'public, max-age=604800' });
+    }
+    // static files
+    const rel = p === '/' ? 'index.html' : p.replace(/^\/+/, '');
+    const file = path.join(PUBLIC_DIR, rel);
+    if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { error: 'forbidden' });
+    const data = await fsp.readFile(file);
+    return send(res, 200, data, MIME[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+  } catch (e) {
+    const notFound = e.code === 'ENOENT' || /HTTP 404/.test(String(e.message));
+    console.error(`[${req.method} ${p}]`, e.message);
+    return send(res, notFound ? 404 : 502, { error: notFound ? 'not found' : 'upstream error: ' + e.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`PokéPack Battles running at http://localhost:${PORT}`);
+  // Warm the cache for the set list and a few popular sets in the background.
+  getSets()
+    .then(async () => {
+      for (const id of ['sv3pt5', 'sv8pt5', 'base1', 'swsh7', 'me1']) {
+        await getCards(id).then(c => console.log(`warmed ${id}: ${c.length} cards`)).catch(e => console.warn(`warm ${id} failed:`, e.message));
+      }
+    })
+    .catch(e => console.warn('warm sets failed:', e.message));
+});
