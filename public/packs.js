@@ -32,14 +32,14 @@
     double: 1.5, ultra: 4.5, illustration: 6.0, special: 25.0,
   };
 
-  // Realistic booster-pack rare-slot odds (renormalized over tiers present in a set).
-  const RARE_W_SV = { rare: 0.67, holo: 0.04, double: 0.14, illustration: 0.072, ultra: 0.058, special: 0.020 };
-  const RARE_W_SWSH = { rare: 0.585, holo: 0.17, double: 0.14, ultra: 0.068, illustration: 0.022, special: 0.015 };
-  const RARE_W_VINTAGE = { rare: 0.667, holo: 0.333 };
+  // Fun-tuned booster-pack rare-slot odds (~50% slot-10 hits + 15% slot-9 double-hit IR = ~58% any hit!).
+  const RARE_W_SV = { rare: 0.44, holo: 0.06, double: 0.21, illustration: 0.14, ultra: 0.11, special: 0.040 };
+  const RARE_W_SWSH = { rare: 0.38, holo: 0.15, double: 0.22, ultra: 0.14, illustration: 0.075, special: 0.035 };
+  const RARE_W_VINTAGE = { rare: 0.55, holo: 0.45 };
   const REVERSE_W = { common: 0.58, uncommon: 0.30, rare: 0.12 };
   const VINTAGE_SERIES = ['Base', 'Gym', 'Neo', 'E-Card', 'Legendary Collection'];
   const EUR_TO_USD = 1.08;
-  const GOD_PACK_CHANCE = 0.004; // ~1 in 250 packs!
+  const GOD_PACK_CHANCE = 0.01; // ~1 in 100 packs!
 
   // Curated pool for Chaos Draft mode (always pre-warmed on server!).
   const CHAOS_SET_IDS = ['sv3pt5', 'sv8pt5', 'swsh7', 'me1', 'base1'];
@@ -532,7 +532,7 @@
           : pools.rare.length ? pools.rare
             : (nonChaseCards.length ? nonChaseCards : cards);
     const poolOr = (t) => (pools[t]?.length ? pools[t] : baseFallback);
-    const cardWeight = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.03 : 1);
+    const cardWeight = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.025 : 1);
     const avg = (arr, f, useWeights = false) => {
       if (!arr.length) return 0;
       if (!useWeights) return arr.reduce((a, c) => a + f(c), 0) / arr.length;
@@ -544,20 +544,42 @@
     const baseW = isVintage ? RARE_W_VINTAGE : isSV ? RARE_W_SV : RARE_W_SWSH;
     const rareWeights = {};
     for (const [t, v] of Object.entries(baseW)) if (pools[t]?.length) rareWeights[t] = v;
-    // If a set has no standard non-holo Rare (e.g. Celebrations), roll Rare's weight into Holo instead of inflating Secret/Ultra!
+    // If a set has no standard non-holo Rare (e.g. Celebrations / SV), roll Rare's weight into Holo instead of inflating Secret/Ultra!
     if (!pools.rare.length && baseW.rare && pools.holo.length) {
       rareWeights.holo = (rareWeights.holo || 0) + baseW.rare;
+    }
+    // If a modern set has 0 Ultra Rares (e.g. 30th Celebration), roll Ultra's hit share into Illustration & Special instead of dull Rares!
+    if (!isVintage && !pools.ultra.length && baseW.ultra) {
+      if (pools.illustration.length && pools.special.length) {
+        rareWeights.illustration = (rareWeights.illustration || 0) + baseW.ultra * 0.72;
+        rareWeights.special = (rareWeights.special || 0) + baseW.ultra * 0.28;
+      } else if (pools.illustration.length) {
+        rareWeights.illustration = (rareWeights.illustration || 0) + baseW.ultra;
+      } else if (pools.double.length) {
+        rareWeights.double = (rareWeights.double || 0) + baseW.ultra;
+      }
+    }
+    // Anniversary / Celebration sets (30th Celebration, Celebrations) should feel extra celebratory (~60%+ hit rate!)
+    const isCelebration = /^(me55|cel25)$/i.test(set?.id || '') || /celebration/i.test(set?.name || '');
+    if (isCelebration) {
+      if (rareWeights.rare) rareWeights.rare *= 0.65;
+      if (rareWeights.holo && !rareWeights.rare) rareWeights.holo *= 0.68;
+      if (rareWeights.double) rareWeights.double *= 1.20;
+      if (rareWeights.illustration) rareWeights.illustration *= 1.25;
+      if (rareWeights.special) rareWeights.special *= 1.15;
     }
     if (!Object.keys(rareWeights).length) rareWeights.rare = 1;
     let rwSum = Object.values(rareWeights).reduce((a, b) => a + b, 0);
     for (const t in rareWeights) rareWeights[t] /= rwSum;
-    // Cap per-card Secret/Special rate on tiny secret pools (e.g. Celebrations has only 1 secret card: Shiny Mew -> ~1 in 182 packs!)
+    // Cap per-card Secret/Special rate on tiny secret pools (e.g. Celebrations has 1 secret card: Shiny Mew -> ~1 in 62 packs!)
     if (rareWeights.special && pools.special.length > 0 && pools.special.length <= 3) {
-      const maxTierP = pools.special.length * 0.0055;
+      const maxTierP = pools.special.length * 0.016;
       if (rareWeights.special > maxTierP) {
         const excess = rareWeights.special - maxTierP;
         rareWeights.special = maxTierP;
-        const sink = rareWeights.rare != null ? 'rare' : (rareWeights.holo != null ? 'holo' : Object.keys(rareWeights)[0]);
+        const sink = rareWeights.ultra != null ? 'ultra'
+          : (rareWeights.double != null ? 'double'
+            : (rareWeights.rare != null ? 'rare' : (rareWeights.holo != null ? 'holo' : Object.keys(rareWeights)[0])));
         rareWeights[sink] = (rareWeights[sink] || 0) + excess;
       }
     }
@@ -568,10 +590,21 @@
     const revSum = Object.values(revWeights).reduce((a, b) => a + b, 0);
     for (const t in revWeights) revWeights[t] /= revSum;
 
+    // Slot-9 Double-Hit Bonus: in SV / Mega / 30th packs with 2 reverse slots & Illustration Rares,
+    // the 2nd reverse slot has a chance to upgrade into a bonus Illustration Rare (Double-Hit Pack!)
+    const revBonusP = (layout.rev >= 2 && pools.illustration.length > 0)
+      ? (isCelebration ? 0.22 : 0.14)
+      : 0;
+
     let ev = layout.c * avg(poolOr('common'), (c) => c.pN) + layout.u * avg(poolOr('uncommon'), (c) => c.pN);
     let revEv = 0;
     for (const [t, w] of Object.entries(revWeights)) revEv += w * avg(poolOr(t), (c) => c.pR);
-    ev += layout.rev * revEv;
+    if (revBonusP > 0) {
+      const bonusEv = avg(pools.illustration, (c) => c.pN);
+      ev += (layout.rev - 1) * revEv + (1 - revBonusP) * revEv + revBonusP * bonusEv;
+    } else {
+      ev += layout.rev * revEv;
+    }
     for (const [t, w] of Object.entries(rareWeights)) ev += layout.r * w * avg(poolOr(t), (c) => c.pN, t === 'special');
 
     const tierRank = Object.fromEntries(TIERS.map((t, idx) => [t, idx]));
@@ -594,12 +627,12 @@
       .slice(0, 10);
 
     const suggestedCost = suggestPackCost(set, ev, topChases[0]?.price || 0);
-    return { set, cards, pools, layout, rareWeights, revWeights, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
+    return { set, cards, pools, layout, rareWeights, revWeights, revBonusP, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
   }
 
   function pickWeightedCard(pool) {
     if (!pool || !pool.length) return null;
-    const wOf = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.03 : 1);
+    const wOf = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.025 : 1);
     let sum = 0;
     for (const c of pool) sum += wOf(c);
     let r = Math.random() * sum;
@@ -676,8 +709,13 @@
     drawDistinct(poolOr('common'), L.c).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
     drawDistinct(poolOr('uncommon'), L.u).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
     for (let i = 0; i < L.rev; i++) {
-      const c = pick(poolOr(weightedPick(prep.revWeights)));
-      pulls.push(packCard(c, true, false, setName, false));
+      if (i === L.rev - 1 && prep.revBonusP > 0 && prep.pools.illustration?.length && Math.random() < prep.revBonusP) {
+        const c = pick(prep.pools.illustration);
+        pulls.push(packCard(c, false, false, setName, false));
+      } else {
+        const c = pick(poolOr(weightedPick(prep.revWeights)));
+        pulls.push(packCard(c, true, false, setName, false));
+      }
     }
     const rarePulls = [];
     for (let i = 0; i < L.r; i++) {
@@ -766,8 +804,17 @@
     if (top1) {
       const t = top1.card.tier;
       const tierP = (rw[t] || 0) / sumW;
-      const poolLen = prep.pools[t]?.length || 1;
-      if (tierP > 0) top1OneIn = Math.max(1, Math.round(poolLen / tierP));
+      const pool = prep.pools[t] || [];
+      if (tierP > 0 && pool.length) {
+        if (t === 'special') {
+          const wOf = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.025 : 1);
+          const totalW = pool.reduce((a, c) => a + wOf(c), 0) || 1;
+          const cardP = tierP * (wOf(top1.card) / totalW);
+          top1OneIn = Math.max(1, Math.round(1 / cardP));
+        } else {
+          top1OneIn = Math.max(1, Math.round(pool.length / tierP));
+        }
+      }
     }
 
     const boxCost = Math.round(prep.suggestedCost * 36 * 0.85);
@@ -783,6 +830,7 @@
       boxRoiPct: boxCost > 0 ? +((boxEv / boxCost) * 100).toFixed(0) : 100,
       godPackActive,
       godPackOneIn: Math.round(1 / GOD_PACK_CHANCE),
+      revBonusPct: Math.round((prep.revBonusP || 0) * 100),
       top1Name: top1?.card?.name || '',
       top1Price: top1?.price || 0,
       top1OneIn,

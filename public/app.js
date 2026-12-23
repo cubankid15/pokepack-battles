@@ -195,8 +195,8 @@
     renderPityMeter();
   }
 
-  // ---------------- Hot Pack Pity Meter (Cold-Streak Protection: 8 dry packs -> Guaranteed Ultra+ Hit!) ----------------
-  const PITY_MAX = 8;
+  // ---------------- Hot Pack Pity Meter (Cold-Streak Protection: 5 dry packs -> Guaranteed Ultra+ Hit!) ----------------
+  const PITY_MAX = 5;
   function getPity() { return Math.max(0, Math.min(PITY_MAX, Number(load('ppb_pity', 0)) || 0)); }
   function setPity(v) {
     save('ppb_pity', Math.max(0, Math.min(PITY_MAX, Math.floor(v))));
@@ -214,7 +214,7 @@
       if (!bar) continue;
       bar.classList.toggle('hot-ready', hot);
       const txt = $(txtSel), sub = $(subSel), fill = $(fillSel);
-      if (txt) txt.textContent = hot ? '🔥 HOT PACK READY! (8 / 8)' : `🔥 Hot Pack Meter: ${p} / ${PITY_MAX}`;
+      if (txt) txt.textContent = hot ? `🔥 HOT PACK READY! (${PITY_MAX} / ${PITY_MAX})` : `🔥 Hot Pack Meter: ${p} / ${PITY_MAX}`;
       if (sub) sub.textContent = hot ? 'Next real-stakes pack guarantees an Ultra+ Hit!' : `${PITY_MAX - p} dry pack${PITY_MAX - p === 1 ? '' : 's'} left to guaranteed Ultra+ Hit`;
       if (fill) fill.style.width = `${pct}%`;
     }
@@ -970,6 +970,9 @@
         ${stat('Box Cost (15% off)', `${money(o.boxCost)} (${o.boxRoiPct}% EV)`)}
         ${stat('God Pack Odds', o.godPackActive ? `1 in ${o.godPackOneIn}` : 'Standard Set', 'color:var(--yellow)')}
       </div>
+      ${o.revBonusPct > 0 ? `<div class="cost-bar" style="margin-bottom:10px;border-color:rgba(50,220,134,.4)">
+        <span class="small">✨ <b>Double-Hit Packs Active:</b> 2nd Reverse slot has a <b style="color:var(--win)">${o.revBonusPct}%</b> chance for a bonus Illustration Rare!</span>
+      </div>` : ''}
       ${o.top1Name ? `<div class="cost-bar" style="margin-bottom:12px">
         <span class="small">👑 <b>#1 Chase:</b> ${esc(o.top1Name)} (<b style="color:var(--win)">${money(o.top1Price)}</b>)</span>
         <span class="pill god-pill">${o.top1OneIn ? `~1 in ${o.top1OneIn.toLocaleString()} packs` : 'Secret Hit'}</span>
