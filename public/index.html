@@ -31,6 +31,7 @@
       <div id="authArea" class="auth-area">
         <button id="signInBtn" class="btn small">Sign in</button>
       </div>
+      <button id="helpBtn" class="icon-btn" title="How to Play &amp; Game Guide" aria-label="How to Play">❓</button>
       <button id="soundToggle" class="icon-btn" title="Toggle sound effects" aria-label="Toggle sound effects">🔊</button>
     </div>
 
@@ -655,6 +656,62 @@
       <div class="modal-actions">
         <button id="flexDownloadBtn" class="btn primary">⬇️ Download PNG</button>
         <button id="flexCloseBtn2" class="btn ghost">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Player Welcome & How-to-Play Guide Modal -->
+  <div id="welcomeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="modal-card welcome-card">
+      <div class="daily-modal-head">
+        <div>
+          <span class="pill" style="background:rgba(255,203,5,.18);color:var(--yellow);border:1px solid rgba(255,203,5,.45);margin-bottom:6px;display:inline-block">WELCOME TRAINER</span>
+          <h2 id="welcomeTitle" style="margin:0">Welcome to PokéPack Battles!</h2>
+          <div class="muted small" style="margin-top:3px">Real Pokémon TCG sets, live TCGplayer market prices, physical slabs &amp; head-to-head pack battles.</div>
+        </div>
+        <button id="welcomeCloseBtn" class="btn ghost small" aria-label="Close guide">✕</button>
+      </div>
+
+      <div class="welcome-grid">
+        <div class="welcome-item">
+          <div class="wi-ico">⚔️</div>
+          <div>
+            <b>Rip &amp; Battle (CPU or Friends)</b>
+            <p>Slide across the foil seal to tear open packs, then tap or swipe cards one-by-one — the <b>final card is the big hit</b>! Beat your rival on Total Value or Highest Hit and <b>winner keeps every card</b>.</p>
+          </div>
+        </div>
+        <div class="welcome-item">
+          <div class="wi-ico">💵</div>
+          <div>
+            <b>$100 Bankroll vs. Free Play</b>
+            <p>Play <b>Bankroll</b> stakes to keep &amp; sell pulls and trigger <b>Win-Streak Cash Bonuses (up to +50% 🔥)</b>. Switch to <b>Free Play</b> anytime to practice risk-free (practice cards aren't kept).</p>
+          </div>
+        </div>
+        <div class="welcome-item">
+          <div class="wi-ico">🏆</div>
+          <div>
+            <b>Slabs, Grading &amp; Set Binders</b>
+            <p>Organize Master Sets by expansion, mass-sell bulk duplicates, or submit big hits to <b>PSA, BGS (hunt the Black Label!), CGC, or TAG</b> for <b>2×–40×</b> graded value.</p>
+          </div>
+        </div>
+        <div class="welcome-item">
+          <div class="wi-ico">📦</div>
+          <div>
+            <b>Boxes, Vault, Ladder &amp; Trading</b>
+            <p>Rip <b>36-Pack Booster Boxes</b>, run <b>Chase Hunts</b>, crack the <b>Mystery Slab Vault</b>, climb the <b>Gym Ladder &amp; 8-Trainer Cups</b>, battle in <b>3v3 Binder Clash</b>, or swap cards in the <b>Live Trade Center</b>.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="welcome-tips">
+        <span>🎁 <b>Daily Freebies:</b> Claim a free Daily Mystery Pack &amp; 3 cash Quests every day!</span>
+        <span>💼 <b>Never Stuck:</b> Hit $0 with an empty Binder? Claim a free <b>+$25 PokéMart Shift</b> bailout.</span>
+        <span>☁️ <b>Save &amp; Rank:</b> Sign in with Google anytime to sync your collection &amp; hit the Leaderboard.</span>
+      </div>
+
+      <div class="modal-actions">
+        <button id="welcomeStartBtn" class="btn primary big">⚔️ Let's Rip!</button>
+        <button id="welcomeDailyBtn" class="btn">🎁 Claim Free Daily Pack</button>
       </div>
     </div>
   </div>

@@ -4709,12 +4709,35 @@
         $('#dailyModal').classList.add('hidden');
         $('#oddsModal').classList.add('hidden');
         $('#flexModal')?.classList.add('hidden');
+        if (!$('#welcomeModal')?.classList.contains('hidden')) {
+          save('ppb_onboarded_v1', 1);
+          $('#welcomeModal').classList.add('hidden');
+        }
       }
       if ((e.key === ' ' || e.key === 'Enter') && !$('#arena').classList.contains('hidden') && $('#resultModal').classList.contains('hidden') && !['BUTTON', 'INPUT'].includes(document.activeElement.tagName)) {
         e.preventDefault();
         if (!$('#flipNextBtn').classList.contains('hidden') && !$('#flipNextBtn').disabled) $('#flipNextBtn').click();
         else if (!$('#ripBtn').classList.contains('hidden') && !$('#ripBtn').disabled) $('#ripBtn').click();
       }
+    });
+
+    // Welcome & How-to-Play Onboarding Modal
+    const closeWelcome = () => {
+      save('ppb_onboarded_v1', 1);
+      $('#welcomeModal')?.classList.add('hidden');
+    };
+    const openWelcome = () => {
+      $('#welcomeModal')?.classList.remove('hidden');
+    };
+    $('#helpBtn')?.addEventListener('click', openWelcome);
+    $('#welcomeCloseBtn')?.addEventListener('click', closeWelcome);
+    $('#welcomeStartBtn')?.addEventListener('click', closeWelcome);
+    $('#welcomeDailyBtn')?.addEventListener('click', () => {
+      closeWelcome();
+      $('#dailyBtn')?.click();
+    });
+    $('#welcomeModal')?.addEventListener('click', (e) => {
+      if (e.target === $('#welcomeModal')) closeWelcome();
     });
 
     setupGestures();
@@ -4749,6 +4772,9 @@
         $('#setStatus').textContent = `Invited to room ${code}! Enter your name and tap Join Room.`;
         $('#playerName').focus();
       }
+    } else if (!load('ppb_onboarded_v1', 0)) {
+      // First-time player onboarding pop-up
+      setTimeout(openWelcome, 350);
     }
   }
 
