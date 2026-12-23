@@ -32,9 +32,9 @@
     double: 1.5, ultra: 4.5, illustration: 6.0, special: 25.0,
   };
 
-  // Approximate booster-pack rare-slot odds (renormalized over tiers present in a set).
-  const RARE_W_SV = { rare: 0.655, holo: 0.04, double: 0.14, illustration: 0.075, ultra: 0.062, special: 0.028 };
-  const RARE_W_SWSH = { rare: 0.56, holo: 0.17, double: 0.145, ultra: 0.075, illustration: 0.025, special: 0.025 };
+  // Realistic booster-pack rare-slot odds (renormalized over tiers present in a set).
+  const RARE_W_SV = { rare: 0.67, holo: 0.04, double: 0.14, illustration: 0.072, ultra: 0.058, special: 0.020 };
+  const RARE_W_SWSH = { rare: 0.585, holo: 0.17, double: 0.14, ultra: 0.068, illustration: 0.022, special: 0.015 };
   const RARE_W_VINTAGE = { rare: 0.667, holo: 0.333 };
   const REVERSE_W = { common: 0.58, uncommon: 0.30, rare: 0.12 };
   const VINTAGE_SERIES = ['Base', 'Gym', 'Neo', 'E-Card', 'Legendary Collection'];
@@ -354,7 +354,7 @@
       }
       return 0;
     };
-    if (prep.pools.special?.length && countTier('special') < 1) swapRare(pickIdx(), 'special');
+    if (prep.pools.special?.length >= 4 && countTier('special') < 1 && Math.random() < 0.75) swapRare(pickIdx(), 'special');
     if (prep.pools.illustration?.length && countTier('illustration') < 2) {
       for (let k = countTier('illustration'); k < 2; k++) swapRare(pickIdx(), 'illustration');
     }
@@ -474,21 +474,45 @@
     const series = set?.series || '';
     const isVintage = VINTAGE_SERIES.includes(series);
     const isSV = /Scarlet|Mega Evolution/.test(series);
-    const layout = isVintage
-      ? { c: 7, u: 3, rev: 0, r: 1, vintage: true }
-      : isSV
-        ? { c: 4, u: 3, rev: 2, r: 1, sv: true }
-        : { c: 5, u: 3, rev: 1, r: 1 };
+    const isMiniAllHolo = pools.common.length === 0 && pools.uncommon.length === 0 && pools.holo.length >= 6;
+    const layout = isMiniAllHolo
+      ? { c: 3, u: 0, rev: 0, r: 1, mini: true }
+      : isVintage
+        ? { c: 7, u: 3, rev: 0, r: 1, vintage: true }
+        : isSV
+          ? { c: 4, u: 3, rev: 2, r: 1, sv: true }
+          : { c: 5, u: 3, rev: 1, r: 1 };
 
-    const poolOr = (t) => (pools[t]?.length ? pools[t] : cards);
+    // Base slots (Common / Uncommon / Reverse) must NEVER fall back to chase/secret cards!
+    const nonChaseCards = cards.filter((c) => !['special', 'illustration', 'ultra'].includes(c.tier));
+    const baseFallback = pools.common.length ? pools.common
+      : pools.uncommon.length ? pools.uncommon
+        : pools.holo.length ? pools.holo
+          : pools.rare.length ? pools.rare
+            : (nonChaseCards.length ? nonChaseCards : cards);
+    const poolOr = (t) => (pools[t]?.length ? pools[t] : baseFallback);
     const avg = (arr, f) => (arr.length ? arr.reduce((a, c) => a + f(c), 0) / arr.length : 0);
 
     const baseW = isVintage ? RARE_W_VINTAGE : isSV ? RARE_W_SV : RARE_W_SWSH;
     const rareWeights = {};
     for (const [t, v] of Object.entries(baseW)) if (pools[t]?.length) rareWeights[t] = v;
+    // If a set has no standard non-holo Rare (e.g. Celebrations), roll Rare's weight into Holo instead of inflating Secret/Ultra!
+    if (!pools.rare.length && baseW.rare && pools.holo.length) {
+      rareWeights.holo = (rareWeights.holo || 0) + baseW.rare;
+    }
     if (!Object.keys(rareWeights).length) rareWeights.rare = 1;
-    const rwSum = Object.values(rareWeights).reduce((a, b) => a + b, 0);
+    let rwSum = Object.values(rareWeights).reduce((a, b) => a + b, 0);
     for (const t in rareWeights) rareWeights[t] /= rwSum;
+    // Cap per-card Secret/Special rate on tiny secret pools (e.g. Celebrations has only 1 secret card: Shiny Mew -> ~1 in 182 packs!)
+    if (rareWeights.special && pools.special.length > 0 && pools.special.length <= 3) {
+      const maxTierP = pools.special.length * 0.0055;
+      if (rareWeights.special > maxTierP) {
+        const excess = rareWeights.special - maxTierP;
+        rareWeights.special = maxTierP;
+        const sink = rareWeights.rare != null ? 'rare' : (rareWeights.holo != null ? 'holo' : Object.keys(rareWeights)[0]);
+        rareWeights[sink] = (rareWeights[sink] || 0) + excess;
+      }
+    }
 
     const revWeights = {};
     for (const [t, v] of Object.entries(REVERSE_W)) if (pools[t]?.length) revWeights[t] = v;
@@ -578,7 +602,13 @@
       return pulls;
     }
 
-    const poolOr = (t) => (prep.pools[t]?.length ? prep.pools[t] : prep.cards);
+    const nonChase = prep.cards.filter((c) => !['special', 'illustration', 'ultra'].includes(c.tier));
+    const baseFallback = prep.pools.common?.length ? prep.pools.common
+      : prep.pools.uncommon?.length ? prep.pools.uncommon
+        : prep.pools.holo?.length ? prep.pools.holo
+          : prep.pools.rare?.length ? prep.pools.rare
+            : (nonChase.length ? nonChase : prep.cards);
+    const poolOr = (t) => (prep.pools[t]?.length ? prep.pools[t] : baseFallback);
     const pulls = [];
     drawDistinct(poolOr('common'), L.c).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
     drawDistinct(poolOr('uncommon'), L.u).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));

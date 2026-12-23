@@ -586,7 +586,7 @@
     const cost = S.cfg.cost || 5;
     const total = S.cfg.stakes === 'free' ? 0 : cost * S.cfg.packs;
     $('#packCostReadout').textContent = money(cost);
-    $('#entryTotalReadout').textContent = S.cfg.stakes === 'free' ? 'Free Play' : money(total);
+    $('#entryTotalReadout').textContent = S.cfg.stakes === 'free' ? 'Free Play (Practice — cards not kept)' : money(total);
     if (S.cfg.mode === 'cpu' && S.cfg.stakes === 'bankroll' && total > getBankroll()) {
       $('#entryTotalReadout').innerHTML = `<span style="color:#ff7b7b">${money(total)} (need ${money(total - getBankroll())} more — sell binder cards or switch to Free Play)</span>`;
     }
@@ -1303,6 +1303,7 @@
       rule: S.cfg.rule,
       cost: S.cfg.cost,
       paidEntry,
+      isFree: S.cfg.stakes === 'free',
       oppName: 'Rival',
       roundPreps,
       titleSetName: isChaos ? 'Chaos Draft' : S.set.name,
@@ -1310,10 +1311,10 @@
     });
   }
 
-  function launchSoloBattle({ packs, rule, cost, paidEntry, oppName, roundPreps, titleSetName, gym, cupRound = null }) {
+  function launchSoloBattle({ packs, rule, cost, paidEntry, isFree = false, oppName, roundPreps, titleSetName, gym, cupRound = null }) {
     const avgEv = roundPreps.reduce((a, p) => a + p.ev, 0) / roundPreps.length;
     S.battle = {
-      round: 0, packs, rule, cost, paidEntry, oppName, roundPreps, titleSetName, gym, cupRound, avgEv,
+      round: 0, packs, rule, cost, paidEntry, isFree: !!isFree, oppName, roundPreps, titleSetName, gym, cupRound, avgEv,
       roundSetName: roundPreps[0].set.name,
       you: { total: 0, best: 0, pulls: [] },
       cpu: { total: 0, best: 0, pulls: [] },
@@ -1401,7 +1402,7 @@
     $('#ripBtn').textContent = 'Opening…';
     SFX.rip();
     vibrate(25);
-    recordQuest('packs', 1);
+    if (!b.isFree) recordQuest('packs', 1);
     document.querySelectorAll('.pack').forEach((el) => el.classList.add('shake'));
 
     const prep = b.roundPreps[b.round];
@@ -1447,7 +1448,7 @@
     setTimeout(syncStackClasses, 420);
     b.you.total += yp.price;
     if (yp.price > b.you.best) b.you.best = yp.price;
-    if (yp.price >= 10) recordQuest('hit10', 1);
+    if (!b.isFree && yp.price >= 10) recordQuest('hit10', 1);
     SFX.flip();
     if (yp.price >= 50 || yp.tier === 'special') {
       showHitBanner('🔥 MASSIVE HIT!!', yp);
@@ -1560,7 +1561,7 @@
         const yScore = P.scorePulls(b.you.pulls, b.rule);
         const cScore = P.scorePulls(b.cpu.pulls, b.rule);
         const didWin = yScore > cScore + 0.004;
-        if (didWin) recordQuest('wins', 1);
+        if (didWin && !b.isFree) recordQuest('wins', 1);
         let gymBonus = 0;
         let newBadge = null;
         if (b.gym && didWin) {
@@ -1579,7 +1580,7 @@
           youScore: yScore, oppScore: cScore,
           youTotal: b.you.total, oppTotal: b.cpu.total,
           youPulls: b.you.pulls, oppPulls: b.cpu.pulls,
-          isOnline: false, gymBonus, newBadge,
+          isOnline: false, isFree: !!b.isFree, gymBonus, newBadge,
         });
       }, 850);
       return;
@@ -2010,14 +2011,14 @@
     return `Luck vs odds: <span class="${cls}">${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%</span>`;
   }
 
-  function finishBattleModal({ setName, packs, rule, cost, ev, youName, oppName, youScore, oppScore, youTotal, oppTotal, youPulls, oppPulls, isOnline, gymBonus, newBadge, wager = 0, yourAnte = null, oppAnte = null }) {
+  function finishBattleModal({ setName, packs, rule, cost, ev, youName, oppName, youScore, oppScore, youTotal, oppTotal, youPulls, oppPulls, isOnline, isFree = false, gymBonus, newBadge, wager = 0, yourAnte = null, oppAnte = null }) {
     const res = Math.abs(youScore - oppScore) < 0.005 ? 'T' : youScore > oppScore ? 'W' : 'L';
-    const spent = packs * cost;
+    const spent = isFree ? 0 : packs * cost;
     const topOf = (pulls) => pulls.reduce((a, p) => (p.price > (a?.price || 0) ? p : a), null);
     const yTop = topOf(youPulls), cTop = topOf(oppPulls);
 
     const won = res === 'W' ? [...youPulls, ...oppPulls] : res === 'T' ? youPulls : [];
-    addToBinder(won, setName);
+    if (!isFree) addToBinder(won, setName);
     const wonValue = won.reduce((a, p) => a + p.price, 0);
 
     // Settle Friend Cash Wager & Card/Slab Ante!
@@ -2048,26 +2049,32 @@
       }
     }
 
-    const st = loadStats();
-    st.battles++; st.spent += spent; st.pulledValue += youTotal; st.wonValue += wonValue;
-    st.expectedValue = (st.expectedValue || 0) + ev * packs;
-    st.packs += packs;
-    if (res === 'W') { st.wins++; st.streak = Math.max(1, st.streak + 1); Confetti.burst(100); }
-    else if (res === 'L') { st.losses++; st.streak = Math.min(-1, st.streak - 1); }
-    else { st.ties++; st.streak = 0; }
-    st.bestStreak = Math.max(st.bestStreak, st.streak);
-    if (yTop && yTop.price > (st.bestPull?.price || 0)) {
-      st.bestPull = { name: yTop.card.name, price: yTop.price, img: yTop.card.images?.small, large: yTop.card.images?.large, rarity: yTop.card.rarity, set: yTop.card.setName || setName, tcgUrl: yTop.card.tcgUrl };
+    if (!isFree) {
+      const st = loadStats();
+      st.battles++; st.spent += spent; st.pulledValue += youTotal; st.wonValue += wonValue;
+      st.expectedValue = (st.expectedValue || 0) + ev * packs;
+      st.packs += packs;
+      if (res === 'W') { st.wins++; st.streak = Math.max(1, st.streak + 1); Confetti.burst(100); }
+      else if (res === 'L') { st.losses++; st.streak = Math.min(-1, st.streak - 1); }
+      else { st.ties++; st.streak = 0; }
+      st.bestStreak = Math.max(st.bestStreak, st.streak);
+      if (yTop && yTop.price > (st.bestPull?.price || 0)) {
+        st.bestPull = { name: yTop.card.name, price: yTop.price, img: yTop.card.images?.small, large: yTop.card.images?.large, rarity: yTop.card.rarity, set: yTop.card.setName || setName, tcgUrl: yTop.card.tcgUrl };
+      }
+      st.history.unshift({ t: Date.now(), set: setName, packs, rule, you: youScore, cpu: oppScore, opp: oppName, res });
+      st.history = st.history.slice(0, 30);
+      save('ppb_stats', st);
+      scheduleCloudSync();
+    } else if (res === 'W') {
+      Confetti.burst(100);
     }
-    st.history.unshift({ t: Date.now(), set: setName, packs, rule, you: youScore, cpu: oppScore, opp: oppName, res });
-    st.history = st.history.slice(0, 30);
-    save('ppb_stats', st);
-    scheduleCloudSync();
 
     const title = res === 'W' ? 'YOU WIN!' : res === 'L' ? `${oppName.toUpperCase()} WINS` : 'DRAW';
-    let sub = res === 'W'
-      ? `You take all ${won.length} cards (${money(wonValue)}) into your Binder!`
-      : res === 'L' ? `${oppName} takes every card. Ouch.` : 'Dead even — everyone keeps their own cards.';
+    let sub = isFree
+      ? `Practice Mode (Free Play) — ${res === 'W' ? `you won ${won.length} cards (${money(wonValue)})` : res === 'L' ? `${oppName} won this round` : 'dead even'}! Switch to Bankroll stakes to keep & sell pulls.`
+      : res === 'W'
+        ? `You take all ${won.length} cards (${money(wonValue)}) into your Binder!`
+        : res === 'L' ? `${oppName} takes every card. Ouch.` : 'Dead even — everyone keeps their own cards.';
     if (gymBonus) sub += ` Plus +${money(gymBonus)} Gym reward!`;
     if (newBadge) sub += ` Earned ${newBadge.emoji} ${newBadge.badge}!`;
     if (anteMsg) sub += anteMsg;
@@ -3189,9 +3196,9 @@
     const b = S.modes.box;
     const boxCost = S.modes.stakes === 'free' ? 0 : boxPriceFor(prep);
     if (!b) {
-      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> Sealed 36-Pack Booster Box · Cost: <b>${S.modes.stakes === 'free' ? 'Free Play' : money(boxCost)}</b> (15% box discount · expected ~${money(prep.ev * 36)})`;
+      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> Sealed 36-Pack Booster Box · Cost: <b>${S.modes.stakes === 'free' ? 'Free Play (Practice — pulls not kept)' : money(boxCost)}</b> (15% box discount · expected ~${money(prep.ev * 36)})`;
       $('#buyBoxBtn').classList.remove('hidden');
-      $('#buyBoxBtn').textContent = S.modes.stakes === 'free' ? 'Open 36-Pack Box (Free)' : `Buy & Open Box (${money(boxCost)})`;
+      $('#buyBoxBtn').textContent = S.modes.stakes === 'free' ? 'Open 36-Pack Box (Practice)' : `Buy & Open Box (${money(boxCost)})`;
       $('#boxRip1Btn').classList.add('hidden');
       $('#boxRip6Btn').classList.add('hidden');
       $('#boxRipAllBtn').classList.add('hidden');
@@ -3236,6 +3243,10 @@
 
     if (b.hits.length) {
       $('#boxHitsWrap').classList.remove('hidden');
+      const h2 = $('#boxHitsWrap h2');
+      if (h2) h2.textContent = b.isFree
+        ? `Top Box Hits (${b.opened} / 36 packs — Free Play practice, not added to Binder)`
+        : `Top Box Hits (${b.opened} / 36 packs — all cards added to your Binder)`;
       const top = b.hits.slice().sort((a, z) => z.price - a.price).slice(0, 24);
       $('#boxHitsGrid').innerHTML = top.map((p, i) => `
         <div class="bcard" data-bh="${i}">
@@ -3301,8 +3312,9 @@
     }
     if (costPaid > 0) addBankroll(-costPaid);
     SFX.rip();
+    const isFree = S.modes.stakes === 'free';
     S.modes.box = {
-      setId: prep.set.id, setName: prep.set.name, costPaid, unitCost: prep.suggestedCost,
+      setId: prep.set.id, setName: prep.set.name, costPaid, isFree, unitCost: prep.suggestedCost,
       packs: P.openBoosterBox(prep), opened: 0, totalVal: 0, hits: [], packVals: [], lastPack: null,
     };
     renderBoxUI();
@@ -3323,7 +3335,7 @@
         if ((tierOrder[p.tier] || 0) > (tierOrder[topTier] || 0)) topTier = p.tier;
         b.totalVal += p.price;
         added.push(p);
-        if (p.price >= 10) recordQuest('hit10', 1);
+        if (!b.isFree && p.price >= 10) recordQuest('hit10', 1);
         if (p.price >= 5 || ['ultra', 'illustration', 'special'].includes(p.tier)) {
           b.hits.push(p);
           if (!bestNew || p.price > bestNew.price) bestNew = p;
@@ -3331,9 +3343,11 @@
       }
       b.packVals.push({ idx: b.opened, val: +pkVal.toFixed(2), topTier });
     }
-    recordQuest('packs', count);
-    addToBinder(added, b.setName);
-    scheduleCloudSync();
+    if (!b.isFree) {
+      recordQuest('packs', count);
+      addToBinder(added, b.setName);
+      scheduleCloudSync();
+    }
     SFX.rip();
     if (bestNew && (bestNew.tier === 'special' || bestNew.price >= 50)) {
       showHitBanner('🔥 BOX MONSTER HIT!', bestNew);
@@ -3364,14 +3378,15 @@
     const h = S.modes.hunt; const prep = S.modes.prep;
     if (!h || !prep || !h.target) return;
     const t = h.target;
-    const packCost = S.modes.stakes === 'free' ? 0 : prep.suggestedCost;
+    const isFree = S.modes.stakes === 'free';
+    const packCost = isFree ? 0 : prep.suggestedCost;
     $('#huntHero').innerHTML = `
       <img class="foil-tilt" src="${img(t.card.images?.small)}" alt="${esc(t.card.name)}">
       <div style="flex:1;min-width:200px">
         <span class="pill god-pill">🎯 TARGET CHASE</span>
         <h2 style="margin:6px 0 4px">#${esc(t.card.number)} ${esc(t.card.name)}</h2>
         <div class="muted small">${esc(prep.set.name)} · ${esc(t.card.displayRarity)} · TCGplayer Market <b style="color:var(--win)">${money(t.price)}</b></div>
-        <div class="muted small" style="margin-top:4px">Pack cost: <b>${packCost ? money(packCost) : 'Free Play'}</b> · All pulled cards go into your Binder!</div>
+        <div class="muted small" style="margin-top:4px">Pack cost: <b>${packCost ? money(packCost) : 'Free Play (Practice)'}</b> · ${isFree ? 'Practice mode — cards are not added to your Binder.' : 'All pulled cards go into your Binder!'}</div>
       </div>`;
 
     const pl = h.totalVal - h.spent;
@@ -3418,7 +3433,8 @@
   function ripHuntPacks(n) {
     const h = S.modes.hunt; const prep = S.modes.prep;
     if (!h || !prep || h.found) return false;
-    const unitCost = S.modes.stakes === 'free' ? 0 : prep.suggestedCost;
+    const isFree = S.modes.stakes === 'free';
+    const unitCost = isFree ? 0 : prep.suggestedCost;
     const added = [];
     for (let k = 0; k < n; k++) {
       if (unitCost > 0 && getBankroll() < unitCost) {
@@ -3430,17 +3446,17 @@
       h.spent += unitCost;
       h.packsOpened++;
       const pk = P.openPack(prep);
-      recordQuest('packs', 1);
+      if (!isFree) recordQuest('packs', 1);
       for (const p of pk) {
         h.totalVal += p.price;
         added.push(p);
-        if (p.price >= 10) recordQuest('hit10', 1);
+        if (!isFree && p.price >= 10) recordQuest('hit10', 1);
         if (p.price >= 5 || ['ultra', 'illustration', 'special'].includes(p.tier)) h.hits.push(p);
         if (p.card.id === h.target.card.id) h.found = true;
       }
       if (h.found) break;
     }
-    if (added.length) { addToBinder(added, h.setName); scheduleCloudSync(); }
+    if (!isFree && added.length) { addToBinder(added, h.setName); scheduleCloudSync(); }
     if (h.found) {
       S.modes.hunting = false;
       triggerDramaReveal();
