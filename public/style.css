@@ -1443,6 +1443,125 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .guess-banner.win { background: rgba(50,220,134,.14); border: 1.5px solid var(--win); color: #7ef2b6; }
 .guess-banner.lose { background: rgba(255,82,99,.14); border: 1.5px solid var(--cpu); color: #ff9aa4; }
 
+/* ---------- Live 10-Min Card Shop Flash Deal & Hot Buyback Ticker ---------- */
+.flash-ticker {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  background: linear-gradient(90deg, rgba(255,203,5,.11), rgba(50,220,134,.09), rgba(110,168,255,.11));
+  border: 1px solid rgba(255,203,5,.32); border-radius: 13px; padding: 8px 14px; margin-bottom: 14px;
+  font-size: 13px;
+}
+.ft-items { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ft-chip {
+  display: inline-flex; align-items: center; gap: 6px; background: rgba(14,19,38,.78);
+  border: 1px solid var(--panel-b); border-radius: 999px; padding: 4px 10px; font-weight: 700;
+  cursor: pointer; color: var(--text); transition: border-color .15s, transform .12s; font-size: 12.5px;
+}
+.ft-chip:hover { border-color: var(--yellow); transform: translateY(-1px); }
+.ft-chip.hot-buy { border-color: rgba(50,220,134,.55); color: #7ef2b6; }
+.ft-chip.flash-sale { border-color: rgba(255,203,5,.55); color: #ffe46b; }
+.ft-timer { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.hot-buyback-pill {
+  display: inline-block; background: rgba(50,220,134,.2); color: #6df2ae; border: 1px solid rgba(50,220,134,.55);
+  border-radius: 999px; padding: 1px 7px; font-size: 10px; font-weight: 900; margin-left: 4px;
+}
+
+/* ---------- Live Card Shop Auction House ---------- */
+.auction-layout {
+  display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: start;
+  background: rgba(14,19,38,.65); border: 1px solid var(--panel-b); border-radius: 16px; padding: 18px;
+}
+.auction-slab-col { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 274px; }
+.auction-info-col { min-width: 0; }
+.auction-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.auction-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.am-box { background: var(--bg2); border: 1px solid var(--panel-b); border-radius: 11px; padding: 9px 10px; }
+.am-box b { display: block; font-family: var(--font-display); font-size: 19px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auction-timer-wrap { background: var(--bg2); border: 1px solid var(--panel-b); border-radius: 11px; padding: 10px 12px; margin-bottom: 12px; }
+.auction-timer-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 800; margin-bottom: 6px; }
+.auction-bid-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+/* ---------- $15 Card-Shop Mystery Repack / Spin Wheel ---------- */
+.wheel-layout { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: center; }
+.wheel-left { display: flex; flex-direction: column; align-items: center; }
+.wheel-wrap { position: relative; width: 292px; height: 292px; display: flex; align-items: center; justify-content: center; }
+.wheel-pointer {
+  position: absolute; top: -12px; left: 50%; transform: translateX(-50%); z-index: 8;
+  font-size: 28px; color: #ffcb05; filter: drop-shadow(0 3px 6px rgba(0,0,0,.8)); line-height: 1;
+}
+.poke-wheel {
+  width: 280px; height: 280px; border-radius: 50%; position: relative;
+  border: 5px solid #ffcb05;
+  box-shadow: 0 0 36px rgba(255,203,5,.32), inset 0 0 18px rgba(0,0,0,.55);
+  transition: transform 3.5s cubic-bezier(.14, .88, .18, 1);
+}
+.wheel-seg-lbl {
+  position: absolute; left: 50%; top: 50%; transform-origin: 0 0;
+  font-size: 11px; font-weight: 900; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.9);
+  pointer-events: none; white-space: nowrap;
+}
+.wheel-hub {
+  position: absolute; width: 58px; height: 58px; border-radius: 50%; z-index: 6;
+  background: linear-gradient(180deg, #ffdf59, #e6a800); color: #1a1100;
+  border: 3px solid #fff; font-family: var(--font-display); font-weight: 900; font-size: 17px;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 16px rgba(0,0,0,.6);
+}
+.wheel-odds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.wo-row {
+  background: var(--bg2); border: 1px solid var(--panel-b); border-radius: 10px; padding: 8px 10px;
+  display: flex; align-items: center; gap: 8px; font-size: 12.5px;
+}
+.wo-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid rgba(255,255,255,.6); }
+
+/* ---------- Family Pack-Off Party Podium ---------- */
+.party-podium { display: flex; flex-direction: column; gap: 8px; }
+.party-row {
+  display: grid; grid-template-columns: 42px 1fr auto auto; gap: 10px; align-items: center;
+  background: var(--bg2); border: 1.5px solid var(--panel-b); border-radius: 12px; padding: 10px 14px;
+}
+.party-row.is-you { border-color: var(--yellow); background: rgba(255,203,5,.08); }
+.party-row.is-first { border-color: var(--win); box-shadow: 0 0 18px rgba(50,220,134,.2); }
+.pr-rank { font-family: var(--font-display); font-size: 18px; font-weight: 900; text-align: center; }
+.pr-best { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.pr-best img { width: 28px; border-radius: 3px; }
+.pr-tot { font-family: var(--font-display); font-size: 18px; font-weight: 900; color: var(--win); text-align: right; }
+
+/* ---------- Collector Achievements & Leaderboard Titles ---------- */
+.ach-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.ach-card {
+  background: var(--bg2); border: 1.5px solid var(--panel-b); border-radius: 13px; padding: 11px 12px;
+  display: flex; flex-direction: column; gap: 6px; opacity: .68; transition: border-color .15s, opacity .15s;
+}
+.ach-card.unlocked { opacity: 1; border-color: rgba(255,203,5,.55); background: linear-gradient(180deg, rgba(255,203,5,.08), var(--bg2)); }
+.ach-card.equipped { border-color: var(--win); box-shadow: 0 0 18px rgba(50,220,134,.22); }
+.ach-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ach-title { font-weight: 900; font-size: 14px; }
+.ach-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; }
+.lb-title-pill {
+  display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+  background: rgba(255,203,5,.16); color: var(--yellow); border: 1px solid rgba(255,203,5,.45); margin-left: 6px;
+}
+
+/* ---------- Real-Life Final Hit Card "Slow Border Peel" ---------- */
+.card.rare-slot:not(.flipped) .peel-front {
+  position: absolute; inset: 0; border-radius: 9px; overflow: hidden; z-index: 1;
+  background: #0d1226; pointer-events: none;
+}
+.card.rare-slot:not(.flipped) .peel-front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card.rare-slot:not(.flipped) .peel-rim {
+  position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 2; opacity: 0; transition: opacity .15s;
+}
+.card.rare-slot.peeling-slow:not(.flipped) .peel-rim { opacity: 1; }
+.card.rare-slot.t-holo .peel-rim, .card.rare-slot.t-double .peel-rim { background: linear-gradient(90deg, #b7c8ff, #fff, #7ee2ff); box-shadow: 0 0 14px #7ee2ff; }
+.card.rare-slot.t-ultra .peel-rim, .card.rare-slot.t-illustration .peel-rim { background: linear-gradient(90deg, #ff79d8, #ffe570, #7ef9ff); box-shadow: 0 0 18px #ff79d8; }
+.card.rare-slot.t-special .peel-rim { background: linear-gradient(90deg, #ffd84a, #fff8c2, #ff70dc, #7ef9ff, #ffd84a); box-shadow: 0 0 24px #ffd84a; }
+.card.rare-slot:not(.flipped) .face.back {
+  z-index: 2;
+  clip-path: inset(var(--peel, 0%) 0 0 0 round 9px);
+  transition: clip-path .18s ease-out;
+}
+.card.rare-slot.peeling-slow:not(.flipped) .face.back { transition: none; }
+
 .foot { text-align: center; padding: 20px; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: var(--yellow); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -1524,7 +1643,12 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 
   /* Grids & modals */
   .daily-pulls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .field-row, .cup-setup-row, .bracket, .trade-grid, .clash-arena, .welcome-grid { grid-template-columns: 1fr; }
+  .field-row, .cup-setup-row, .bracket, .trade-grid, .clash-arena, .welcome-grid, .auction-layout, .wheel-layout { grid-template-columns: 1fr; }
+  .auction-slab-col { min-width: 0; }
+  .auction-metrics { grid-template-columns: 1fr 1fr; }
+  .wheel-odds { grid-template-columns: 1fr; }
+  .party-row { grid-template-columns: 34px 1fr auto; }
+  .pr-best { grid-column: 2 / -1; }
   .showcase-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .lobby-players, .ante-grid, .result-grid, .grader-grid { grid-template-columns: 1fr; }
   .hit-banner { font-size: 24px; width: 92vw; padding: 12px 18px; }
@@ -1536,7 +1660,7 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   .modal-card { padding: 16px; border-radius: 18px; }
   .real-slab { width: min(274px, 84vw); }
   .raw-zoom-card { width: min(264px, 82vw); }
-  .battle-subnav .seg { flex-wrap: wrap; width: 100%; }
+  .battle-subnav .seg, #subModePick { flex-wrap: wrap; width: 100%; }
   .guess-hud { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .guess-stage { gap: 8px; }
   .guess-vs { width: 32px; height: 32px; font-size: 13px; }

@@ -43,6 +43,7 @@
     stackAutoTimer: null,
     clashSelected: [],
     trade: { code: null, playerId: null, es: null, state: null, appliedCode: '' },
+    party: { code: null, playerId: null, es: null, state: null, cfgPacks: 3, cfgStakes: 'free', chargedRound: 0, addedPacks: new Set() },
     modes: { sub: 'box', stakes: 'bankroll', setId: 'sv3pt5', prep: null, box: null, hunt: null, hunting: false },
     dirtyBinder: new Set(),
     deletedBinder: new Set(),
@@ -231,6 +232,158 @@
     const hasHit = pulls.some((c) => ['ultra', 'illustration', 'special'].includes(c.tier) || c.price >= 10 || c.godPack);
     setPity(hasHit ? 0 : p + 1);
     return { pulls, triggeredHot: false };
+  }
+
+  // ---------------- Live 10-Min Card Shop Flash Deals & +25% Hot Buyback ----------------
+  let lastFlashSlot = -1;
+  function getFlashDeal() {
+    return P.currentFlashDeal(Date.now());
+  }
+  function effectivePackCost(prep) {
+    if (!prep) return 5;
+    const base = prep.suggestedCost || 5;
+    const fd = getFlashDeal();
+    if (fd.discountSet?.id === prep.set?.id) {
+      return +(Math.round(base * (1 - fd.discountPct / 100) * 2) / 2).toFixed(2);
+    }
+    return base;
+  }
+  function isHotBuybackEntry(entry) {
+    if (!entry) return false;
+    const fd = getFlashDeal();
+    const s = String(entry.set || '').toLowerCase();
+    const cid = String(entry.cardId || entry.id || '').toLowerCase();
+    return s === fd.buybackSet.name.toLowerCase() || cid.startsWith(fd.buybackSet.id.toLowerCase() + '-');
+  }
+  function effectiveSellPrice(entry) {
+    const base = Number(entry?.price) || 0;
+    if (isHotBuybackEntry(entry)) return +(base * 1.25).toFixed(2);
+    return base;
+  }
+  function renderFlashTicker() {
+    const el = $('#flashTicker');
+    if (!el) return;
+    const fd = getFlashDeal();
+    const secs = Math.max(0, Math.floor(fd.msLeft / 1000));
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+    if (lastFlashSlot !== fd.slot) {
+      lastFlashSlot = fd.slot;
+      el.innerHTML = `
+        <div class="ft-items">
+          <span class="k" style="color:var(--yellow)">🏪 CARD SHOP LIVE</span>
+          <button type="button" class="ft-chip flash-sale" id="ftSaleBtn" title="Jump to this discounted set!">⚡ 25% OFF ${esc(fd.discountSet.name)} Packs &amp; Boxes</button>
+          <button type="button" class="ft-chip hot-buy" id="ftBuyBtn" title="Open Binder to sell with +25% bonus!">🔥 +25% Hot Buyback: ${esc(fd.buybackSet.name)} Cards</button>
+        </div>
+        <span class="ft-timer" id="ftTimer">Rotates in ${mm}:${ss}</span>`;
+      $('#ftSaleBtn')?.addEventListener('click', () => {
+        switchTab('battle');
+        setBattleSubUI('packs');
+        const sel = $('#setSelect');
+        if (sel && S.sets.some((s) => s.id === fd.discountSet.id)) {
+          sel.value = fd.discountSet.id;
+          selectSet(fd.discountSet.id);
+        }
+      });
+      $('#ftBuyBtn')?.addEventListener('click', () => {
+        switchTab('binder');
+      });
+      if (S.prep) {
+        S.cfg.cost = effectivePackCost(S.prep);
+        updateCostReadout();
+      }
+      if ($('#view-binder')?.classList.contains('active')) renderBinder();
+    } else {
+      const tm = $('#ftTimer');
+      if (tm) tm.textContent = `Rotates in ${mm}:${ss}`;
+    }
+  }
+
+  // ---------------- Collector Achievements & Equippable Leaderboard Titles ----------------
+  function getAchState() {
+    return load('ppb_achievements', { unlocked: {}, claimed: {}, equipped: '' });
+  }
+  function getEquippedTitle() {
+    const st = getAchState();
+    const a = P.ACHIEVEMENTS.find((x) => x.id === st.equipped);
+    return a ? `${a.emoji} ${a.title}` : '';
+  }
+  function unlockAchievement(id) {
+    const def = P.ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) return false;
+    const st = getAchState();
+    if (st.unlocked[id]) return false;
+    st.unlocked[id] = Date.now();
+    save('ppb_achievements', st);
+    showToast(`🎖️ Achievement Unlocked: ${def.emoji} ${def.title} — claim +${money(def.reward)} in Stats!`, 'win');
+    if ($('#view-stats')?.classList.contains('active')) renderAchievements();
+    return true;
+  }
+  function claimAchievement(id) {
+    const def = P.ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) return;
+    const st = getAchState();
+    if (!st.unlocked[id] || st.claimed[id]) return;
+    st.claimed[id] = Date.now();
+    if (!st.equipped) st.equipped = id;
+    save('ppb_achievements', st);
+    addBankroll(def.reward);
+    SFX.cash();
+    Confetti.burst(70);
+    showToast(`🎖️ Claimed +${money(def.reward)} & unlocked title "${def.emoji} ${def.title}"!`, 'win');
+    renderAchievements();
+    scheduleCloudSync();
+  }
+  function equipAchievementTitle(id) {
+    const st = getAchState();
+    if (!st.unlocked[id]) return;
+    st.equipped = st.equipped === id ? '' : id;
+    save('ppb_achievements', st);
+    renderAchievements();
+    scheduleCloudSync();
+    showToast(st.equipped ? `Equipped Leaderboard Title: ${getEquippedTitle()}` : 'Unequipped title', 'info');
+  }
+  function checkGlobalAchievements() {
+    const binder = load('ppb_binder', {});
+    const entries = Object.values(binder);
+    const nw = getBankroll() + binderValue();
+    if (entries.length >= 50) unlockAchievement('binder_50');
+    if (nw >= 1000) unlockAchievement('whale_1k');
+    if (entries.some((e) => e.grade >= 10)) unlockAchievement('slab_10');
+    if (entries.some((e) => e.blackLabel)) unlockAchievement('black_label');
+    if (entries.some((e) => !e.grade && (e.price || 0) >= 100)) unlockAchievement('grail_pull');
+    const st = loadStats();
+    if (st.wins >= 1) unlockAchievement('first_win');
+    if (st.bestStreak >= 5) unlockAchievement('hot_streak');
+  }
+  function renderAchievements() {
+    const grid = $('#achievementsGrid');
+    if (!grid) return;
+    const st = getAchState();
+    const eq = $('#equippedTitleBadge');
+    const eqTxt = getEquippedTitle();
+    if (eq) eq.innerHTML = eqTxt ? `Equipped Title: <b style="color:var(--yellow)">${esc(eqTxt)}</b>` : 'Unlock &amp; equip a title to flex on Ranks!';
+    grid.innerHTML = P.ACHIEVEMENTS.map((a) => {
+      const unlocked = !!st.unlocked[a.id];
+      const claimed = !!st.claimed[a.id];
+      const equipped = st.equipped === a.id;
+      return `<div class="ach-card ${unlocked ? 'unlocked' : ''} ${equipped ? 'equipped' : ''}">
+        <div class="ach-top">
+          <div class="ach-title">${a.emoji} ${esc(a.title)}</div>
+          <span class="muted small" style="font-weight:800;color:${unlocked ? 'var(--win)' : 'var(--muted)'}">+${money(a.reward)}</span>
+        </div>
+        <div class="muted small">${esc(a.desc)}</div>
+        <div class="ach-actions">
+          ${!unlocked
+            ? '<span class="muted small">🔒 Locked</span>'
+            : !claimed
+              ? `<button type="button" class="btn green xs" data-ach-claim="${a.id}">Claim +${money(a.reward)}</button>`
+              : `<button type="button" class="btn xs ${equipped ? 'primary' : 'ghost'}" data-ach-equip="${a.id}">${equipped ? '✓ Equipped' : 'Equip Title'}</button>`}
+        </div>
+      </div>`;
+    }).join('');
+    grid.querySelectorAll('[data-ach-claim]').forEach((b) => { b.onclick = () => claimAchievement(b.dataset.achClaim); });
+    grid.querySelectorAll('[data-ach-equip]').forEach((b) => { b.onclick = () => equipAchievementTitle(b.dataset.achEquip); });
   }
 
   function binderValue() {
@@ -558,6 +711,11 @@
         cupSel.innerHTML = chaosOpt + optsHtml;
         cupSel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : 'chaos';
       }
+      const partySel = $('#partySetSelect');
+      if (partySel) {
+        partySel.innerHTML = optsHtml;
+        partySel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
+      }
       const remembered = load('ppb_lastSet', 'sv3pt5');
       sel.value = (remembered === 'chaos' || S.sets.some((s) => s.id === remembered)) ? remembered : (S.sets[0]?.id || '');
       renderQuickSetChips('#quickSets', sel.value, true, (id) => { sel.value = id; selectSet(id); });
@@ -645,15 +803,16 @@
       const prep = await getPreparedSet(id);
       if (token !== selectToken) return;
       S.prep = prep;
-      S.cfg.cost = prep.suggestedCost;
+      S.cfg.cost = effectivePackCost(prep);
       const L = prep.layout;
       const packSize = L.c + L.u + L.rev + L.r;
       const risk = P.setRiskProfile(prep);
       const top1 = prep.topChases?.[0];
+      const onFlash = getFlashDeal().discountSet?.id === prep.set.id;
       $('#setInfo').innerHTML = `
         <div><div class="k">Cards</div><div class="v">${prep.cards.length}</div></div>
         <div><div class="k">Pack size</div><div class="v">${packSize}</div></div>
-        <div><div class="k">Top Chase</div><div class="v" style="color:var(--yellow)">${top1 ? `${money(top1.price)} (${risk.mult}×)` : '—'}</div></div>`;
+        <div><div class="k">${onFlash ? '⚡ 25% Flash Sale' : 'Top Chase'}</div><div class="v" style="color:var(--yellow)">${top1 ? `${money(top1.price)} (${risk.mult}×)` : '—'}</div></div>`;
       const rp = $('#riskPill');
       if (rp) {
         rp.textContent = `${risk.badge} · Up to ${risk.mult}×`;
@@ -1023,9 +1182,13 @@
     const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier) : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
     const isHotFinal = !hidden && isRare && (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier));
+    const peelUnder = (!hidden && isRare && !flipped)
+      ? `<div class="peel-front"><div class="peel-rim"></div><img src="${img(p.card.images?.small)}" alt=""></div>`
+      : '';
     return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${flipped ? 'flipped' : ''} ${bigCls}" data-i="${i}">
       <div class="inner">
-        <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · HOLD TO PEEK</span>' : ''}</div>
+        ${peelUnder}
+        <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · SLIDE TO PEEL</span>' : ''}</div>
         <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : ''}">
           ${hidden ? '' : `${p.reverse ? '<span class="rev">REVERSE</span>' : ''}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
         </div>
@@ -1036,7 +1199,9 @@
 
   function applyCardRevealDOM(el, p, i) {
     if (!el || !p || p.hidden) return;
-    el.classList.remove('peeking');
+    el.classList.remove('peeking', 'peeling-slow');
+    el.style.removeProperty('--peel');
+    el.querySelector('.peel-front')?.remove();
     el.classList.add(`t-${p.tier}`, 'flipped');
     const front = el.querySelector('.front');
     if (front && !front.querySelector('img')) {
@@ -1054,14 +1219,24 @@
   // Tactile gestures:
   // 1) Drag-to-tear across the pack foil seal (or simple tap)
   // 2) Tap or swipe finger/mouse across cards to flip (NEVER opens zoom modal by accident!)
-  // 3) Hold-to-peek on the golden ★ HIT slot before releasing to flip!
-  // 4) Explicit 🔍 button (or clicking the price tag) opens the TCGplayer inspect modal.
+  // 3) Slow Border Peel on the golden ★ FINAL HIT slot: slide down/across to peek at border & art, or tap to flip!
+  // 4) Explicit 🔍 button opens the TCGplayer inspect modal.
   function setupGestures() {
     const lane = $('#youCards');
     let swipeFlipping = false;
     let tearState = null; // { packEl, startX, width, torn, moved }
-    let peekCard = null;  // { el, idx, timer, peeking }
+    let peekCard = null;  // { el, idx, startY, startX, h, maxPct, peeled }
     let stackDrag = null; // { el, idx, startX, dx, wasFlipped }
+
+    const startFinalPeel = (cardEl, idx, e) => {
+      const rect = cardEl.getBoundingClientRect();
+      peekCard = {
+        el: cardEl, idx,
+        startY: e.clientY, startX: e.clientX,
+        h: Math.max(140, rect.height),
+        pct: 0, moved: 0,
+      };
+    };
 
     lane.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.inspect-btn')) return;
@@ -1084,15 +1259,7 @@
         if (!Number.isInteger(idx)) return;
         const wasFlipped = topEl.classList.contains('flipped');
         if (!wasFlipped && topEl.classList.contains('rare-slot')) {
-          peekCard = {
-            el: topEl, idx, peeking: false,
-            timer: setTimeout(() => {
-              if (peekCard && peekCard.el === topEl) {
-                peekCard.peeking = true;
-                topEl.classList.add('peeking');
-              }
-            }, 140),
-          };
+          startFinalPeel(topEl, idx, e);
           return;
         }
         topEl.classList.add('dragging');
@@ -1108,15 +1275,7 @@
       if (!Number.isInteger(idx)) return;
 
       if (cardEl.classList.contains('rare-slot')) {
-        peekCard = {
-          el: cardEl, idx, peeking: false,
-          timer: setTimeout(() => {
-            if (peekCard && peekCard.el === cardEl) {
-              peekCard.peeking = true;
-              cardEl.classList.add('peeking');
-            }
-          }, 140),
-        };
+        startFinalPeel(cardEl, idx, e);
         return;
       }
 
@@ -1135,6 +1294,24 @@
           tearState.torn = true;
           tearState.packEl.classList.add('torn');
           triggerPackRip();
+        }
+        return;
+      }
+      if (peekCard) {
+        const dist = Math.max(e.clientY - peekCard.startY, Math.abs(e.clientX - peekCard.startX) * 0.85, 0);
+        peekCard.moved = Math.max(peekCard.moved, dist);
+        const pct = Math.min(100, (dist / (peekCard.h * 0.72)) * 100);
+        peekCard.pct = pct;
+        if (pct > 3) {
+          peekCard.el.classList.add('peeling-slow');
+          peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
+        }
+        if (pct >= 72) {
+          const pc = peekCard;
+          peekCard = null;
+          pc.el.classList.remove('peeling-slow');
+          pc.el.style.removeProperty('--peel');
+          handleManualFlip(pc.idx);
         }
         return;
       }
@@ -1171,24 +1348,26 @@
         sd.el.classList.remove('dragging');
         sd.el.style.transform = '';
         if (sd.wasFlipped) {
-          // Tap or drag flicks the revealed card off the stack!
           advanceStackCard(sd.idx);
         } else {
           handleManualFlip(sd.idx);
         }
       }
       if (peekCard) {
-        clearTimeout(peekCard.timer);
         const pc = peekCard;
         peekCard = null;
-        pc.el.classList.remove('peeking');
-        handleManualFlip(pc.idx);
+        pc.el.classList.remove('peeling-slow', 'peeking');
+        pc.el.style.removeProperty('--peel');
+        // Quick tap OR dragged past 38% reveals the final hit; gentle tease (<38%) snaps back so you can peek again!
+        if (pc.moved < 14 || pc.pct >= 38) {
+          handleManualFlip(pc.idx);
+        }
       }
       swipeFlipping = false;
     };
     window.addEventListener('pointerup', onPointerEnd);
     window.addEventListener('pointercancel', () => {
-      if (peekCard) { clearTimeout(peekCard.timer); peekCard.el.classList.remove('peeking'); peekCard = null; }
+      if (peekCard) { peekCard.el.classList.remove('peeling-slow', 'peeking'); peekCard.el.style.removeProperty('--peel'); peekCard = null; }
       if (stackDrag) { stackDrag.el.classList.remove('dragging'); stackDrag.el.style.transform = ''; stackDrag = null; }
       tearState = null;
       swipeFlipping = false;
@@ -1668,6 +1847,7 @@
     $('#oppProgress').textContent = `0 / ${cpu.length} flipped`;
 
     if (you[0]?.godPack) {
+      if (!b.isFree) unlockAchievement('god_pack');
       showHitBanner('✨ GOD PACK!! ✨', { card: { name: 'Every single card is a HIT!' }, tier: 'special', price: you.reduce((a, p) => a + p.price, 0) });
       triggerDramaReveal();
     } else if (triggeredHot) {
@@ -2372,6 +2552,7 @@
       st.history.unshift({ t: Date.now(), set: setName, packs, rule, you: youScore, cpu: oppScore, opp: oppName, res });
       st.history = st.history.slice(0, 30);
       save('ppb_stats', st);
+      checkGlobalAchievements();
       renderBankroll();
       scheduleCloudSync();
     } else if (res === 'W') {
@@ -2478,13 +2659,16 @@
     recordHitFeed(pulls, fallbackSetName);
     updateBinderBadge();
     recordNetWorthPoint();
+    checkGlobalAchievements();
   }
 
   function sellCard(key) {
     const binder = load('ppb_binder', {});
     const e = binder[key];
     if (!e) return;
-    addBankroll(e.price);
+    const hot = isHotBuybackEntry(e);
+    const payout = effectiveSellPrice(e);
+    addBankroll(payout);
     SFX.cash();
     if (e.qty > 1) { e.qty--; S.dirtyBinder.add(key); }
     else { delete binder[key]; S.dirtyBinder.delete(key); S.deletedBinder.add(key); }
@@ -2492,7 +2676,7 @@
     updateBinderBadge();
     renderBinder();
     scheduleCloudSync();
-    showToast(`Sold ${e.name} for ${money(e.price)}`, 'win');
+    showToast(`Sold ${e.name} for ${money(payout)}${hot ? ' (🔥 +25% Hot Buyback!)' : ''}`, 'win');
   }
 
   function sellDuplicates() {
@@ -2501,7 +2685,7 @@
     for (const [k, e] of Object.entries(binder)) {
       if ((e.qty || 1) > 1) {
         const extra = e.qty - 1;
-        earned += extra * e.price;
+        earned += extra * effectiveSellPrice(e);
         soldCount += extra;
         e.qty = 1;
         S.dirtyBinder.add(k);
@@ -3088,18 +3272,21 @@
         const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity)) : '';
         const pinned = showcaseSet.has(e.id);
         const isSel = selMode && S.binderSelected.has(e.id);
+        const isHotBuy = isHotBuybackEntry(e);
+        const sellVal = effectiveSellPrice(e);
         return `<div class="bcard ${sm?.cardCls || ''} ${rawHolo ? 'raw-' + rawHolo : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
           ${selMode ? `<span class="sel-check">${isSel ? '✓' : ''}</span>` : ''}
           ${sm ? compactSlabHeaderHTML(sm) : ''}
           <div class="bframe ${(sm || rawHolo) && !selMode ? 'foil-tilt' : ''} ${rawHolo}" data-zoom-id="${esc(e.id)}">
             ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
+            ${isHotBuy ? `<span class="hot-buyback-pill" title="Card Shop Hot Buyback: +25% sell bonus!">🔥 +25%</span>` : ''}
             <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
             <img data-src="${img(e.img)}" alt="${esc(e.name)}">
           </div>
           <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
           <div class="meta"><span class="n">${esc(e.rarity || '')}${e.reverse ? ' · Rev' : ''}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
           ${!selMode ? `<div class="bcard-actions">
-            <button class="btn xs green" data-sell="${esc(e.id)}">Sell ${money(e.price)}</button>
+            <button class="btn xs green" data-sell="${esc(e.id)}" title="${isHotBuy ? 'Hot Buyback +25% Bonus active!' : 'Sell 1 copy'}">Sell ${money(sellVal)}${isHotBuy ? ' 🔥' : ''}</button>
             ${!e.grade
               ? `<button class="btn xs" data-grade="${esc(e.id)}" title="Grade with PSA, BGS, CGC, or TAG">Grade</button>`
               : `<button class="btn xs" data-upgrade="${esc(e.id)}" title="Crack open to raw or crossover to another company">Crack/Cross</button>`}
@@ -3186,7 +3373,7 @@
       if (qtyToSell > 0) {
         unique++;
         copies += qtyToSell;
-        total += qtyToSell * (e.price || 0);
+        total += qtyToSell * effectiveSellPrice(e);
       }
     }
     return { unique, copies, total: +total.toFixed(2) };
@@ -3245,7 +3432,7 @@
       const qtyToSell = S.binderKeepOne ? Math.max(0, (e.qty || 1) - 1) : (e.qty || 1);
       if (qtyToSell <= 0) continue;
       soldCopies += qtyToSell;
-      earned += qtyToSell * (e.price || 0);
+      earned += qtyToSell * effectiveSellPrice(e);
       if (qtyToSell >= (e.qty || 1)) {
         delete binder[key];
         S.dirtyBinder.delete(key);
@@ -3285,6 +3472,8 @@
       const medals = ['🥇', '🥈', '🥉'];
       $('#lbList').innerHTML = rows.map((r, i) => {
         const isMe = r.uid === user.uid;
+        const titleTxt = isMe ? (getEquippedTitle() || r.title || '') : (r.title || '');
+        const titleBadge = titleTxt ? `<span class="lb-title-pill">${esc(titleTxt)}</span>` : '';
         let valText = money(r.netWorth);
         let sub = `${r.wins || 0}W / ${r.battles || 0} battles · ${r.badgesCount || 0} badges`;
         if (S.lbMetric === 'bestPullPrice') {
@@ -3317,7 +3506,7 @@
           <div class="lb-rank">${medals[i] || '#' + (i + 1)}</div>
           <div class="lb-user">
             ${r.photoURL ? `<img src="${esc(r.photoURL)}" alt="">` : ''}
-            <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}</div><div class="lb-sub">${esc(sub)}</div>${myShowcaseHtml}</div>
+            <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}${titleBadge}</div><div class="lb-sub">${esc(sub)}</div>${myShowcaseHtml}</div>
           </div>
           ${bestPullHtml}
           <div class="lb-val">${valText}</div>
@@ -3347,6 +3536,8 @@
   }
 
   function renderStats() {
+    checkGlobalAchievements();
+    renderAchievements();
     const st = loadStats();
     const wr = st.battles ? Math.round((st.wins / st.battles) * 100) + '%' : '—';
     const luck = currentLuckPct();
@@ -3497,28 +3688,38 @@
   function renderModesUI() {
     const isHunt = S.modes.sub === 'hunt';
     const isVault = S.modes.sub === 'vault';
-    $('#boxStage').classList.toggle('hidden', isHunt || isVault);
+    const isAuction = S.modes.sub === 'auction';
+    const isWheel = S.modes.sub === 'wheel';
+    const hideSetUI = isVault || isAuction || isWheel;
+    $('#boxStage').classList.toggle('hidden', isHunt || hideSetUI);
     $('#huntStage').classList.toggle('hidden', !isHunt);
     $('#vaultStage')?.classList.toggle('hidden', !isVault);
+    $('#auctionStage')?.classList.toggle('hidden', !isAuction);
+    $('#wheelStage')?.classList.toggle('hidden', !isWheel);
     $('#huntTargetField').classList.toggle('hidden', !isHunt);
-    $('#modeQuickSets')?.classList.toggle('hidden', isVault);
-    document.querySelector('.modes-setup')?.classList.toggle('hidden', isVault);
-    $('#modeChasesWrap')?.classList.toggle('hidden', isVault);
+    $('#modeQuickSets')?.classList.toggle('hidden', hideSetUI);
+    document.querySelector('.modes-setup')?.classList.toggle('hidden', hideSetUI);
+    $('#modePityBar')?.classList.toggle('hidden', hideSetUI);
+    $('#modeChasesWrap')?.classList.toggle('hidden', hideSetUI);
+    if (!isAuction) stopAuctionTimer();
     if (isVault) renderVaultUI();
+    else if (isAuction) initAuctionStage();
+    else if (isWheel) renderWheelUI();
     else if (isHunt) { renderHuntUI(); renderModeChases(); }
     else { renderBoxUI(); renderModeChases(); }
   }
 
   function boxPriceFor(prep) {
-    return Math.round(prep.suggestedCost * 36 * 0.85);
+    return Math.round(effectivePackCost(prep) * 36 * 0.85);
   }
 
   function renderBoxUI() {
     const prep = S.modes.prep; if (!prep) return;
     const b = S.modes.box;
     const boxCost = S.modes.stakes === 'free' ? 0 : boxPriceFor(prep);
+    const isFlash = getFlashDeal().discountSet.id === prep.set.id;
     if (!b) {
-      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> Sealed 36-Pack Booster Box · Cost: <b>${S.modes.stakes === 'free' ? 'Free Play (Practice — pulls not kept)' : money(boxCost)}</b> (15% box discount · expected ~${money(prep.ev * 36)})`;
+      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> Sealed 36-Pack Booster Box · Cost: <b>${S.modes.stakes === 'free' ? 'Free Play (Practice — pulls not kept)' : money(boxCost)}</b> (${isFlash ? '<span style="color:var(--yellow)">⚡ 25% FLASH DEAL + </span>' : ''}15% box discount · expected ~${money(prep.ev * 36)})`;
       $('#buyBoxBtn').classList.remove('hidden');
       $('#buyBoxBtn').textContent = S.modes.stakes === 'free' ? 'Open 36-Pack Box (Practice)' : `Buy & Open Box (${money(boxCost)})`;
       $('#boxRip1Btn').classList.add('hidden');
@@ -4074,6 +4275,7 @@
       recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name);
       updateBinderBadge();
       recordNetWorthPoint();
+      checkGlobalAchievements();
       scheduleCloudSync();
 
       const profit = gradeRes.gradedPrice - tier.cost;
@@ -4093,6 +4295,35 @@
     }
   }
 
+  function addGradedSlabToBinder(card, set, gradeRes) {
+    const basePrice = card.pN;
+    const dispClean = String(gradeRes.disp).replace('.', '_');
+    const suffix = `${gradeRes.grader.toLowerCase()}${dispClean}${gradeRes.blackLabel ? 'bl' : gradeRes.pristine ? 'p' : ''}${gradeRes.tagScore ? '-' + gradeRes.tagScore : ''}`;
+    const slabKey = `${card.id}-${suffix}`.slice(0, 80);
+    const variantStr = gradeRes.tagScore ? `${gradeRes.label} · ${gradeRes.tagScore}/1000` : gradeRes.label;
+    const binder = load('ppb_binder', {});
+    const slab = binder[slabKey] || {
+      id: slabKey, cardId: card.id, name: card.name, number: card.number, set: set.name,
+      img: card.images?.small, large: card.images?.large, rarity: card.displayRarity,
+      reverse: false, tier: card.tier, tcgUrl: card.tcgUrl, updatedAt: card.updatedAt,
+      grade: gradeRes.grade, disp: gradeRes.disp, grader: gradeRes.grader,
+      blackLabel: !!gradeRes.blackLabel, pristine: !!gradeRes.pristine,
+      tagScore: gradeRes.tagScore || null, cert: gradeRes.cert,
+      subgrades: gradeRes.subgrades || null, gradeLabel: variantStr,
+      variant: variantStr.slice(0, 60), basePrice, price: gradeRes.gradedPrice, qty: 0, last: Date.now(),
+    };
+    slab.qty++; slab.last = Date.now(); slab.price = gradeRes.gradedPrice;
+    binder[slabKey] = slab;
+    S.dirtyBinder.add(slabKey); S.deletedBinder.delete(slabKey);
+    save('ppb_binder', binder);
+    recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name);
+    updateBinderBadge();
+    recordNetWorthPoint();
+    checkGlobalAchievements();
+    scheduleCloudSync();
+    return { slab, variantStr };
+  }
+
   async function buyGodPackTicket(cost) {
     if (getBankroll() < cost) { showToast(`Need ${money(cost)} bankroll!`, 'warn'); return; }
     const prep = S.modes.prep || (await getPreparedSet('sv3pt5'));
@@ -4100,6 +4331,7 @@
     const pulls = P.openPack(prep, { forceGodPack: true });
     addToBinder(pulls, prep.set.name);
     recordQuest('packs', 1);
+    unlockAchievement('god_pack');
     scheduleCloudSync();
     triggerDramaReveal();
     const totalVal = pulls.reduce((a, p) => a + p.price, 0);
@@ -4115,6 +4347,402 @@
     });
     renderVaultUI();
     showToast(`✨ Ripped a ${prep.set.name} GOD PACK worth ${money(totalVal)}!`, 'win');
+  }
+
+  // ---------------- LIVE CARD SHOP AUCTION HOUSE ----------------
+  const AUCTION = {
+    lot: null,
+    bid: 0,
+    leader: 'Opening Bid',
+    aiMax: 0,
+    sec: 10,
+    maxSec: 10,
+    sold: false,
+    timer: null,
+    loading: false,
+    logs: [],
+  };
+
+  function stopAuctionTimer() {
+    if (AUCTION.timer) {
+      clearInterval(AUCTION.timer);
+      AUCTION.timer = null;
+    }
+  }
+
+  function renderAuctionUI() {
+    if (!AUCTION.lot) return;
+    const { card, set, gradeRes } = AUCTION.lot;
+    const mkt = gradeRes.gradedPrice;
+    const pill = $('#auctionStatusPill');
+    if (pill) {
+      pill.textContent = AUCTION.sold
+        ? (AUCTION.leader === 'You' ? '🏆 WON BY YOU!' : '🔨 LOT SOLD')
+        : '🔴 LIVE AUCTION';
+      pill.classList.toggle('live', !AUCTION.sold);
+    }
+    const titleEl = $('#auctionTitle');
+    if (titleEl) titleEl.textContent = `${card.name} — ${gradeRes.label}`;
+    const subEl = $('#auctionSub');
+    if (subEl) subEl.textContent = `${set.name} · ${card.displayRarity || card.rarity || ''}${gradeRes.tagScore ? ` · TAG ${gradeRes.tagScore}/1000` : ''}`;
+    if ($('#auctionMarket')) $('#auctionMarket').textContent = money(mkt);
+    if ($('#auctionBid')) $('#auctionBid').textContent = money(AUCTION.bid);
+    if ($('#auctionLeader')) {
+      $('#auctionLeader').textContent = AUCTION.leader;
+      $('#auctionLeader').style.color = AUCTION.leader === 'You' ? 'var(--win)' : 'var(--txt)';
+    }
+    if ($('#auctionSec')) $('#auctionSec').textContent = AUCTION.sold ? 'SOLD' : `${AUCTION.sec}s`;
+    if ($('#auctionTimerFill')) {
+      const pct = AUCTION.sold ? 0 : Math.max(0, Math.min(100, (AUCTION.sec / AUCTION.maxSec) * 100));
+      $('#auctionTimerFill').style.width = pct + '%';
+    }
+    const callout = $('#auctionCallout');
+    if (callout) {
+      if (AUCTION.sold) {
+        callout.textContent = AUCTION.leader === 'You'
+          ? `🏆 Won for ${money(AUCTION.bid)} (${AUCTION.bid < mkt ? `saved ${money(mkt - AUCTION.bid)} below market!` : 'added to Binder!'})`
+          : `Sold to ${AUCTION.leader} for ${money(AUCTION.bid)} — tap Next Lot!`;
+      } else if (AUCTION.sec <= 3) {
+        callout.textContent = AUCTION.leader === 'You' ? '🔥 Going once… Going twice… HOLD ON!' : '⚡ GOING TWICE — SNIPE NOW!';
+      } else {
+        callout.textContent = AUCTION.leader === 'You' ? '✅ You hold the high bid!' : 'Place a bid to snipe this graded slab!';
+      }
+    }
+    const br = getBankroll();
+    document.querySelectorAll('[data-bid-inc]').forEach((btn) => {
+      const inc = Number(btn.dataset.bidInc) || 5;
+      const nextVal = AUCTION.bid + inc;
+      btn.disabled = AUCTION.sold || AUCTION.loading || br < nextVal;
+      btn.textContent = `Bid +$${inc} (${money(nextVal)})`;
+    });
+    const nextBtn = $('#auctionNextBtn');
+    if (nextBtn) {
+      nextBtn.classList.toggle('primary', AUCTION.sold);
+      nextBtn.classList.toggle('ghost', !AUCTION.sold);
+      nextBtn.textContent = AUCTION.sold ? 'Next Live Lot →' : 'Skip / Next Lot →';
+    }
+    const logEl = $('#auctionLog');
+    if (logEl) {
+      logEl.innerHTML = AUCTION.logs.slice(0, 8).map((l) => `<div>${l}</div>`).join('') || '<div class="muted">Auction floor open — place the opening bid!</div>';
+    }
+  }
+
+  function finalizeAuctionLot() {
+    stopAuctionTimer();
+    if (AUCTION.sold || !AUCTION.lot) return;
+    AUCTION.sold = true;
+    const { card, set, gradeRes } = AUCTION.lot;
+    const mkt = gradeRes.gradedPrice;
+    if (AUCTION.leader === 'You') {
+      if (getBankroll() >= AUCTION.bid) {
+        addBankroll(-AUCTION.bid);
+        const { variantStr } = addGradedSlabToBinder(card, set, gradeRes);
+        const saved = mkt - AUCTION.bid;
+        if (saved > 0) unlockAchievement('auction_snipe');
+        SFX.cash();
+        Confetti.burst(110);
+        AUCTION.logs.unshift(`<b style="color:var(--win)">🏆 SOLD TO YOU for ${money(AUCTION.bid)}!</b> (${saved > 0 ? `Sniped ${money(saved)} under market!` : 'Added to Binder!'})`);
+        showToast(`🔨 Won ${variantStr} ${card.name} for ${money(AUCTION.bid)}!${saved > 0 ? ` (Saved ${money(saved)}!)` : ''}`, 'win');
+      } else {
+        AUCTION.leader = 'Passed (Low Funds)';
+        AUCTION.logs.unshift('<span style="color:#ff7b7b">Bankroll dropped below your winning bid — lot passed.</span>');
+      }
+    } else {
+      AUCTION.logs.unshift(`🔨 <b>SOLD</b> to <b>${esc(AUCTION.leader)}</b> for <b>${money(AUCTION.bid)}</b>.`);
+    }
+    renderAuctionUI();
+  }
+
+  function startAuctionTicker() {
+    stopAuctionTimer();
+    AUCTION.timer = setInterval(() => {
+      if (AUCTION.sold || !AUCTION.lot) { stopAuctionTimer(); return; }
+      AUCTION.sec--;
+      if (AUCTION.sec <= 0) {
+        AUCTION.sec = 0;
+        finalizeAuctionLot();
+        return;
+      }
+      // AI collector bidding logic
+      const mkt = AUCTION.lot.gradeRes.gradedPrice;
+      const step = mkt >= 250 ? 20 : mkt >= 100 ? 10 : 5;
+      const canAiBid = AUCTION.bid + step <= AUCTION.aiMax;
+      const wantBid = AUCTION.leader === 'You'
+        ? (AUCTION.sec <= 6 && Math.random() < 0.55)
+        : (AUCTION.sec <= 7 && Math.random() < 0.38);
+      if (canAiBid && wantBid) {
+        const pool = (P.AUCTION_BIDDERS || ['Collector Gary', 'PokeWhale Dan']).filter((n) => n !== AUCTION.leader);
+        const bidder = pool[Math.floor(Math.random() * pool.length)] || 'Collector Gary';
+        AUCTION.bid = +(AUCTION.bid + step).toFixed(2);
+        AUCTION.leader = bidder;
+        AUCTION.sec = Math.max(AUCTION.sec, 6);
+        AUCTION.logs.unshift(`🤖 <b>${esc(bidder)}</b> bids <b style="color:var(--yellow)">${money(AUCTION.bid)}</b>`);
+        SFX.flip();
+      }
+      renderAuctionUI();
+    }, 1000);
+  }
+
+  async function nextAuctionLot() {
+    if (AUCTION.loading) return;
+    stopAuctionTimer();
+    AUCTION.loading = true;
+    const slabCol = $('#auctionSlabCol');
+    if (slabCol) slabCol.innerHTML = '<div class="empty"><span class="spinner"></span>Rolling next graded grail slab…</div>';
+    try {
+      const candidateIds = ['sv3pt5', 'sv8pt5', 'swsh7', 'base1', 'sv8', 'sv10', 'me1', 'me55'].filter((id) => S.sets.some((s) => s.id === id));
+      // Pick 2 random sets so loading is snappy
+      const shuffled = candidateIds.sort(() => Math.random() - 0.5).slice(0, 2);
+      const preps = [];
+      for (const sid of shuffled) preps.push(await getPreparedSet(sid));
+      if (!preps.length && S.prep) preps.push(S.prep);
+      const r = Math.random();
+      const tierId = r < 0.40 ? 'bronze' : r < 0.78 ? 'gold' : 'grail';
+      const lot = P.rollVaultSlab(tierId, preps);
+      const mkt = Math.max(12, lot.gradeRes.gradedPrice);
+      const startBid = Math.max(5, Math.round((mkt * 0.42) / 5) * 5);
+      // AI ceiling ranges from 68% to 108% of market so savvy players can snipe deals!
+      const aiFactor = 0.68 + Math.random() * 0.40;
+      const aiMax = Math.max(startBid + 5, Math.round(mkt * aiFactor));
+
+      AUCTION.lot = lot;
+      AUCTION.bid = startBid;
+      AUCTION.leader = 'Opening Reserve';
+      AUCTION.aiMax = aiMax;
+      AUCTION.sec = 10;
+      AUCTION.maxSec = 10;
+      AUCTION.sold = false;
+      AUCTION.logs = [`🔔 Lot opened at <b>${money(startBid)}</b> (Market: <b>${money(mkt)}</b>)`];
+
+      if (slabCol) {
+        const { card, set, gradeRes } = lot;
+        slabCol.innerHTML = realSlabHTML({
+          imgUrl: card.images?.large || card.images?.small,
+          name: card.name, set: set.name, number: card.number,
+          grader: gradeRes.grader, disp: gradeRes.disp,
+          blackLabel: !!gradeRes.blackLabel, pristine: !!gradeRes.pristine,
+          tagScore: gradeRes.tagScore, cert: gradeRes.cert, subgrades: gradeRes.subgrades,
+        });
+      }
+      AUCTION.loading = false;
+      renderAuctionUI();
+      startAuctionTicker();
+    } catch (e) {
+      AUCTION.loading = false;
+      if (slabCol) slabCol.innerHTML = `<div class="empty">Could not load auction lot: ${esc(e.message)}</div>`;
+    }
+  }
+
+  function placeAuctionBid(inc) {
+    if (AUCTION.sold || AUCTION.loading || !AUCTION.lot) return;
+    const nextBid = +(AUCTION.bid + inc).toFixed(2);
+    if (getBankroll() < nextBid) {
+      showToast(`Need ${money(nextBid)} bankroll to place this bid!`, 'warn');
+      return;
+    }
+    AUCTION.bid = nextBid;
+    AUCTION.leader = 'You';
+    AUCTION.sec = Math.max(AUCTION.sec, 7);
+    AUCTION.logs.unshift(`🙋 <b style="color:var(--win)">You</b> bid <b style="color:var(--win)">${money(nextBid)}</b>!`);
+    SFX.flip();
+    renderAuctionUI();
+  }
+
+  function initAuctionStage() {
+    if (!AUCTION.lot || AUCTION.sold) {
+      nextAuctionLot();
+    } else {
+      renderAuctionUI();
+      if (!AUCTION.timer) startAuctionTicker();
+    }
+  }
+
+  // ---------------- $15 CARD-SHOP MYSTERY REPACK / SPIN WHEEL ----------------
+  const WHEEL = { deg: 0, spinning: false, built: false };
+
+  function renderWheelUI() {
+    const wheelEl = $('#pokeWheel');
+    const oddsEl = $('#wheelOddsList');
+    const slices = P.WHEEL_SLICES || [];
+    if (wheelEl && !WHEEL.built && slices.length) {
+      WHEEL.built = true;
+      let acc = 0;
+      const stops = [];
+      const labels = [];
+      for (const s of slices) {
+        const start = acc;
+        acc += s.weight;
+        const midDeg = ((start + acc) / 2) * 3.6;
+        stops.push(`${s.color} ${start}% ${acc}%`);
+        labels.push(`<div class="wheel-lbl" style="transform:translate(-50%,-50%) rotate(${midDeg.toFixed(1)}deg) translateY(-102px)"><span>${s.emoji} ${esc(s.short)}</span></div>`);
+      }
+      wheelEl.style.background = `conic-gradient(${stops.join(', ')})`;
+      wheelEl.innerHTML = labels.join('');
+    }
+    if (oddsEl && slices.length) {
+      oddsEl.innerHTML = slices.map((s) => `
+        <div class="wheel-odd-row">
+          <span class="wo-swatch" style="background:${s.color}"></span>
+          <div class="wo-info">
+            <div class="wo-title">${s.emoji} ${esc(s.label)}</div>
+            <div class="muted small">${esc(s.desc)}</div>
+          </div>
+          <span class="wo-pct">${s.weight}%</span>
+        </div>`).join('');
+    }
+    const btn = $('#spinWheelBtn');
+    const br = getBankroll();
+    if (btn) {
+      btn.disabled = WHEEL.spinning || br < P.WHEEL_COST;
+      btn.textContent = WHEEL.spinning
+        ? '🎡 Spinning…'
+        : (br >= P.WHEEL_COST ? `🎡 Spin PokéWheel — ${money(P.WHEEL_COST)}` : `Need ${money(P.WHEEL_COST)} (Play Price Guess!)`);
+    }
+  }
+
+  async function spinPokeWheel() {
+    if (WHEEL.spinning) return;
+    if (getBankroll() < P.WHEEL_COST) {
+      showToast(`Need ${money(P.WHEEL_COST)} to spin! Earn free cash in 🎯 Price Guess (+$).`, 'warn');
+      return;
+    }
+    const slices = P.WHEEL_SLICES || [];
+    if (!slices.length) return;
+    WHEEL.spinning = true;
+    addBankroll(-P.WHEEL_COST);
+    SFX.rip();
+    renderWheelUI();
+    if ($('#wheelStatus')) $('#wheelStatus').textContent = 'Good luck! Spinning the Card Shop Mystery Wheel…';
+
+    // Pick weighted slice
+    let r = Math.random() * 100;
+    let winIdx = slices.length - 1;
+    let startPct = 0;
+    for (let i = 0; i < slices.length; i++) {
+      if (r < slices[i].weight) { winIdx = i; break; }
+      r -= slices[i].weight;
+      startPct += slices[i].weight;
+    }
+    const winSlice = slices[winIdx];
+    const sliceDeg = winSlice.weight * 3.6;
+    const midDeg = startPct * 3.6 + sliceDeg / 2 + (Math.random() - 0.5) * sliceDeg * 0.55;
+    const desiredMod = (360 - (midDeg % 360) + 360) % 360;
+    const curMod = ((WHEEL.deg % 360) + 360) % 360;
+    const delta = ((desiredMod - curMod) + 360) % 360;
+    WHEEL.deg += 1800 + delta;
+
+    const wheelEl = $('#pokeWheel');
+    if (wheelEl) wheelEl.style.transform = `rotate(${WHEEL.deg.toFixed(1)}deg)`;
+
+    await sleep(3550);
+
+    const rev = $('#wheelRevealWrap');
+    if (rev) {
+      rev.classList.remove('hidden');
+      rev.innerHTML = `<div class="empty"><span class="spinner"></span>Claiming ${winSlice.emoji} ${esc(winSlice.label)}…</div>`;
+    }
+    try {
+      const renderPackPulls = (title, pulls, setName) => {
+        const tot = pulls.reduce((a, p) => a + p.price, 0);
+        if (!rev) return;
+        rev.innerHTML = `<div class="panel">
+          <div class="k" style="color:var(--yellow);margin-bottom:8px">${esc(title)} · Total ${money(tot)}</div>
+          <div class="daily-pulls">${pulls.map((p, i) => {
+            const hc = holoTierClass(p.price, p.tier);
+            return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-wp="${i}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
+          }).join('')}</div>
+        </div>`;
+        rev.querySelectorAll('[data-wp]').forEach((el) => {
+          el.onclick = () => openZoomPull(pulls[+el.dataset.wp], setName);
+        });
+      };
+
+      const modernPool = ['sv3pt5', 'sv8pt5', 'sv8', 'sv10', 'me1', 'me55'].filter((id) => S.sets.some((s) => s.id === id));
+      const pickModern = () => modernPool[Math.floor(Math.random() * modernPool.length)] || S.sets[0]?.id || 'sv3pt5';
+
+      if (winSlice.id === 'cash20' || winSlice.id === 'cash40') {
+        const amt = winSlice.id === 'cash40' ? 40 : 20;
+        addBankroll(amt);
+        SFX.cash();
+        Confetti.burst(amt >= 40 ? 120 : 65);
+        if (rev) rev.innerHTML = `<div class="panel" style="text-align:center"><h2 style="color:var(--win);margin:0">${winSlice.emoji} +${money(amt)} CASH WON!</h2><p class="muted" style="margin:6px 0 0">Added straight to your Bankroll!</p></div>`;
+        showToast(`🎡 PokéWheel hit ${winSlice.label}! +${money(amt)} added!`, 'win');
+      } else if (winSlice.id === 'slab') {
+        const sid = pickModern();
+        const prep = await getPreparedSet(sid);
+        const { card, set, gradeRes } = P.rollVaultSlab('bronze', [prep]);
+        const { variantStr } = addGradedSlabToBinder(card, set, gradeRes);
+        Confetti.burst(95);
+        SFX.hit('ultra', gradeRes.gradedPrice);
+        if (rev) {
+          rev.innerHTML = `<div class="panel" style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+            <div class="k" style="color:var(--yellow)">🏆 POKÉWHEEL BRONZE SLAB UNBOXED!</div>
+            ${realSlabHTML({ imgUrl: card.images?.large || card.images?.small, name: card.name, set: set.name, number: card.number, grader: gradeRes.grader, disp: gradeRes.disp, blackLabel: !!gradeRes.blackLabel, pristine: !!gradeRes.pristine, tagScore: gradeRes.tagScore, cert: gradeRes.cert, subgrades: gradeRes.subgrades })}
+            <div><b>${esc(card.name)}</b> (${esc(set.name)}) · <b style="color:var(--win)">${money(gradeRes.gradedPrice)}</b></div>
+          </div>`;
+        }
+        showToast(`🎡 PokéWheel Slab: ${variantStr} ${card.name} (${money(gradeRes.gradedPrice)})!`, 'win');
+      } else if (winSlice.id === 'pack2') {
+        const p1 = await getPreparedSet(S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : pickModern());
+        const p2 = await getPreparedSet(S.sets.some((s) => s.id === 'sv8') ? 'sv8' : pickModern());
+        const pulls1 = P.openPack(p1);
+        const pulls2 = P.openPack(p2);
+        addToBinder(pulls1, p1.set.name);
+        addToBinder(pulls2, p2.set.name);
+        recordQuest('packs', 2);
+        Confetti.burst(70);
+        SFX.hit('holo', 15);
+        const all = [...pulls1, ...pulls2];
+        renderPackPulls(`🎁 2× WHEEL PACKS (${p1.set.name} + ${p2.set.name})`, all, p1.set.name);
+        showToast(`🎡 Won 2× Packs worth ${money(all.reduce((a, p) => a + p.price, 0))}!`, 'win');
+      } else if (winSlice.id === 'hotpack') {
+        const prep = await getPreparedSet(pickModern());
+        const pulls = P.openPack(prep, { hotPack: true });
+        addToBinder(pulls, prep.set.name);
+        recordQuest('packs', 1);
+        triggerDramaReveal();
+        renderPackPulls(`🔥 HOT PACK (${prep.set.name}) — Guaranteed Ultra+ Hit!`, pulls, prep.set.name);
+        showToast(`🎡🔥 HOT PACK from ${prep.set.name} (${money(pulls.reduce((a, p) => a + p.price, 0))})!`, 'win');
+      } else if (winSlice.id === 'godpack') {
+        const prep = await getPreparedSet(pickModern());
+        const pulls = P.openPack(prep, { forceGodPack: true });
+        addToBinder(pulls, prep.set.name);
+        recordQuest('packs', 1);
+        unlockAchievement('god_pack');
+        triggerDramaReveal();
+        renderPackPulls(`✨ WHEEL GOD PACK (${prep.set.name}) — ALL HITS!!`, pulls, prep.set.name);
+        showToast(`🎡✨ JACKPOT GOD PACK from ${prep.set.name} (${money(pulls.reduce((a, p) => a + p.price, 0))})!`, 'win');
+      } else if (winSlice.id === 'vintage') {
+        const prep = await getPreparedSet(S.sets.some((s) => s.id === 'base1') ? 'base1' : pickModern());
+        const pulls = P.openPack(prep);
+        addToBinder(pulls, prep.set.name);
+        recordQuest('packs', 1);
+        triggerDramaReveal();
+        renderPackPulls(`🏛️ 1999 BASE SET VINTAGE PACK ($125 VALUE!)`, pulls, prep.set.name);
+        showToast(`🎡👑 1999 BASE SET PACK HIT! Total ${money(pulls.reduce((a, p) => a + p.price, 0))}!`, 'win');
+      } else {
+        // pack1
+        const prep = await getPreparedSet(pickModern());
+        const pulls = P.openPack(prep);
+        addToBinder(pulls, prep.set.name);
+        recordQuest('packs', 1);
+        SFX.hit(pulls[pulls.length - 1]?.tier || 'rare', pulls[pulls.length - 1]?.price || 2);
+        renderPackPulls(`📦 WHEEL PACK (${prep.set.name})`, pulls, prep.set.name);
+        showToast(`🎡 Pulled ${prep.set.name} pack (${money(pulls.reduce((a, p) => a + p.price, 0))})!`, 'info');
+      }
+
+      if (['cash40', 'hotpack', 'godpack', 'vintage'].includes(winSlice.id)) {
+        unlockAchievement('wheel_jackpot');
+      }
+      checkGlobalAchievements();
+      scheduleCloudSync();
+      if ($('#wheelStatus')) $('#wheelStatus').textContent = `Landed on ${winSlice.emoji} ${winSlice.label}!`;
+    } catch (e) {
+      if (rev) rev.innerHTML = `<div class="empty">Wheel reward error: ${esc(e.message)}</div>`;
+    } finally {
+      WHEEL.spinning = false;
+      renderWheelUI();
+    }
   }
 
   // ---------------- 3v3 BINDER CLASH ----------------
@@ -4617,10 +5245,12 @@
         payout += 60;
         milestoneTxt = ` 🏆 ${GUESS_STATE.streak}-STREAK MEGA BONUS (+$60.00)!!`;
         Confetti.burst(130);
+        unlockAchievement('appraiser_10');
       } else if (GUESS_STATE.streak % 5 === 0) {
         payout += 25;
         milestoneTxt = ` 🔥 ${GUESS_STATE.streak}-STREAK BONUS (+$25.00)!`;
         Confetti.burst(80);
+        unlockAchievement('appraiser_5');
       }
       GUESS_STATE.earned += payout;
       gs.totalEarned = +((gs.totalEarned || 0) + payout).toFixed(2);
@@ -4645,6 +5275,244 @@
     $('#guessNextBtn')?.classList.remove('hidden');
   }
 
+  // ---------------- FAMILY PACK-OFF PARTY MODE (2-8 PLAYERS) ----------------
+  function closePartyEvents() {
+    if (S.party.es) { try { S.party.es.close(); } catch {} S.party.es = null; }
+  }
+
+  function connectPartyEvents(code, playerId) {
+    closePartyEvents();
+    const es = new EventSource(`/api/party/${encodeURIComponent(code)}/events?playerId=${encodeURIComponent(playerId)}`);
+    S.party.es = es;
+    es.addEventListener('state', (ev) => {
+      try { applyPartyState(JSON.parse(ev.data)); } catch {}
+    });
+    es.onerror = () => {
+      // Browser auto-reconnects EventSource
+    };
+  }
+
+  function renderPartyView() {
+    const p = S.party.state;
+    const inRoom = !!p;
+    $('#partySetup')?.classList.toggle('hidden', inRoom);
+    $('#partyRoom')?.classList.toggle('hidden', !inRoom);
+    if (!inRoom) {
+      if ($('#partyPlayerName') && !$('#partyPlayerName').value) {
+        $('#partyPlayerName').value = load('ppb_name', '');
+      }
+      return;
+    }
+
+    if ($('#partyCodeVal')) $('#partyCodeVal').textContent = p.code;
+    const isBankroll = p.stakes === 'bankroll';
+    const roundCost = +(p.packs * (p.packCost || 5)).toFixed(2);
+    const metaEl = $('#partyMeta');
+    if (metaEl) {
+      const statusLabel = p.status === 'lobby'
+        ? `Waiting in lobby (${p.standings.length}/8 players joined)`
+        : p.status === 'finished'
+          ? `🏆 Round #${p.roundId} Complete!`
+          : `🔥 Round #${p.roundId} LIVE — Rip your ${p.packs} pack${p.packs > 1 ? 's' : ''}!`;
+      metaEl.innerHTML = `<b>${esc(p.setName)}</b> · ${p.packs} pack${p.packs > 1 ? 's' : ''} each · ${isBankroll ? `Bankroll (${money(roundCost)}/round — keep pulls!)` : 'Free Play (Party Fun)'} · <span>${statusLabel}</span>`;
+    }
+
+    $('#partyStartBtn')?.classList.toggle('hidden', !(p.isHost && p.status === 'lobby'));
+    $('#partyRematchBtn')?.classList.toggle('hidden', !(p.isHost && p.status === 'finished'));
+
+    const podiumEl = $('#partyPodium');
+    if (podiumEl) {
+      const medals = ['🥇', '🥈', '🥉'];
+      podiumEl.innerHTML = p.standings.map((pl, rank) => {
+        const isMe = pl.idx === p.youIndex;
+        const bestHtml = pl.best
+          ? `<div class="pr-best">${pl.best.img ? `<img src="${img(pl.best.img)}" alt="${esc(pl.best.name)}">` : ''}<span>${esc(pl.best.name)} (${money(pl.best.price)})</span></div>`
+          : `<span class="muted small">${p.status === 'lobby' ? (pl.isHost ? 'Host · Ready' : 'Ready') : 'Waiting to rip…'}</span>`;
+        return `<div class="party-row ${isMe ? 'me' : ''} ${rank === 0 && p.status !== 'lobby' ? 'lead' : ''}">
+          <div class="pr-rank">${rank < 3 ? medals[rank] : '#' + (rank + 1)}</div>
+          <div class="pr-who">
+            <div class="pr-name">${esc(pl.name)}${isMe ? ' <span class="muted small">(You)</span>' : ''}${pl.isHost ? ' 👑' : ''}</div>
+            <div class="muted small">${p.status === 'lobby' ? 'In Party Lobby' : `${pl.opened} / ${p.packs} packs opened${pl.done ? ' ✓' : ''}`}</div>
+          </div>
+          ${bestHtml}
+          <div class="pr-val">${money(pl.total)}</div>
+        </div>`;
+      }).join('');
+    }
+
+    const ripWrap = $('#partyRipWrap');
+    const canRip = p.status !== 'lobby' && Array.isArray(p.myPacks);
+    ripWrap?.classList.toggle('hidden', !canRip);
+    if (canRip) {
+      const left = Math.max(0, p.packs - p.myOpened);
+      if ($('#partyPackLabel')) {
+        $('#partyPackLabel').textContent = left > 0
+          ? `Pack ${p.myOpened + 1} of ${p.packs} (${left} left)`
+          : `All ${p.packs} packs opened!`;
+      }
+      const ripBtn = $('#partyRipBtn');
+      const ripAllBtn = $('#partyRipAllBtn');
+      if (ripBtn) { ripBtn.disabled = left <= 0; ripBtn.classList.toggle('hidden', left <= 0); }
+      if (ripAllBtn) { ripAllBtn.disabled = left <= 0; ripAllBtn.classList.toggle('hidden', left <= 1); }
+
+      const cardsEl = $('#partyCards');
+      if (cardsEl) {
+        if (p.myOpened > 0) {
+          const latestPack = p.myPacks[p.myOpened - 1] || [];
+          cardsEl.innerHTML = latestPack.map((c, i) => cardHTML({ ...c, flipped: true }, i)).join('');
+          cardsEl.querySelectorAll('.inspect-btn').forEach((btn) => {
+            btn.onclick = () => { const c = latestPack[+btn.dataset.inspect]; if (c) openZoomPull(c, p.setName); };
+          });
+        } else {
+          cardsEl.innerHTML = '<div class="empty">Tap <b>Rip Next Pack!</b> to crack your first pack and climb the live family podium!</div>';
+        }
+      }
+    }
+  }
+
+  function applyPartyState(party) {
+    const prev = S.party.state;
+    S.party.state = party;
+    // Reset local charge/binder tracking when a new rematch round begins
+    if (prev && party.roundId !== prev.roundId) {
+      S.party.chargedRound = 0;
+      S.party.addedPacks.clear();
+    }
+    if (prev && prev.status !== 'finished' && party.status === 'finished') {
+      const winner = party.standings[0];
+      if (winner) {
+        if (winner.idx === party.youIndex) {
+          Confetti.burst(120);
+          SFX.cash();
+          showToast(`🏆 YOU WON THE FAMILY PACK-OFF with ${money(winner.total)}!`, 'win');
+        } else {
+          showToast(`🏆 ${winner.name} won the Family Pack-Off with ${money(winner.total)}!`, 'info');
+        }
+      }
+    }
+    renderPartyView();
+  }
+
+  async function createPartyRoom() {
+    const name = ($('#partyPlayerName')?.value || '').trim() || load('ppb_name', 'Host') || 'Host';
+    save('ppb_name', name);
+    const setId = $('#partySetSelect')?.value || S.set?.id || 'sv3pt5';
+    const packs = S.party.cfgPacks || 3;
+    const stakes = S.party.cfgStakes || 'free';
+    const btn = $('#createPartyBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Creating Party…'; }
+    if ($('#partyStatus')) $('#partyStatus').textContent = '';
+    try {
+      const d = await api('/api/party', { method: 'POST', body: JSON.stringify({ name, setId, packs, stakes }) });
+      S.party.code = d.code;
+      S.party.playerId = d.playerId;
+      S.party.chargedRound = 0;
+      S.party.addedPacks.clear();
+      applyPartyState(d.party);
+      connectPartyEvents(d.code, d.playerId);
+      showToast(`🛋️ Party ${d.code} created! Share the code with family!`, 'win');
+    } catch (e) {
+      if ($('#partyStatus')) $('#partyStatus').textContent = e.message;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🛋️ Create Family Party Room'; }
+    }
+  }
+
+  async function joinPartyRoom(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) { if ($('#partyStatus')) $('#partyStatus').textContent = 'Enter a Party Code to join.'; return; }
+    const name = ($('#partyPlayerName')?.value || '').trim() || load('ppb_name', '') || 'Family Player';
+    save('ppb_name', name);
+    if ($('#partyStatus')) $('#partyStatus').textContent = 'Joining party…';
+    try {
+      const d = await api(`/api/party/${encodeURIComponent(code)}/join`, { method: 'POST', body: JSON.stringify({ name }) });
+      S.party.code = d.code;
+      S.party.playerId = d.playerId;
+      S.party.chargedRound = 0;
+      S.party.addedPacks.clear();
+      if ($('#partyStatus')) $('#partyStatus').textContent = '';
+      applyPartyState(d.party);
+      connectPartyEvents(d.code, d.playerId);
+      showToast(`🛋️ Joined Family Party ${d.code}!`, 'win');
+    } catch (e) {
+      if ($('#partyStatus')) $('#partyStatus').textContent = e.message;
+    }
+  }
+
+  async function startPartyRound(isRematch = false) {
+    if (!S.party.code || !S.party.playerId) return;
+    const btn = isRematch ? $('#partyRematchBtn') : $('#partyStartBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const ep = isRematch ? 'rematch' : 'start';
+      const d = await api(`/api/party/${encodeURIComponent(S.party.code)}/${ep}`, {
+        method: 'POST',
+        body: JSON.stringify({ playerId: S.party.playerId }),
+      });
+      applyPartyState(d.party);
+      SFX.rip();
+    } catch (e) {
+      showToast(e.message, 'warn');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function partyRipPacks(count = 1) {
+    const p = S.party.state;
+    if (!p || p.status !== 'playing' || !Array.isArray(p.myPacks)) return;
+    const isBankroll = p.stakes === 'bankroll';
+    const roundCost = +(p.packs * (p.packCost || 5)).toFixed(2);
+    if (isBankroll && S.party.chargedRound !== p.roundId) {
+      if (getBankroll() < roundCost) {
+        showToast(`Need ${money(roundCost)} bankroll to rip this Bankroll party round!`, 'warn');
+        return;
+      }
+      addBankroll(-roundCost);
+      S.party.chargedRound = p.roundId;
+    }
+    const targetOpened = Math.min(p.packs, p.myOpened + count);
+    if (targetOpened <= p.myOpened) return;
+    SFX.rip();
+    // Add newly opened packs to Binder ONLY in bankroll stakes!
+    if (isBankroll) {
+      for (let i = p.myOpened; i < targetOpened; i++) {
+        const key = `${p.roundId}-${i}`;
+        if (!S.party.addedPacks.has(key) && p.myPacks[i]) {
+          S.party.addedPacks.add(key);
+          addToBinder(p.myPacks[i], p.setName);
+          recordQuest('packs', 1);
+        }
+      }
+      scheduleCloudSync();
+    }
+    try {
+      const d = await api(`/api/party/${encodeURIComponent(S.party.code)}/progress`, {
+        method: 'POST',
+        body: JSON.stringify({ playerId: S.party.playerId, opened: targetOpened }),
+      });
+      applyPartyState(d.party);
+      const latest = d.party.myPacks?.[targetOpened - 1] || [];
+      const top = latest.reduce((a, c) => (c.price > (a?.price || 0) ? c : a), null);
+      if (top && (top.price >= 25 || top.tier === 'special')) {
+        Confetti.burst(80);
+        SFX.hit(top.tier, top.price);
+      }
+    } catch (e) {
+      showToast(e.message, 'warn');
+    }
+  }
+
+  function leavePartyRoom() {
+    closePartyEvents();
+    S.party.code = null;
+    S.party.playerId = null;
+    S.party.state = null;
+    S.party.chargedRound = 0;
+    S.party.addedPacks.clear();
+    renderPartyView();
+  }
+
   function setBattleSubUI(sub) {
     S.battleSub = sub;
     $('#battleSubPick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bs === sub));
@@ -4655,8 +5523,10 @@
     $('#clashPanel')?.classList.toggle('hidden', sub !== 'clash');
     $('#tradePanel')?.classList.toggle('hidden', sub !== 'trade');
     $('#guessPanel')?.classList.toggle('hidden', sub !== 'guess');
+    $('#partyPanel')?.classList.toggle('hidden', sub !== 'party');
     if (sub === 'clash') renderClashView();
     if (sub === 'guess') initPriceGuess();
+    if (sub === 'party') renderPartyView();
   }
 
   // ---------------- Interactive 3D Slab Turning & Calm Foil Tilt ----------------
@@ -4744,6 +5614,7 @@
   // ---------------- tabs & wiring ----------------
   function switchTab(view) {
     S.modes.hunting = false;
+    if (view !== 'modes') stopAuctionTimer();
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.view === view));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     if (view === 'modes') initModesView();
@@ -4915,7 +5786,7 @@
       syncStackClasses();
     });
 
-    // Battle Sub-Modes (Pack Battle / Price Guess / 3v3 Binder Clash / Live Trade Center)
+    // Battle Sub-Modes (Pack Battle / Price Guess / 3v3 Binder Clash / Live Trade Center / Family Party)
     seg('#battleSubPick', 'bs', setBattleSubUI);
     $('#guessNextBtn')?.addEventListener('click', nextGuessPair);
     $('#clashAutoPickBtn')?.addEventListener('click', autoPickClash);
@@ -4931,6 +5802,30 @@
       try { await navigator.clipboard.writeText(link); showToast('Copied Trade Room link!', 'win'); }
       catch { prompt('Copy trade link:', link); }
     });
+
+    // Family Pack-Off Party Mode wiring
+    if ($('#partyPacksPick')) seg('#partyPacksPick', 'pp', (pp) => { S.party.cfgPacks = +pp; });
+    if ($('#partyStakesPick')) seg('#partyStakesPick', 'ps', (ps) => { S.party.cfgStakes = ps; });
+    $('#createPartyBtn')?.addEventListener('click', createPartyRoom);
+    $('#joinPartyBtn')?.addEventListener('click', () => joinPartyRoom($('#partyCodeInput')?.value));
+    $('#partyCodeInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinPartyRoom($('#partyCodeInput')?.value); });
+    $('#copyPartyLinkBtn')?.addEventListener('click', async () => {
+      const link = `${location.origin}/?party=${encodeURIComponent(S.party.code)}`;
+      try { await navigator.clipboard.writeText(link); showToast('Copied Family Party link!', 'win'); }
+      catch { prompt('Copy party link:', link); }
+    });
+    $('#partyStartBtn')?.addEventListener('click', () => startPartyRound(false));
+    $('#partyRematchBtn')?.addEventListener('click', () => startPartyRound(true));
+    $('#leavePartyBtn')?.addEventListener('click', leavePartyRoom);
+    $('#partyRipBtn')?.addEventListener('click', () => partyRipPacks(1));
+    $('#partyRipAllBtn')?.addEventListener('click', () => partyRipPacks(S.party.state?.packs || 5));
+
+    // Live Card Shop Auction House & $15 Spin Wheel wiring
+    $('#auctionNextBtn')?.addEventListener('click', nextAuctionLot);
+    document.querySelectorAll('[data-bid-inc]').forEach((btn) => {
+      btn.addEventListener('click', () => placeAuctionBid(Number(btn.dataset.bidInc) || 5));
+    });
+    $('#spinWheelBtn')?.addEventListener('click', spinPokeWheel);
 
     // Flex Card PNG Modal
     $('#flexCardBtn')?.addEventListener('click', openFlexCardModal);
@@ -5039,6 +5934,8 @@
 
     setupGestures();
     setupFoilTilt();
+    renderFlashTicker();
+    setInterval(renderFlashTicker, 1000);
     loadSets();
 
     // Wire Firebase Auth listener when cloud.js loads
@@ -5051,12 +5948,18 @@
       });
     }, 80);
 
-    // Handle invite links (?room=XXXX or ?trade=XXXX)
+    // Handle invite links (?room=XXXX, ?trade=XXXX, or ?party=XXXX)
     const params = new URLSearchParams(location.search);
     const urlCode = params.get('room');
     const urlTrade = params.get('trade');
+    const urlParty = params.get('party');
     const savedSession = (() => { try { return JSON.parse(sessionStorage.getItem('ppb_room')); } catch { return null; } })();
-    if (urlTrade) {
+    if (urlParty) {
+      setBattleSubUI('party');
+      const pcode = urlParty.trim().toUpperCase();
+      if ($('#partyCodeInput')) $('#partyCodeInput').value = pcode;
+      if ($('#partyStatus')) $('#partyStatus').textContent = `Invited to Family Pack-Off ${pcode}! Enter your name and tap Join Party.`;
+    } else if (urlTrade) {
       setBattleSubUI('trade');
       $('#tradeCodeInput').value = urlTrade.trim().toUpperCase();
       $('#tradeLobbyStatus').textContent = `Invited to Trade Room ${urlTrade.trim().toUpperCase()}! Tap Join Trade.`;

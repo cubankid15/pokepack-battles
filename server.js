@@ -338,8 +338,54 @@ function readJSON(req) {
 // ---------- multiplayer rooms & live trade rooms ----------
 const rooms = new Map();
 const trades = new Map();
+const parties = new Map();
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_TTL_MS = 45 * 60 * 1000;
+
+function makePartyCode() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let c = 'P';
+    for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+    if (!parties.has(c)) return c;
+  }
+  return 'P' + crypto.randomBytes(2).toString('hex').toUpperCase();
+}
+function partyPlayerIndex(party, playerId) {
+  return party.players.findIndex((p) => p && p.id === playerId);
+}
+function sanitizePartyFor(party, viewerIdx) {
+  const standings = party.players.map((p, idx) => ({
+    idx,
+    name: p.name,
+    isHost: idx === 0,
+    opened: p.opened,
+    total: +(p.total || 0).toFixed(2),
+    best: p.best || null,
+    done: p.opened >= party.packs,
+  })).sort((a, b) => (b.total - a.total) || (b.opened - a.opened));
+  const me = viewerIdx >= 0 ? party.players[viewerIdx] : null;
+  return {
+    code: party.code,
+    status: party.status, // lobby | playing | finished
+    setId: party.setId,
+    setName: party.setName,
+    setLogo: party.setLogo,
+    packs: party.packs,
+    stakes: party.stakes,
+    packCost: party.packCost,
+    youIndex: viewerIdx,
+    isHost: viewerIdx === 0,
+    standings,
+    myPacks: me && party.status !== 'lobby' ? me.packsData : null,
+    myOpened: me ? me.opened : 0,
+    roundId: party.roundId || 1,
+  };
+}
+function broadcastParty(party) {
+  for (const c of party.clients) {
+    try { c.res.write(`event: state\ndata: ${JSON.stringify(sanitizePartyFor(party, c.playerIdx))}\n\n`); } catch {}
+  }
+}
 
 function makeTradeCode() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -372,6 +418,9 @@ setInterval(() => {
   const now = Date.now();
   for (const [k, t] of trades) {
     if (now - t.updatedAt > ROOM_TTL_MS) trades.delete(k);
+  }
+  for (const [k, p] of parties) {
+    if (now - p.updatedAt > ROOM_TTL_MS) parties.delete(k);
   }
 }, 5 * 60 * 1000).unref();
 
@@ -924,6 +973,130 @@ const server = http.createServer(async (req, res) => {
           broadcastTrade(trade);
         }
         return send(res, 200, { trade: sanitizeTradeFor(trade, idx) });
+      }
+      return send(res, 405, { error: 'method not allowed' });
+    }
+
+    // ---- Family Pack-Off Party Mode (2-8 Players, /api/party) ----
+    if (p === '/api/party' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const setId = String(body.setId || 'sv3pt5').slice(0, 32);
+      const packs = Math.max(1, Math.min(5, Math.floor(Number(body.packs) || 3)));
+      const stakes = body.stakes === 'bankroll' ? 'bankroll' : 'free';
+      const sets = await getSets();
+      const setObj = sets.find((s) => s.id === setId) || sets[0];
+      const rawCards = await getCards(setObj.id);
+      const prep = PokePacks.prepareSet(setObj, rawCards);
+      const code = makePartyCode();
+      const playerId = crypto.randomUUID();
+      const party = {
+        code,
+        status: 'lobby',
+        setId: setObj.id,
+        setName: setObj.name,
+        setLogo: setObj.images?.logo || '',
+        packs,
+        stakes,
+        packCost: prep.suggestedCost,
+        roundId: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        players: [{ id: playerId, name: cleanName(body.name, 'Host'), opened: 0, total: 0, best: null, packsData: [] }],
+        clients: new Set(),
+      };
+      parties.set(code, party);
+      return send(res, 200, { code, playerId, party: sanitizePartyFor(party, 0) });
+    }
+
+    const pm = p.match(/^\/api\/party\/([A-Z0-9]{4,8})(?:\/(join|start|progress|rematch|events))?$/i);
+    if (pm) {
+      const code = pm[1].toUpperCase();
+      const action = (pm[2] || '').toLowerCase();
+      const party = parties.get(code);
+      if (!party) return send(res, 404, { error: 'Party room not found or expired.' });
+      party.updatedAt = Date.now();
+
+      if (req.method === 'GET' && !action) {
+        const idx = partyPlayerIndex(party, url.searchParams.get('playerId'));
+        return send(res, 200, { party: sanitizePartyFor(party, idx) });
+      }
+      if (req.method === 'GET' && action === 'events') {
+        const idx = partyPlayerIndex(party, url.searchParams.get('playerId'));
+        if (idx === -1) return send(res, 403, { error: 'Not in party room.' });
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        const client = { res, playerIdx: idx };
+        party.clients.add(client);
+        res.write(`event: state\ndata: ${JSON.stringify(sanitizePartyFor(party, idx))}\n\n`);
+        const hb = setInterval(() => {
+          try { res.write(': ping\n\n'); } catch { clearInterval(hb); }
+        }, 15000);
+        req.on('close', () => { clearInterval(hb); party.clients.delete(client); });
+        return;
+      }
+      if (req.method === 'POST' && action === 'join') {
+        const body = await readJSON(req);
+        if (body.playerId) {
+          const ex = partyPlayerIndex(party, body.playerId);
+          if (ex !== -1) return send(res, 200, { code, playerId: body.playerId, party: sanitizePartyFor(party, ex) });
+        }
+        if (party.status !== 'lobby') return send(res, 409, { error: 'Party Pack-Off has already started!' });
+        if (party.players.length >= 8) return send(res, 409, { error: 'Party is full (max 8 players).' });
+        const playerId = crypto.randomUUID();
+        party.players.push({ id: playerId, name: cleanName(body.name, `Player ${party.players.length + 1}`), opened: 0, total: 0, best: null, packsData: [] });
+        const idx = party.players.length - 1;
+        broadcastParty(party);
+        return send(res, 200, { code, playerId, party: sanitizePartyFor(party, idx) });
+      }
+      if (req.method === 'POST' && (action === 'start' || action === 'rematch')) {
+        const body = await readJSON(req);
+        const idx = partyPlayerIndex(party, body.playerId);
+        if (idx !== 0) return send(res, 403, { error: 'Only the host can start the Family Pack-Off.' });
+        const sets = await getSets();
+        const setObj = sets.find((s) => s.id === party.setId) || sets[0];
+        const rawCards = await getCards(setObj.id);
+        const prep = PokePacks.prepareSet(setObj, rawCards);
+        party.status = 'playing';
+        if (action === 'rematch') party.roundId = (party.roundId || 1) + 1;
+        for (const pl of party.players) {
+          pl.opened = 0;
+          pl.total = 0;
+          pl.best = null;
+          pl.packsData = [];
+          for (let r = 0; r < party.packs; r++) pl.packsData.push(PokePacks.openPack(prep));
+        }
+        broadcastParty(party);
+        return send(res, 200, { party: sanitizePartyFor(party, idx) });
+      }
+      if (req.method === 'POST' && action === 'progress') {
+        const body = await readJSON(req);
+        const idx = partyPlayerIndex(party, body.playerId);
+        if (idx === -1) return send(res, 403, { error: 'Not in party room.' });
+        if (party.status !== 'playing') return send(res, 400, { error: 'Party is not active.' });
+        const pl = party.players[idx];
+        const opened = Math.max(pl.opened, Math.min(party.packs, Math.floor(Number(body.opened) || 0)));
+        pl.opened = opened;
+        let tot = 0;
+        let best = null;
+        for (let r = 0; r < opened; r++) {
+          for (const c of (pl.packsData[r] || [])) {
+            tot += c.price || 0;
+            if (!best || (c.price || 0) > best.price) {
+              best = { name: c.card.name, price: c.price, img: c.card.images?.small || '', rarity: c.card.rarity || '' };
+            }
+          }
+        }
+        pl.total = +tot.toFixed(2);
+        pl.best = best;
+        if (party.players.every((x) => x.opened >= party.packs)) {
+          party.status = 'finished';
+        }
+        broadcastParty(party);
+        return send(res, 200, { party: sanitizePartyFor(party, idx) });
       }
       return send(res, 405, { error: 'method not allowed' });
     }

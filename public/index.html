@@ -52,11 +52,15 @@
   </div>
 
   <main>
+    <!-- Live 10-Min Card Shop Flash Deal & Hot Buyback Ticker -->
+    <div id="flashTicker" class="flash-ticker"></div>
+
     <!-- ================= BATTLE VIEW ================= -->
     <section id="view-battle" class="view active">
       <div class="battle-subnav">
         <div class="seg" id="battleSubPick">
           <button data-bs="packs" class="on">⚔️ Pack Battle</button>
+          <button data-bs="party">🛋️ Family Party</button>
           <button data-bs="guess">🎯 Price Guess (+$)</button>
           <button data-bs="clash">⚡ 3v3 Binder Clash</button>
           <button data-bs="trade">🤝 Live Trade Center</button>
@@ -386,20 +390,98 @@
           <button id="guessNextBtn" class="btn primary hidden">Next Pair →</button>
         </div>
       </div>
+
+      <!-- FAMILY PACK-OFF PARTY MODE (2-8 PLAYERS LIVE PODIUM) -->
+      <div id="partyPanel" class="panel hidden">
+        <div class="modes-head">
+          <div>
+            <h1>🛋️ Family Pack-Off Party (2–8 Players)</h1>
+            <p class="muted">Everyone joins on their own phone or computer, rips the exact same number of packs, and races on a live shared podium!</p>
+          </div>
+        </div>
+        <div id="partySetup" class="friend-panel">
+          <div class="field-row">
+            <label class="field" style="margin:0">
+              <span>Your name</span>
+              <input id="partyPlayerName" type="text" maxlength="20" placeholder="e.g. Mom, Dad, Nick" />
+            </label>
+            <div class="field" style="margin:0">
+              <span>Join an existing Party Code</span>
+              <div class="join-box">
+                <input id="partyCodeInput" type="text" maxlength="8" placeholder="e.g. P4K8M" autocomplete="off" />
+                <button id="joinPartyBtn" class="btn">Join Party</button>
+              </div>
+            </div>
+          </div>
+          <div class="or-line"><span>or host a new Family Pack-Off</span></div>
+          <div class="field-row">
+            <label class="field" style="margin:0">
+              <span>Set</span>
+              <select id="partySetSelect"></select>
+            </label>
+            <div class="field" style="margin:0">
+              <span>Packs each</span>
+              <div class="seg" id="partyPacksPick">
+                <button data-pp="1">1</button>
+                <button data-pp="3" class="on">3</button>
+                <button data-pp="5">5</button>
+              </div>
+            </div>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <span>Stakes</span>
+            <div class="seg" id="partyStakesPick">
+              <button data-ps="free" class="on">Free Play (Party Fun)</button>
+              <button data-ps="bankroll">Bankroll (Keep Pulls!)</button>
+            </div>
+          </div>
+          <button id="createPartyBtn" class="btn primary big" style="margin-top:12px">🛋️ Create Family Party Room</button>
+          <p id="partyStatus" class="muted small" style="margin:8px 0 0"></p>
+        </div>
+
+        <div id="partyRoom" class="hidden">
+          <div class="invite-bar">
+            <div class="code-box">
+              <span class="k">Party Code</span>
+              <div id="partyCodeVal" class="code-val">-----</div>
+            </div>
+            <div class="invite-actions">
+              <button id="copyPartyLinkBtn" class="btn primary">Copy Party Link</button>
+              <button id="partyStartBtn" class="btn green hidden">🚀 Start Pack-Off!</button>
+              <button id="partyRematchBtn" class="btn primary hidden">🔁 Play Another Round</button>
+              <button id="leavePartyBtn" class="btn ghost">Leave</button>
+            </div>
+          </div>
+          <div id="partyMeta" class="muted small" style="margin:10px 0"></div>
+          <div id="partyPodium" class="party-podium"></div>
+          <div id="partyRipWrap" class="hidden" style="margin-top:16px">
+            <div class="mode-bar">
+              <div id="partyPackLabel" style="font-weight:800">Pack 1 / 3</div>
+              <div class="mode-btns">
+                <button id="partyRipBtn" class="btn primary">Rip Next Pack!</button>
+                <button id="partyRipAllBtn" class="btn">Rip All Packs</button>
+              </div>
+            </div>
+            <div id="partyCards" class="cards" style="margin-top:12px"></div>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <!-- ================= BOOSTER BOX, CHASE HUNT & VAULT VIEW ================= -->
+    <!-- ================= BOOSTER BOX, CHASE HUNT, VAULT, AUCTION & WHEEL VIEW ================= -->
     <section id="view-modes" class="view">
       <div class="panel">
         <div class="modes-head">
           <div>
-            <h1>Rip &amp; Mystery Slab Vault</h1>
-            <p class="muted">Open 36-pack Booster Boxes, hunt a specific Chase Card, or crack Mystery Graded Slabs &amp; God Pack Tickets.</p>
+            <h1>Card Shop — Boxes, Vault, Auctions &amp; Wheel</h1>
+            <p class="muted">Rip 36-pack Booster Boxes, Chase Hunts, Mystery Slabs, Live Grail Auctions, or spin the $15 PokéWheel!</p>
           </div>
           <div class="seg" id="subModePick">
             <button data-sm="box" class="on">📦 36-Pack Box</button>
             <button data-sm="hunt">🎯 Chase Hunt</button>
             <button data-sm="vault">🏛️ Mystery Vault</button>
+            <button data-sm="auction">🔨 Auction House</button>
+            <button data-sm="wheel">🎡 $15 Spin Wheel</button>
           </div>
         </div>
 
@@ -488,6 +570,58 @@
           <div id="vaultGrid" class="vault-grid"></div>
           <div id="vaultGodBox" class="daily-drop-box" style="margin-bottom:14px"></div>
           <div id="vaultRevealWrap" class="hidden"></div>
+        </div>
+
+        <!-- Live Card Shop Auction House Stage -->
+        <div id="auctionStage" class="hidden">
+          <div class="auction-layout">
+            <div id="auctionSlabCol" class="auction-slab-col">
+              <div class="empty"><span class="spinner"></span>Preparing live graded grail lot…</div>
+            </div>
+            <div class="auction-info-col">
+              <div class="auction-head">
+                <span class="pill live" id="auctionStatusPill">🔴 LIVE AUCTION</span>
+                <button id="auctionNextBtn" class="btn ghost small">Skip / Next Lot →</button>
+              </div>
+              <h2 id="auctionTitle" style="margin:6px 0 2px">Loading Lot…</h2>
+              <div id="auctionSub" class="muted small"></div>
+              <div class="auction-metrics">
+                <div class="am-box"><span class="k">Market Value</span><b id="auctionMarket">$0.00</b></div>
+                <div class="am-box"><span class="k">Current Bid</span><b id="auctionBid" style="color:var(--yellow)">$0.00</b></div>
+                <div class="am-box"><span class="k">High Bidder</span><b id="auctionLeader">—</b></div>
+              </div>
+              <div class="auction-timer-wrap">
+                <div class="auction-timer-head"><span id="auctionCallout">Place a bid to snipe this slab!</span><b id="auctionSec">10s</b></div>
+                <div class="pity-track"><div id="auctionTimerFill" class="pity-fill" style="width:100%"></div></div>
+              </div>
+              <div class="auction-bid-btns">
+                <button class="btn primary" data-bid-inc="5">Bid +$5</button>
+                <button class="btn primary" data-bid-inc="15">Bid +$15</button>
+                <button class="btn green" data-bid-inc="50">Bid +$50</button>
+              </div>
+              <div id="auctionLog" class="clash-log" style="margin-top:10px;max-height:110px"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- $15 Card-Shop Mystery Repack / Spin Wheel Stage -->
+        <div id="wheelStage" class="hidden">
+          <div class="wheel-layout">
+            <div class="wheel-left">
+              <div class="wheel-wrap">
+                <div class="wheel-pointer" aria-hidden="true">▼</div>
+                <div id="pokeWheel" class="poke-wheel"></div>
+                <div class="wheel-hub"><span>$15</span></div>
+              </div>
+              <button id="spinWheelBtn" class="btn primary big" style="max-width:290px;margin-top:14px">🎡 Spin PokéWheel — $15.00</button>
+              <div id="wheelStatus" class="muted small" style="margin-top:6px;text-align:center"></div>
+            </div>
+            <div class="wheel-right">
+              <h2 style="margin:0 0 8px">🎡 Transparent Wheel Odds</h2>
+              <div id="wheelOddsList" class="wheel-odds"></div>
+            </div>
+          </div>
+          <div id="wheelRevealWrap" class="hidden" style="margin-top:14px"></div>
         </div>
       </div>
     </section>
@@ -598,9 +732,14 @@
     <!-- ================= STATS VIEW ================= -->
     <section id="view-stats" class="view">
       <div class="panel">
-        <h1>Stats &amp; Hit Feed</h1>
+        <h1>Stats, Achievements &amp; Hit Feed</h1>
         <div id="statsGrid" class="stats-grid"></div>
         <div id="netWorthChartWrap" class="box-chart-wrap hidden"></div>
+        <div class="ach-head">
+          <h2 style="margin:18px 0 8px">🎖️ Collector Achievements &amp; Titles</h2>
+          <div id="equippedTitleBadge" class="muted small"></div>
+        </div>
+        <div id="achievementsGrid" class="ach-grid"></div>
         <h2>🔥 Personal Hit Feed (Last 50 Big Pulls)</h2>
         <div id="hitFeed" class="hit-feed"></div>
         <h2>Recent battles</h2>

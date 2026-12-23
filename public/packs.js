@@ -908,10 +908,75 @@
     return { hp, atk, def, power };
   }
 
+  // Collector Achievements & Unlockable Leaderboard Titles
+  const ACHIEVEMENTS = [
+    { id: 'first_win', title: 'Rookie Ripper', emoji: '⚔️', desc: 'Win your first real-stakes Pack Battle', reward: 25 },
+    { id: 'hot_streak', title: 'Heater 5W', emoji: '🔥', desc: 'Hit a 5-win streak in real-stakes Pack Battles', reward: 50 },
+    { id: 'grail_pull', title: 'Grail Hunter', emoji: '💎', desc: 'Pull a single raw card worth $100+', reward: 75 },
+    { id: 'god_pack', title: 'God Pack Witness', emoji: '✨', desc: 'Open a God Pack (natural or Ticket)', reward: 150 },
+    { id: 'slab_10', title: 'Gem Mint Collector', emoji: '🏆', desc: 'Own any PSA 10, BGS 10, CGC 10, or TAG 10 slab', reward: 40 },
+    { id: 'black_label', title: 'Black Label Legend', emoji: '🖤', desc: 'Pull or win a BGS 10 Black Label slab', reward: 250 },
+    { id: 'appraiser_5', title: 'Card Appraiser', emoji: '🎯', desc: 'Hit a 5-streak in Price Guess (+$)', reward: 40 },
+    { id: 'appraiser_10', title: 'Master Appraiser', emoji: '🧠', desc: 'Hit a 10-streak in Price Guess (+$)', reward: 100 },
+    { id: 'auction_snipe', title: 'Auction Sniper', emoji: '🔨', desc: 'Win a slab in the Live Auction below market value', reward: 50 },
+    { id: 'wheel_jackpot', title: 'Wheel Shark', emoji: '🎡', desc: 'Land a $40+, Hot Pack, God Pack, or Vintage hit on the Spin Wheel', reward: 50 },
+    { id: 'binder_50', title: 'Master Collector', emoji: '🃏', desc: 'Collect 50+ unique cards in your Binder', reward: 60 },
+    { id: 'whale_1k', title: 'PokéWhale', emoji: '👑', desc: 'Reach $1,000+ total Net Worth (Cash + Binder)', reward: 100 },
+  ];
+
+  // $15 Card-Shop Mystery Repack / Spin Wheel Slices (transparent odds = 100%)
+  const WHEEL_COST = 15;
+  const WHEEL_SLICES = [
+    { id: 'pack1', label: 'Modern Pack', short: '1× Pack', emoji: '📦', weight: 32, color: '#3b5bdb', desc: 'Rips 1 popular modern pack into your Binder' },
+    { id: 'cash20', label: '$20 Cashback', short: '+$20', emoji: '💵', weight: 20, color: '#22b86a', desc: 'Instant +$20.00 cash profit' },
+    { id: 'pack2', label: '2× Modern Packs', short: '2× Packs', emoji: '🎁', weight: 18, color: '#7048e8', desc: 'Rips 2 packs (151 + Surging Sparks) into Binder' },
+    { id: 'slab', label: 'Bronze Slab', short: 'Slab', emoji: '🏆', weight: 12, color: '#f08c00', desc: 'Unboxes a real PSA / BGS / CGC / TAG graded slab!' },
+    { id: 'cash40', label: '$40 Jackpot', short: '+$40', emoji: '💰', weight: 8, color: '#12b886', desc: 'Instant +$40.00 cash jackpot!' },
+    { id: 'hotpack', label: '🔥 Hot Pack', short: 'Hot Pack', emoji: '🔥', weight: 5, color: '#e8590c', desc: 'Guaranteed Ultra / Illustration / Secret Rare hit!' },
+    { id: 'godpack', label: '✨ God Pack', short: 'God Pack', emoji: '✨', weight: 3, color: '#d6336c', desc: 'Every single card in the pack is a HIT ($95 value)!' },
+    { id: 'vintage', label: '🏛️ 1999 Base Pack', short: 'Base 1999', emoji: '👑', weight: 2, color: '#e6b800', desc: 'Authentic $125 1999 Base Set pack — chase Charizard!' },
+  ];
+
+  const AUCTION_BIDDERS = [
+    'Collector Gary', 'PokeWhale Dan', 'Champion Cynthia', 'CardShop Steve',
+    'Vintage Vic', 'Grail Hunter Mia', 'Team Rocket Boss', 'SlabKing Leo',
+  ];
+
+  // Deterministic 10-minute Card Shop Flash Deal & Hot Buyback rotation (synchronized for all players!)
+  const FLASH_SETS = [
+    { id: 'sv3pt5', name: '151' },
+    { id: 'sv8pt5', name: 'Prismatic Evolutions' },
+    { id: 'sv8', name: 'Surging Sparks' },
+    { id: 'sv10', name: 'Destined Rivals' },
+    { id: 'swsh7', name: 'Evolving Skies' },
+    { id: 'me1', name: 'Mega Evolution' },
+    { id: 'me55', name: '30th Celebration' },
+    { id: 'base1', name: 'Base' },
+  ];
+
+  function currentFlashDeal(now = Date.now()) {
+    const WINDOW_MS = 10 * 60 * 1000;
+    const slot = Math.floor(now / WINDOW_MS);
+    const dealIdx = slot % FLASH_SETS.length;
+    const buybackIdx = (slot * 3 + 2) % FLASH_SETS.length;
+    const finalBuyIdx = buybackIdx === dealIdx ? (buybackIdx + 1) % FLASH_SETS.length : buybackIdx;
+    const endsAt = (slot + 1) * WINDOW_MS;
+    return {
+      slot,
+      endsAt,
+      msLeft: Math.max(0, endsAt - now),
+      discountSet: FLASH_SETS[dealIdx],
+      discountPct: 25,
+      buybackSet: FLASH_SETS[finalBuyIdx],
+      buybackPct: 25,
+    };
+  }
+
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
-    CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS,
+    CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
     tierOf, eraOfSet, packThemeOf, packArtsOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
+    currentFlashDeal,
   };
 });
