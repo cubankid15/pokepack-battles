@@ -3384,19 +3384,23 @@
     const slab = $('#zoomSlab');
     const slabWrap = $('#zoomSlabWrap');
     const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), /reverse/i.test(variant || '')) : '';
+    const tiltHint = $('#zoomTiltHint');
     if (grade && slabWrap) {
       z.classList.add('hidden');
       slab.classList.add('hidden');
       const s = slabObj || { grader: 'PSA', disp: String(grade), blackLabel: false, pristine: false, tagScore: null, cert: '', subgrades: null };
       slabWrap.innerHTML = realSlabHTML({ imgUrl, name, set: setName, number, grader: s.grader, disp: s.disp, blackLabel: s.blackLabel, pristine: s.pristine, tagScore: s.tagScore, cert: s.cert, subgrades: s.subgrades });
       slabWrap.classList.remove('hidden');
+      if (tiltHint) { tiltHint.textContent = '👆 Drag slab to turn in 3D'; tiltHint.classList.remove('hidden'); }
     } else if (rawHolo && slabWrap) {
       z.classList.add('hidden');
       slab.classList.add('hidden');
       slabWrap.innerHTML = `<div class="raw-zoom-card foil-tilt ${rawHolo}"><img src="${img(imgUrl)}" alt="${esc(name || '')}"></div>`;
       slabWrap.classList.remove('hidden');
+      if (tiltHint) { tiltHint.textContent = '👆 Drag card to tilt holo'; tiltHint.classList.remove('hidden'); }
     } else {
       if (slabWrap) { slabWrap.classList.add('hidden'); slabWrap.innerHTML = ''; }
+      if (tiltHint) tiltHint.classList.add('hidden');
       z.classList.remove('hidden');
       z.style.visibility = ''; delete z.dataset.retried; z.src = img(imgUrl);
       if (grade) { slab.textContent = `${slabLabel || ('PSA ' + grade)} SLAB`; slab.classList.remove('hidden'); }
@@ -4416,31 +4420,84 @@
     if (sub === 'clash') renderClashView();
   }
 
-  // ---------------- Interactive 3D Foil Tilt ----------------
+  // ---------------- Interactive 3D Slab Turning & Calm Foil Tilt ----------------
   function setupFoilTilt() {
-    let activeEl = null;
+    let hoverEl = null;
+    let drag = null; // { el, pointerId, startX, startY, w, h }
+
+    const applyTilt = (el, rx, ry, mx, my) => {
+      el.style.setProperty('--rx', rx.toFixed(1) + 'deg');
+      el.style.setProperty('--ry', ry.toFixed(1) + 'deg');
+      el.style.setProperty('--mx', mx.toFixed(1) + '%');
+      el.style.setProperty('--my', my.toFixed(1) + '%');
+    };
+
+    const resetTilt = (el) => {
+      if (!el) return;
+      el.classList.remove('tilting', 'dragging-tilt');
+      el.style.removeProperty('--rx');
+      el.style.removeProperty('--ry');
+    };
+
+    // Touch & mouse drag-to-turn specifically for inspectable Slabs & Zoomed Holo Cards
+    document.addEventListener('pointerdown', (e) => {
+      const slab = e.target?.closest?.('.real-slab, .raw-zoom-card');
+      if (!slab) return;
+      if (e.button && e.button !== 0) return;
+      e.preventDefault();
+      const r = slab.getBoundingClientRect();
+      drag = { el: slab, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, w: Math.max(160, r.width), h: Math.max(220, r.height) };
+      slab.classList.add('tilting', 'dragging-tilt');
+      try { slab.setPointerCapture(e.pointerId); } catch {}
+    });
+
     document.addEventListener('pointermove', (e) => {
+      if (drag) {
+        const dx = (e.clientX - drag.startX) / (drag.w * 0.55);
+        const dy = (e.clientY - drag.startY) / (drag.h * 0.55);
+        const ry = Math.max(-32, Math.min(32, dx * 32));
+        const rx = Math.max(-24, Math.min(24, -dy * 24));
+        const mx = Math.max(0, Math.min(100, 50 + dx * 45));
+        const my = Math.max(0, Math.min(100, 50 + dy * 45));
+        applyTilt(drag.el, rx, ry, mx, my);
+        return;
+      }
+
+      // Never trigger hover tilt while scrolling with a finger on mobile/tablet!
+      if (e.pointerType !== 'mouse') return;
+
       const el = e.target?.closest?.('.foil-tilt');
-      if (activeEl && activeEl !== el) {
-        activeEl.classList.remove('tilting');
-        activeEl = null;
+      if (hoverEl && hoverEl !== el) {
+        resetTilt(hoverEl);
+        hoverEl = null;
       }
       if (!el) return;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const px = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
       const py = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-      el.style.setProperty('--rx', ((0.5 - py) * 18).toFixed(1) + 'deg');
-      el.style.setProperty('--ry', ((px - 0.5) * 18).toFixed(1) + 'deg');
-      el.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
-      el.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+      const isSlab = el.classList.contains('real-slab') || el.classList.contains('raw-zoom-card');
+      const maxAngle = isSlab ? 26 : 11;
+      applyTilt(el, (0.5 - py) * maxAngle, (px - 0.5) * maxAngle, px * 100, py * 100);
       el.classList.add('tilting');
-      activeEl = el;
+      hoverEl = el;
     });
+
+    const endDrag = () => {
+      if (!drag) return;
+      const el = drag.el;
+      try { el.releasePointerCapture(drag.pointerId); } catch {}
+      drag = null;
+      resetTilt(el);
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
     document.addEventListener('pointerout', (e) => {
-      if (activeEl && !activeEl.contains(e.relatedTarget)) {
-        activeEl.classList.remove('tilting');
-        activeEl = null;
+      if (drag) return;
+      if (hoverEl && !hoverEl.contains(e.relatedTarget)) {
+        resetTilt(hoverEl);
+        hoverEl = null;
       }
     });
   }
