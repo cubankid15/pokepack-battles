@@ -377,11 +377,11 @@
     ecard1: 160, ecard2: 185, ecard3: 220,
     sm9: 45, sm10: 18, sm11: 18, sm12: 24, sm115: 18,
     swsh7: 15, swsh8: 8.5, swsh9: 7.5, swsh10: 7, swsh11: 8.5, swsh12: 7, swsh12pt5: 9,
-    cel25: 9.5,
+    cel25: 9.5, cel25c: 25,
     sv1: 5, sv2: 6.5, sv3: 5.5, sv3pt5: 11, sv4: 5.5, sv4pt5: 8.5,
     sv5: 5.5, sv6: 6.5, sv6pt5: 6, sv7: 5.5, sv8: 6.5, sv8pt5: 9.5,
     sv9: 6.5, sv10: 7.5,
-    me1: 6, me2: 6.5, me6: 7,
+    me1: 6, me2: 6.5, me55: 12, me55c: 10, me6: 7,
   };
 
   function suggestPackCost(set, ev, topChasePrice = 0) {
@@ -390,7 +390,7 @@
     const isVintage = VINTAGE_SERIES.includes(set?.series || '');
     if (isVintage) return Math.max(45, Math.round(((ev * 1.35) + (topChasePrice * 0.03)) / 5) * 5);
     const chasePremium = topChasePrice >= 500 ? 4 : topChasePrice >= 200 ? 2 : topChasePrice >= 100 ? 1 : 0;
-    const raw = Math.max(5, ev * 1.15 + chasePremium);
+    const raw = Math.min(25, Math.max(5, ev * 1.15 + chasePremium));
     return Math.round(raw * 2) / 2;
   }
 
@@ -426,7 +426,7 @@
     const r = (rarity || '').toLowerCase().trim();
     if (!r || r === 'common') return 'common';
     if (r === 'uncommon') return 'uncommon';
-    if (/special illustration|hyper|secret|rainbow|gold|shiny ultra|shiny gx|black white|mega attack|mega hyper/.test(r)) return 'special';
+    if (/rgb rare|futuristic rare|monochrome|special illustration|hyper|secret|rainbow|gold|shiny ultra|shiny gx|black white|mega attack|mega hyper/.test(r)) return 'special';
     if (/illustration rare|trainer gallery|shiny rare|rare shiny|shiny holo|amazing|radiant|ace spec|classic/.test(r)) return 'illustration';
     if (/^double rare$|^(rare holo|holo rare|rare) (v|ex|gx)$/.test(r)) return 'double';
     if (/ultra|vmax|vstar|break|prime|legend|lv\.x|star|prism|\bex\b|\bgx\b|full art|rare ace/.test(r)) return 'ultra';
@@ -512,14 +512,17 @@
     const series = set?.series || '';
     const isVintage = VINTAGE_SERIES.includes(series);
     const isSV = /Scarlet|Mega Evolution/.test(series);
-    const isMiniAllHolo = pools.common.length === 0 && pools.uncommon.length === 0 && pools.holo.length >= 6;
-    const layout = isMiniAllHolo
-      ? { c: 3, u: 0, rev: 0, r: 1, mini: true }
-      : isVintage
-        ? { c: 7, u: 3, rev: 0, r: 1, vintage: true }
-        : isSV
-          ? { c: 4, u: 3, rev: 2, r: 1, sv: true }
-          : { c: 5, u: 3, rev: 1, r: 1 };
+    const isAllHitSubset = pools.common.length === 0 && pools.uncommon.length === 0 && pools.rare.length === 0 && pools.holo.length === 0;
+    const isMiniAllHolo = !isAllHitSubset && pools.common.length === 0 && pools.uncommon.length === 0 && pools.holo.length >= 6;
+    const layout = isAllHitSubset
+      ? { c: 0, u: 0, rev: 0, r: 1, mini: true }
+      : isMiniAllHolo
+        ? { c: 3, u: 0, rev: 0, r: 1, mini: true }
+        : isVintage
+          ? { c: 7, u: 3, rev: 0, r: 1, vintage: true }
+          : isSV
+            ? { c: 4, u: 3, rev: 2, r: 1, sv: true }
+            : { c: 5, u: 3, rev: 1, r: 1 };
 
     // Base slots (Common / Uncommon / Reverse) must NEVER fall back to chase/secret cards!
     const nonChaseCards = cards.filter((c) => !['special', 'illustration', 'ultra'].includes(c.tier));
@@ -529,7 +532,14 @@
           : pools.rare.length ? pools.rare
             : (nonChaseCards.length ? nonChaseCards : cards);
     const poolOr = (t) => (pools[t]?.length ? pools[t] : baseFallback);
-    const avg = (arr, f) => (arr.length ? arr.reduce((a, c) => a + f(c), 0) / arr.length : 0);
+    const cardWeight = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.03 : 1);
+    const avg = (arr, f, useWeights = false) => {
+      if (!arr.length) return 0;
+      if (!useWeights) return arr.reduce((a, c) => a + f(c), 0) / arr.length;
+      let num = 0, den = 0;
+      for (const c of arr) { const w = cardWeight(c); num += w * f(c); den += w; }
+      return den > 0 ? num / den : 0;
+    };
 
     const baseW = isVintage ? RARE_W_VINTAGE : isSV ? RARE_W_SV : RARE_W_SWSH;
     const rareWeights = {};
@@ -562,7 +572,7 @@
     let revEv = 0;
     for (const [t, w] of Object.entries(revWeights)) revEv += w * avg(poolOr(t), (c) => c.pR);
     ev += layout.rev * revEv;
-    for (const [t, w] of Object.entries(rareWeights)) ev += layout.r * w * avg(poolOr(t), (c) => c.pN);
+    for (const [t, w] of Object.entries(rareWeights)) ev += layout.r * w * avg(poolOr(t), (c) => c.pN, t === 'special');
 
     const tierRank = Object.fromEntries(TIERS.map((t, idx) => [t, idx]));
     const pricedCount = cards.filter((c) => c.pNInfo.source.startsWith('TCGplayer') || c.pNInfo.source.startsWith('Cardmarket')).length;
@@ -585,6 +595,18 @@
 
     const suggestedCost = suggestPackCost(set, ev, topChases[0]?.price || 0);
     return { set, cards, pools, layout, rareWeights, revWeights, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
+  }
+
+  function pickWeightedCard(pool) {
+    if (!pool || !pool.length) return null;
+    const wOf = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.03 : 1);
+    let sum = 0;
+    for (const c of pool) sum += wOf(c);
+    let r = Math.random() * sum;
+    for (const c of pool) {
+      if ((r -= wOf(c)) <= 0) return c;
+    }
+    return pool[pool.length - 1];
   }
 
   function drawDistinct(pool, n) {
@@ -625,12 +647,12 @@
     const L = prep.layout;
     const setName = prep.set?.name || '';
     const hitPool = [...(prep.pools.illustration || []), ...(prep.pools.ultra || []), ...(prep.pools.special || [])];
-    const allowGod = opts.allowGodPack !== false && hitPool.length >= 6;
+    const totalCards = L.c + L.u + L.rev + L.r;
+    const allowGod = opts.allowGodPack !== false && totalCards >= 4 && hitPool.length >= 6;
     const isGodPack = allowGod && (opts.forceGodPack || Math.random() < GOD_PACK_CHANCE);
 
     if (isGodPack) {
-      const totalCards = L.c + L.u + L.rev + L.r;
-      const specials = prep.pools.special || [];
+      const specials = (prep.pools.special || []).filter((c) => !/rgb rare|monochrome/i.test(c?.rarity || ''));
       const nonSpecialHits = [...(prep.pools.illustration || []), ...(prep.pools.ultra || [])];
       const pulls = [];
       const frontPool = nonSpecialHits.length ? nonSpecialHits : hitPool;
@@ -659,7 +681,9 @@
     }
     const rarePulls = [];
     for (let i = 0; i < L.r; i++) {
-      const c = pick(poolOr(weightedPick(prep.rareWeights)));
+      const rt = weightedPick(prep.rareWeights);
+      const pool = poolOr(rt);
+      const c = rt === 'special' ? pickWeightedCard(pool) : pick(pool);
       rarePulls.push(packCard(c, false, true, setName, false));
     }
     // Always keep the rare/hit slot dead last for maximum TCG Pocket-style final-card suspense!
