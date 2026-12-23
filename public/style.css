@@ -945,12 +945,13 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .bcard.selected .sel-check { background: var(--win); border-color: #fff; color: #051d10; box-shadow: 0 2px 10px rgba(50,220,134,.55); }
 
 /* ---------- Realistic Booster Pack Art Wrappers ---------- */
+.pack { height: calc(var(--card-w) * 2.22); gap: 6px; padding: 36px 8px 10px; justify-content: space-between; }
 .pack-art-bg {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 22%;
-  z-index: 0; opacity: .52; filter: saturate(1.22) contrast(1.06);
+  z-index: 0; opacity: .54; filter: saturate(1.22) contrast(1.06);
   pointer-events: none; transition: transform .25s ease, opacity .25s ease;
 }
-.pack.rippable:hover .pack-art-bg { transform: scale(1.06); opacity: .66; }
+.pack.rippable:hover .pack-art-bg { transform: scale(1.06); opacity: .68; }
 .pack-art-vignette {
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background:
@@ -958,13 +959,13 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
     linear-gradient(125deg, rgba(255,255,255,.22) 0%, transparent 26%, rgba(255,255,255,.14) 50%, transparent 74%, rgba(255,255,255,.18) 100%);
 }
 .pack-art-logo {
-  position: relative; z-index: 2; width: 84% !important; max-height: 54px; object-fit: contain;
-  margin-top: 26px !important; filter: drop-shadow(0 3px 10px rgba(0,0,0,.9)) !important;
+  position: relative; z-index: 2; width: 84% !important; max-height: 46px; object-fit: contain;
+  margin-top: 0 !important; filter: drop-shadow(0 3px 10px rgba(0,0,0,.9)) !important;
 }
 .pack-art-footer {
-  position: relative; z-index: 2; font-size: 8.5px; font-weight: 800; letter-spacing: .8px;
-  color: rgba(255,255,255,.82); text-transform: uppercase; text-shadow: 0 1px 4px #000;
-  pointer-events: none;
+  position: relative; z-index: 2; font-size: 8.5px; font-weight: 800; letter-spacing: .7px;
+  color: rgba(255,255,255,.86); text-transform: uppercase; text-shadow: 0 1px 4px #000;
+  pointer-events: none; text-align: center; line-height: 1.2;
 }
 
 /* ---------- Authentic PSA / BGS / CGC / TAG Graded Slabs + Holographic Foil ---------- */
@@ -1152,6 +1153,7 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 
 /* ---------- Hit Feed & Portfolio Chart in Stats ---------- */
 .hit-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.hit-feed .empty { grid-column: 1 / -1; }
 .hf-item {
   display: flex; gap: 10px; align-items: center; background: var(--bg2);
   border: 1px solid var(--panel-b); border-radius: 12px; padding: 8px; cursor: zoom-in;

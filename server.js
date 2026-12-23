@@ -826,11 +826,11 @@ const server = http.createServer(async (req, res) => {
       trade.updatedAt = Date.now();
 
       if (req.method === 'GET' && !action) {
-        const idx = tradePlayerIndex(trade, u.searchParams.get('playerId'));
+        const idx = tradePlayerIndex(trade, url.searchParams.get('playerId'));
         return send(res, 200, { trade: sanitizeTradeFor(trade, idx) });
       }
       if (req.method === 'GET' && action === 'events') {
-        const idx = tradePlayerIndex(trade, u.searchParams.get('playerId'));
+        const idx = tradePlayerIndex(trade, url.searchParams.get('playerId'));
         if (idx === -1) return send(res, 403, { error: 'Not in trade room.' });
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',

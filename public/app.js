@@ -135,6 +135,7 @@
     const clean = Math.max(0, +(Number(val) || 0).toFixed(2));
     save('ppb_bankroll', clean);
     renderBankroll();
+    if (typeof recordNetWorthPoint === 'function') recordNetWorthPoint();
     scheduleCloudSync();
   }
   function addBankroll(delta) { setBankroll(getBankroll() + delta); }
@@ -3704,6 +3705,7 @@
       binder[slabKey] = slab;
       S.dirtyBinder.add(slabKey); S.deletedBinder.delete(slabKey);
       save('ppb_binder', binder);
+      recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name);
       updateBinderBadge();
       recordNetWorthPoint();
       scheduleCloudSync();
