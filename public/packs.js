@@ -370,11 +370,49 @@
     return packs;
   }
 
-  function suggestPackCost(set, ev) {
+  // Realistic TCGplayer sealed booster pack market prices (USD) — rarer, higher-ceiling sets carry bigger risk & reward!
+  const SEALED_PACK_MARKET = {
+    base1: 125, base2: 65, base3: 60, base4: 75, base5: 85,
+    gym1: 95, gym2: 110, neo1: 115, neo2: 120, neo3: 135, neo4: 150,
+    ecard1: 160, ecard2: 185, ecard3: 220,
+    sm9: 45, sm10: 18, sm11: 18, sm12: 24, sm115: 18,
+    swsh7: 20, swsh8: 8.5, swsh9: 7.5, swsh10: 7, swsh11: 8.5, swsh12: 7, swsh12pt5: 9,
+    cel25: 9.5,
+    sv1: 5, sv2: 6.5, sv3: 5.5, sv3pt5: 11, sv4: 5.5, sv4pt5: 8.5,
+    sv5: 5.5, sv6: 6.5, sv6pt5: 6, sv7: 5.5, sv8: 6.5, sv8pt5: 12,
+    sv9: 6.5, sv10: 7.5,
+    me1: 6, me2: 6.5, me6: 7,
+  };
+
+  function suggestPackCost(set, ev, topChasePrice = 0) {
+    const id = String(set?.id || '').toLowerCase();
+    if (SEALED_PACK_MARKET[id]) return SEALED_PACK_MARKET[id];
     const isVintage = VINTAGE_SERIES.includes(set?.series || '');
-    if (isVintage) return Math.max(20, Math.round((ev * 1.1) / 5) * 5);
-    const raw = Math.max(5, ev * 1.05);
+    if (isVintage) return Math.max(45, Math.round(((ev * 1.35) + (topChasePrice * 0.03)) / 5) * 5);
+    const chasePremium = topChasePrice >= 500 ? 4 : topChasePrice >= 200 ? 2 : topChasePrice >= 100 ? 1 : 0;
+    const raw = Math.max(5, ev * 1.15 + chasePremium);
     return Math.round(raw * 2) / 2;
+  }
+
+  function setRiskProfile(prep) {
+    if (!prep) return { tier: 'balanced', label: 'Balanced Rip', badge: '⚖️ Balanced', mult: 10, score: 2 };
+    const cost = Math.max(1, prep.suggestedCost || 5);
+    const top = prep.topChases?.[0]?.price || 0;
+    const mult = Math.max(1, Math.round(top / cost));
+    const isVintage = VINTAGE_SERIES.includes(prep.set?.series || '');
+    if (isVintage || cost >= 45) {
+      return { tier: 'whale', label: 'Vintage High-Roller', badge: '👑 High-Roller Vintage', mult, score: 5 };
+    }
+    if (cost >= 11 || top >= 600) {
+      return { tier: 'grail', label: 'Extreme Risk · Grail Ceiling', badge: '🔥 Grail Hunter', mult, score: 4 };
+    }
+    if (cost >= 7.5 || top >= 180) {
+      return { tier: 'high', label: 'High Risk · Big Upside', badge: '⚡ High Volatility', mult, score: 3 };
+    }
+    if (top >= 70) {
+      return { tier: 'medium', label: 'Balanced Chase', badge: '🎯 Balanced', mult, score: 2 };
+    }
+    return { tier: 'low', label: 'Steady Value Rip', badge: '🛡️ Low Risk', mult, score: 1 };
   }
 
   // Compute battle score according to battle rule ('total' or 'highest').
@@ -545,7 +583,7 @@
       )
       .slice(0, 10);
 
-    const suggestedCost = suggestPackCost(set, ev);
+    const suggestedCost = suggestPackCost(set, ev, topChases[0]?.price || 0);
     return { set, cards, pools, layout, rareWeights, revWeights, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
   }
 
@@ -598,7 +636,10 @@
       const frontPool = nonSpecialHits.length ? nonSpecialHits : hitPool;
       drawDistinct(frontPool, totalCards - 2).forEach((c) => pulls.push(packCard(c, false, false, setName, true)));
       const endPool = specials.length ? specials : hitPool;
-      drawDistinct(endPool, 2).forEach((c, idx) => pulls.push(packCard(c, false, idx === 1, setName, true)));
+      drawDistinct(endPool, 2).forEach((c) => pulls.push(packCard(c, false, false, setName, true)));
+      // Sort ascending by value so every flip escalates to the #1 monster hit on the final card!
+      pulls.sort((a, b) => a.price - b.price);
+      if (pulls.length) pulls[pulls.length - 1].rareSlot = true;
       return pulls;
     }
 
@@ -616,11 +657,27 @@
       const c = pick(poolOr(weightedPick(prep.revWeights)));
       pulls.push(packCard(c, true, false, setName, false));
     }
+    const rarePulls = [];
     for (let i = 0; i < L.r; i++) {
       const c = pick(poolOr(weightedPick(prep.rareWeights)));
-      pulls.push(packCard(c, false, true, setName, false));
+      rarePulls.push(packCard(c, false, true, setName, false));
     }
-    return pulls;
+    // Always keep the rare/hit slot dead last for maximum TCG Pocket-style final-card suspense!
+    // If a reverse holo happens to outprice a standard rare, keep rareSlot on the true final card.
+    const combined = [...pulls, ...rarePulls];
+    if (combined.length >= 2) {
+      let bestIdx = combined.length - 1;
+      for (let i = 0; i < combined.length - 1; i++) {
+        if (combined[i].price > combined[bestIdx].price && combined[i].price >= 3) bestIdx = i;
+      }
+      if (bestIdx !== combined.length - 1) {
+        const [star] = combined.splice(bestIdx, 1);
+        star.rareSlot = true;
+        combined.forEach((p) => { p.rareSlot = false; });
+        combined.push(star);
+      }
+    }
+    return combined;
   }
 
   // Era-specific booster foil themes for pack wrappers
@@ -818,7 +875,7 @@
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, setOddsSummary, prepareSet, openPack, openBoosterBox,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
   };
 });

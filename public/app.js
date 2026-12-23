@@ -38,7 +38,9 @@
     cupRule: 'total',
     cup: null,
     battleSub: 'packs',
-    stackMode: false,
+    stackMode: true,
+    stackCursor: 0,
+    stackAutoTimer: null,
     clashSelected: [],
     trade: { code: null, playerId: null, es: null, state: null, appliedCode: '' },
     modes: { sub: 'box', stakes: 'bankroll', setId: 'sv3pt5', prep: null, box: null, hunt: null, hunting: false },
@@ -559,17 +561,25 @@
       S.cfg.cost = prep.suggestedCost;
       const L = prep.layout;
       const packSize = L.c + L.u + L.rev + L.r;
+      const risk = P.setRiskProfile(prep);
+      const top1 = prep.topChases?.[0];
       $('#setInfo').innerHTML = `
         <div><div class="k">Cards</div><div class="v">${prep.cards.length}</div></div>
         <div><div class="k">Pack size</div><div class="v">${packSize}</div></div>
-        <div><div class="k">Expected / pack</div><div class="v">${money(prep.ev)}</div></div>`;
+        <div><div class="k">Top Chase</div><div class="v" style="color:var(--yellow)">${top1 ? `${money(top1.price)} (${risk.mult}×)` : '—'}</div></div>`;
+      const rp = $('#riskPill');
+      if (rp) {
+        rp.textContent = `${risk.badge} · Up to ${risk.mult}×`;
+        rp.className = `pill risk-pill risk-${risk.tier}`;
+        rp.classList.remove('hidden');
+      }
       const hasPrices = (prep.pricedCount ?? 1) > 0;
       const chases = prep.topChases.slice(0, 10).map((ch) => ({ ...ch, setName: prep.set.name }));
       S.chasesExpanded = false;
       S.lastChases = {
         chases,
         title: hasPrices ? `Top Chases — ${prep.set.name}` : `Top Chases — ${prep.set.name} (Est. Prices)`,
-        dateLabel: hasPrices ? (prep.updatedAt ? `Updated ${prep.updatedAt}` : 'TCGplayer Market') : 'Estimated (API prices pending)',
+        dateLabel: hasPrices ? (prep.updatedAt ? `TCGplayer ${prep.updatedAt}` : 'TCGplayer Market') : 'Estimated (API prices pending)',
       };
       renderBattleChases();
       updateCostReadout();
@@ -758,37 +768,109 @@
     }
   }
 
-  // Authentic PSA / BGS / CGC / TAG collectible slab frame with holographic sheen
+  // Tiered holographic foil intensity for high-value raw cards
+  function holoTierClass(price, tier, reverse) {
+    const p = Number(price) || 0;
+    if (p >= 100) return 'holo-grail';
+    if (p >= 30 || tier === 'special' || tier === 'illustration') return 'holo-sir';
+    if (p >= 10 || tier === 'ultra') return 'holo-prism';
+    if (reverse || tier === 'holo' || tier === 'double' || p >= 3) return 'holo-foil';
+    return '';
+  }
+
+  // Ultra-authentic PSA / BGS / CGC / TAG physical acrylic graded slabs
   function realSlabHTML({ imgUrl, name, set, number, grader = 'PSA', disp = '10', blackLabel = false, pristine = false, tagScore = null, cert = '', subgrades = null }) {
     const g = String(grader || 'PSA').toUpperCase();
     const d = String(disp || '10');
-    const cls = g === 'PSA'
-      ? `rs-psa${d === '10' ? ' rs-gem' : ''}`
-      : g === 'BGS'
-        ? (blackLabel ? 'rs-bgs-bl' : (d === '10' || d === '9.5') ? 'rs-bgs-gold' : 'rs-bgs')
-        : g === 'CGC'
-          ? (pristine ? 'rs-cgc-pristine' : 'rs-cgc')
-          : `rs-tag${pristine ? ' rs-tag-pristine' : ''}`;
+    const certNum = cert || '84920144';
+    const cardTitle = esc(name || 'Pokémon Card');
+    const cardSub = `${esc(set || 'Pokémon TCG')}${number ? ' #' + esc(number) : ''}`;
     const gradeWord = blackLabel ? 'BLACK LABEL' : pristine ? 'PRISTINE' : (d === '10' || d === '9.5') ? 'GEM MT' : d === '9' ? 'MINT' : 'NM-MT';
-    const seal = g === 'PSA' ? '<span class="rs-psa-seal">PSA HOLO</span>' : g === 'TAG' && tagScore ? `<span class="rs-psa-seal">DIG ${tagScore}/1000</span>` : '';
-    const subsHtml = subgrades
-      ? `<div class="rs-subs"><span>C ${subgrades.centering}</span><span>E ${subgrades.edges}</span><span>Co ${subgrades.corners}</span><span>S ${subgrades.surface}</span></div>`
-      : '';
+    const wellHtml = `<div class="rs-well"><span class="rs-tab tl"></span><span class="rs-tab tr"></span><span class="rs-tab bl"></span><span class="rs-tab br"></span><img src="${img(imgUrl)}" alt="${cardTitle}"></div>`;
+
+    if (g === 'PSA') {
+      const cls = `rs-psa${d === '10' ? ' rs-gem' : ''}`;
+      return `<div class="real-slab foil-tilt ${cls}">
+        <div class="rs-label rs-label-psa">
+          <div class="rs-psa-holo-bar"><span>PSA</span><span>AUTHENTIC</span><span>PSA</span></div>
+          <div class="rs-psa-body">
+            <div class="rs-psa-left">
+              <div class="rs-l-sub">${cardSub}</div>
+              <div class="rs-l-title">${cardTitle}</div>
+              <div class="rs-l-cert"><span class="rs-barcode"></span><span>${esc(certNum)}</span></div>
+            </div>
+            <div class="rs-psa-mid"><span class="rs-psa-emblem">PSA</span></div>
+            <div class="rs-psa-right">
+              <div class="rs-grade-txt">${gradeWord}</div>
+              <div class="rs-grade-num">${esc(d)}</div>
+            </div>
+          </div>
+        </div>
+        ${wellHtml}
+      </div>`;
+    }
+
+    if (g === 'BGS') {
+      const cls = blackLabel ? 'rs-bgs-bl' : (d === '10' || d === '9.5') ? 'rs-bgs-gold' : 'rs-bgs';
+      const s = subgrades || { centering: d, corners: d, edges: d, surface: d };
+      return `<div class="real-slab foil-tilt ${cls}">
+        <div class="rs-label rs-label-bgs">
+          <div class="rs-bgs-left">
+            <div class="rs-bgs-brand">BECKETT GRADING SERVICES</div>
+            <div class="rs-l-title">${cardTitle}</div>
+            <div class="rs-l-sub">${cardSub} · #${esc(certNum)}</div>
+            <div class="rs-bgs-subs">
+              <span><b>CENTERING</b> ${esc(s.centering)}</span>
+              <span><b>CORNERS</b> ${esc(s.corners)}</span>
+              <span><b>EDGES</b> ${esc(s.edges)}</span>
+              <span><b>SURFACE</b> ${esc(s.surface)}</span>
+            </div>
+          </div>
+          <div class="rs-bgs-grade">
+            <div class="rs-grade-num">${esc(d)}</div>
+            <div class="rs-grade-txt">${gradeWord}</div>
+          </div>
+        </div>
+        ${wellHtml}
+      </div>`;
+    }
+
+    if (g === 'CGC') {
+      const cls = pristine ? 'rs-cgc-pristine' : 'rs-cgc';
+      return `<div class="real-slab foil-tilt ${cls}">
+        <div class="rs-label rs-label-cgc">
+          <div class="rs-cgc-left">
+            <div class="rs-cgc-top"><span class="rs-cgc-logo">CGC</span><span class="rs-cgc-tag">${pristine ? '★ PRISTINE ★' : 'CERTIFIED'}</span></div>
+            <div class="rs-l-title">${cardTitle}</div>
+            <div class="rs-l-sub">${cardSub}</div>
+            <div class="rs-l-cert"><span class="rs-barcode"></span><span>${esc(certNum)}</span></div>
+          </div>
+          <div class="rs-cgc-grade">
+            <div class="rs-grade-num">${esc(d)}</div>
+            <div class="rs-grade-txt">${gradeWord}</div>
+          </div>
+        </div>
+        ${wellHtml}
+      </div>`;
+    }
+
+    // TAG — Frameless crystal-clear laser-engraved acrylic slab
+    const cls = `rs-tag${pristine ? ' rs-tag-pristine' : ''}`;
+    const pts = tagScore || (pristine ? 994 : d === '10' ? 968 : 922);
     return `<div class="real-slab foil-tilt ${cls}">
-      <div class="rs-label">
-        <div style="min-width:0">
-          <div class="rs-l-title">${esc(name || 'Pokémon Card')}</div>
-          <div class="rs-l-sub">${esc(set || 'Pokémon TCG')}${number ? ' #' + esc(number) : ''}</div>
-          <div class="rs-l-cert"><span class="rs-barcode"></span><span>#${esc(cert || '84920144')}</span>${seal}</div>
+      <div class="rs-label rs-label-tag">
+        <div class="rs-tag-left">
+          <div class="rs-tag-top"><span class="rs-tag-logo">TAG</span><span class="rs-tag-dig">DIG ${esc(pts)}/1000</span></div>
+          <div class="rs-l-title">${cardTitle}</div>
+          <div class="rs-l-sub">${cardSub}</div>
+          <div class="rs-l-cert"><span class="rs-qr"></span><span>CERT ${esc(certNum)}</span></div>
         </div>
-        <div class="rs-grade-box">
-          <div class="rs-grade-co">${esc(g)}</div>
-          <div class="rs-grade-num">${esc(d)}</div>
+        <div class="rs-tag-grade">
           <div class="rs-grade-txt">${gradeWord}</div>
+          <div class="rs-grade-num">${esc(d)}</div>
         </div>
-        ${subsHtml}
       </div>
-      <div class="rs-well"><img src="${img(imgUrl)}" alt="${esc(name || '')}"></div>
+      ${wellHtml}
     </div>`;
   }
 
@@ -853,12 +935,14 @@
     const isRare = !!p.rareSlot;
     const flipped = !!p.flipped;
     const tierCls = hidden ? '' : `t-${p.tier}`;
-    const shineCls = (!hidden && flipped && (p.reverse || ['holo', 'double', 'ultra', 'illustration', 'special'].includes(p.tier))) ? 'shine' : '';
+    const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier, p.reverse) : '';
+    const shineCls = (!hidden && flipped && holoCls) ? `shine ${holoCls}` : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
-    return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${flipped ? 'flipped' : ''} ${shineCls} ${bigCls}" data-i="${i}">
+    const isHotFinal = !hidden && isRare && (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier));
+    return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${flipped ? 'flipped' : ''} ${shineCls} ${bigCls}" data-i="${i}">
       <div class="inner">
-        <div class="face back">${isRare ? '<span class="hit-badge">★ HIT · HOLD TO PEEK</span>' : ''}</div>
-        <div class="face front">
+        <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · HOLD TO PEEK</span>' : ''}</div>
+        <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : ''}">
           ${hidden ? '' : `${p.reverse ? '<span class="rev">REVERSE</span>' : ''}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
         </div>
       </div>
@@ -876,9 +960,10 @@
     }
     const tag = el.querySelector('.tag');
     if (tag) tag.innerHTML = `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`;
-    if (p.reverse || ['holo', 'double', 'ultra', 'illustration', 'special'].includes(p.tier)) {
-      el.classList.add('shine');
-      el.querySelector('.front')?.classList.add('foil-tilt');
+    const holoCls = holoTierClass(p.price, p.tier, p.reverse);
+    if (holoCls) {
+      el.classList.add('shine', holoCls);
+      if (front) front.classList.add('foil-tilt', holoCls);
     }
     if (p.price >= BIG_HIT_USD) el.classList.add('big-hit');
   }
@@ -893,6 +978,7 @@
     let swipeFlipping = false;
     let tearState = null; // { packEl, startX, width, torn, moved }
     let peekCard = null;  // { el, idx, timer, peeking }
+    let stackDrag = null; // { el, idx, startX, dx, wasFlipped }
 
     lane.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.inspect-btn')) return;
@@ -906,14 +992,38 @@
         return;
       }
 
-      // 2. Unflipped card
+      // 2. TCG Pocket Stack Pull mode: drag or tap top card to flip & flick off!
+      if (S.stackMode && lane.classList.contains('stack-mode')) {
+        const topEl = e.target.closest('.card.stack-top');
+        if (!topEl) return;
+        e.preventDefault();
+        const idx = Number(topEl.dataset.i);
+        if (!Number.isInteger(idx)) return;
+        const wasFlipped = topEl.classList.contains('flipped');
+        if (!wasFlipped && topEl.classList.contains('rare-slot')) {
+          peekCard = {
+            el: topEl, idx, peeking: false,
+            timer: setTimeout(() => {
+              if (peekCard && peekCard.el === topEl) {
+                peekCard.peeking = true;
+                topEl.classList.add('peeking');
+              }
+            }, 140),
+          };
+          return;
+        }
+        topEl.classList.add('dragging');
+        stackDrag = { el: topEl, idx, startX: e.clientX, dx: 0, wasFlipped };
+        return;
+      }
+
+      // 3. Grid mode: unflipped card
       const cardEl = e.target.closest('.card:not(.flipped)');
       if (!cardEl) return;
       e.preventDefault();
       const idx = Number(cardEl.dataset.i);
       if (!Number.isInteger(idx)) return;
 
-      // Golden rare hit slot supports hold-to-peek!
       if (cardEl.classList.contains('rare-slot')) {
         peekCard = {
           el: cardEl, idx, peeking: false,
@@ -945,6 +1055,12 @@
         }
         return;
       }
+      if (stackDrag) {
+        const dx = e.clientX - stackDrag.startX;
+        stackDrag.dx = dx;
+        stackDrag.el.style.transform = `translateX(${dx}px) rotate(${(dx * 0.065).toFixed(1)}deg) scale(1.05)`;
+        return;
+      }
       if (swipeFlipping) {
         const target = document.elementFromPoint(e.clientX, e.clientY);
         const cardEl = target?.closest?.('#youCards .card:not(.flipped)');
@@ -958,13 +1074,24 @@
         tearState = null;
         if (!ts.torn) {
           if (ts.moved < 18) {
-            // Simple tap on pack rips immediately!
             ts.packEl.classList.add('torn');
             triggerPackRip();
           } else {
             const bar = ts.packEl.querySelector('.tear-progress');
             if (bar) bar.style.width = '0%';
           }
+        }
+      }
+      if (stackDrag) {
+        const sd = stackDrag;
+        stackDrag = null;
+        sd.el.classList.remove('dragging');
+        sd.el.style.transform = '';
+        if (sd.wasFlipped) {
+          // Tap or drag flicks the revealed card off the stack!
+          advanceStackCard(sd.idx);
+        } else {
+          handleManualFlip(sd.idx);
         }
       }
       if (peekCard) {
@@ -979,6 +1106,7 @@
     window.addEventListener('pointerup', onPointerEnd);
     window.addEventListener('pointercancel', () => {
       if (peekCard) { clearTimeout(peekCard.timer); peekCard.el.classList.remove('peeking'); peekCard = null; }
+      if (stackDrag) { stackDrag.el.classList.remove('dragging'); stackDrag.el.style.transform = ''; stackDrag = null; }
       tearState = null;
       swipeFlipping = false;
     });
@@ -1364,31 +1492,65 @@
     $('#arenaHint').textContent = 'Drag across the top seal (or tap pack) to tear it open!';
   }
 
+  function clearStackTimer() {
+    if (S.stackAutoTimer) { clearTimeout(S.stackAutoTimer); S.stackAutoTimer = null; }
+  }
+
+  function advanceStackCard(expectedIdx = null) {
+    clearStackTimer();
+    const container = $('#youCards');
+    if (!container) return;
+    const cards = [...container.querySelectorAll('.card')];
+    if (!cards.length) return;
+    if (expectedIdx != null && S.stackCursor !== expectedIdx) return;
+    S.stackCursor = Math.min(cards.length, S.stackCursor + 1);
+    syncStackClasses();
+  }
+
   function syncStackClasses() {
     const container = $('#youCards');
     if (!container) return;
     const cards = [...container.querySelectorAll('.card')];
-    if (!cards.length) { container.classList.remove('stack-mode'); return; }
-    container.classList.toggle('stack-mode', !!S.stackMode);
-    if (!S.stackMode) {
-      cards.forEach((c) => c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far'));
-      return;
-    }
-    let firstUnflipped = cards.findIndex((c) => !c.classList.contains('flipped'));
-    if (firstUnflipped === -1) {
-      // All flipped — expand back to grid so player can admire all 10 cards!
+    const oldHud = container.querySelector('.stack-hud');
+    if (!cards.length) {
+      if (oldHud) oldHud.remove();
       container.classList.remove('stack-mode');
-      cards.forEach((c) => c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far'));
       return;
     }
+    if (!S.stackMode || S.stackCursor >= cards.length) {
+      if (oldHud) oldHud.remove();
+      container.classList.remove('stack-mode');
+      cards.forEach((c) => c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far', 'stack-final-suspense'));
+      return;
+    }
+    container.classList.add('stack-mode');
+    const cur = Math.max(0, Math.min(cards.length - 1, S.stackCursor));
+    const isLast = cur === cards.length - 1;
+    const topCard = cards[cur];
+    const topFlipped = topCard?.classList.contains('flipped');
     cards.forEach((c, i) => {
-      c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far');
-      if (i < firstUnflipped) c.classList.add('stack-done');
-      else if (i === firstUnflipped) c.classList.add('stack-top');
-      else if (i === firstUnflipped + 1) c.classList.add('stack-next');
-      else if (i === firstUnflipped + 2) c.classList.add('stack-back');
+      c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far', 'stack-final-suspense');
+      if (i < cur) c.classList.add('stack-done');
+      else if (i === cur) {
+        c.classList.add('stack-top');
+        if (isLast && !topFlipped) c.classList.add('stack-final-suspense');
+      } else if (i === cur + 1) c.classList.add('stack-next');
+      else if (i === cur + 2) c.classList.add('stack-back');
       else c.classList.add('stack-far');
     });
+    let hud = oldHud;
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.className = 'stack-hud';
+      container.prepend(hud);
+    }
+    if (isLast && !topFlipped) {
+      hud.innerHTML = `<span class="sh-final">★ FINAL CARD (${cards.length}/${cards.length}) · Hold to peek or tap to reveal!</span>`;
+    } else if (topFlipped) {
+      hud.innerHTML = `<span>Card ${cur + 1} / ${cards.length} · <b>Tap or swipe card off →</b></span>`;
+    } else {
+      hud.innerHTML = `<span>Card ${cur + 1} / ${cards.length} · Tap or swipe to pull!</span>`;
+    }
   }
 
   async function soloRipRound() {
@@ -1397,6 +1559,8 @@
     if (b.ripped && b.roundFinished) { showSoloWrappers(); return; }
     if (b.ripped) return;
 
+    clearStackTimer();
+    S.stackCursor = 0;
     S.busy = true;
     $('#ripBtn').disabled = true;
     $('#ripBtn').textContent = 'Opening…';
@@ -1435,7 +1599,9 @@
       $('#ripBtn').classList.add('hidden');
       $('#flipNextBtn').classList.remove('hidden'); $('#flipNextBtn').disabled = false;
       $('#flipAllBtn').classList.remove('hidden'); $('#flipAllBtn').disabled = false;
-      $('#arenaHint').textContent = 'Tap or swipe cards to flip! Hold ★ HIT to peek, or tap 🔍 for TCGplayer price.';
+      $('#arenaHint').textContent = S.stackMode
+        ? 'Tap or swipe each card off the stack one-by-one — final card is the ★ HIT!'
+        : 'Tap or swipe cards to flip! Hold ★ HIT to peek, or tap 🔍 for TCGplayer price.';
     }
   }
 
@@ -1445,7 +1611,29 @@
     b.flippedYou.add(i);
     const yp = b.curYou[i];
     applyCardRevealDOM(document.querySelector(`#youCards .card[data-i="${i}"]`), yp, i);
-    setTimeout(syncStackClasses, 420);
+
+    if (S.stackMode) {
+      clearStackTimer();
+      S.stackCursor = i;
+      syncStackClasses();
+      const isLast = i === b.curYou.length - 1;
+      const isHit = yp.price >= 3 || ['holo', 'double', 'ultra', 'illustration', 'special'].includes(yp.tier);
+      if (skipOppDelay) {
+        // Auto-flip / Flip All smoothly advances through stack and fans out at the end
+        S.stackCursor = i + 1;
+        setTimeout(syncStackClasses, 180);
+      } else if (isLast) {
+        // Climax reveal on the final card, then fan out to admire the whole pack!
+        S.stackAutoTimer = setTimeout(() => advanceStackCard(i), isHit ? 1500 : 950);
+      } else if (!isHit) {
+        // Bulk common/uncommon glides off smoothly so ripping feels snappy like TCG Pocket!
+        S.stackAutoTimer = setTimeout(() => advanceStackCard(i), 620);
+      } else {
+        // Hit card pauses in your hand so you can tilt & admire the holo, then tap/swipe off!
+        $('#arenaHint').textContent = '✨ Nice pull! Tilt to see the holo, then tap or swipe card off →';
+      }
+    }
+
     b.you.total += yp.price;
     if (yp.price > b.you.best) b.you.best = yp.price;
     if (!b.isFree && yp.price >= 10) recordQuest('hit10', 1);
@@ -1484,6 +1672,7 @@
   async function soloFlipRemaining() {
     const b = S.battle;
     if (!b || !b.ripped || b.roundFinished || S.busy) return;
+    clearStackTimer();
     S.busy = true;
     $('#flipNextBtn').disabled = true; $('#flipAllBtn').disabled = true;
     const remaining = b.curYou.map((_, i) => i).filter((i) => !b.flippedYou.has(i));
@@ -1493,12 +1682,15 @@
       soloFlipCard(idx, true);
       if (k < remaining.length - 1) await sleep(70);
     }
+    S.stackCursor = b.curYou.length;
+    syncStackClasses();
     S.busy = false;
   }
 
   async function soloAutoRevealPack() {
     const b = S.battle;
     const sp = SPEEDS[S.cfg.speed];
+    clearStackTimer();
     for (let i = 0; i < b.curYou.length; i++) {
       if (!S.battle || S.battle !== b) { S.busy = false; return; }
       const last = i === b.curYou.length - 1;
@@ -1506,6 +1698,8 @@
       soloFlipCard(i, true);
       if (!last) await sleep(sp.card);
     }
+    S.stackCursor = b.curYou.length;
+    syncStackClasses();
     S.busy = false;
   }
 
@@ -1514,7 +1708,15 @@
     let yv = 0, cv = 0;
     b.flippedYou.forEach((i) => { yv += b.curYou[i]?.price || 0; });
     b.flippedCpu.forEach((i) => { cv += b.curCpu[i]?.price || 0; });
-    $('#youPackVal').textContent = money(yv);
+    const cost = b.cost || 0;
+    if (cost > 0 && b.flippedYou.size > 0) {
+      const diff = yv - cost;
+      const cls = diff >= 0 ? 'profit-pos' : 'profit-neg';
+      const tag = diff >= 0 ? `+${money(diff)} 🔥` : `-${money(Math.abs(diff))}`;
+      $('#youPackVal').innerHTML = `${money(yv)} <span class="pack-profit ${cls}">${tag}</span>`;
+    } else {
+      $('#youPackVal').textContent = money(yv);
+    }
     $('#cpuPackVal').textContent = money(cv);
     $('#youProgress').textContent = `${b.flippedYou.size} / ${b.curYou.length} flipped`;
     $('#oppProgress').textContent = `${b.flippedCpu.size} / ${b.curCpu.length} flipped`;
@@ -2774,12 +2976,13 @@
           </div>`;
         }
         const sm = slabMeta(e);
+        const rawHolo = !sm ? holoTierClass(e.price, e.tier, e.reverse) : '';
         const pinned = showcaseSet.has(e.id);
         const isSel = selMode && S.binderSelected.has(e.id);
-        return `<div class="bcard ${sm?.cardCls || ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
+        return `<div class="bcard ${sm?.cardCls || ''} ${rawHolo ? 'raw-' + rawHolo : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
           ${selMode ? `<span class="sel-check">${isSel ? '✓' : ''}</span>` : ''}
           ${sm ? compactSlabHeaderHTML(sm) : ''}
-          <div class="bframe ${sm && !selMode ? 'foil-tilt' : ''}" data-zoom-id="${esc(e.id)}">
+          <div class="bframe ${(sm || rawHolo) && !selMode ? 'foil-tilt' : ''} ${rawHolo}" data-zoom-id="${esc(e.id)}">
             ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
             <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
             <img data-src="${img(e.img)}" alt="${esc(e.name)}">
@@ -3122,11 +3325,17 @@
     const z = $('#zoomImg');
     const slab = $('#zoomSlab');
     const slabWrap = $('#zoomSlabWrap');
+    const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), /reverse/i.test(variant || '')) : '';
     if (grade && slabWrap) {
       z.classList.add('hidden');
       slab.classList.add('hidden');
       const s = slabObj || { grader: 'PSA', disp: String(grade), blackLabel: false, pristine: false, tagScore: null, cert: '', subgrades: null };
       slabWrap.innerHTML = realSlabHTML({ imgUrl, name, set: setName, number, grader: s.grader, disp: s.disp, blackLabel: s.blackLabel, pristine: s.pristine, tagScore: s.tagScore, cert: s.cert, subgrades: s.subgrades });
+      slabWrap.classList.remove('hidden');
+    } else if (rawHolo && slabWrap) {
+      z.classList.add('hidden');
+      slab.classList.add('hidden');
+      slabWrap.innerHTML = `<div class="raw-zoom-card foil-tilt ${rawHolo}"><img src="${img(imgUrl)}" alt="${esc(name || '')}"></div>`;
       slabWrap.classList.remove('hidden');
     } else {
       if (slabWrap) { slabWrap.classList.add('hidden'); slabWrap.innerHTML = ''; }
@@ -4288,6 +4497,13 @@
         const nextIdx = me.currentPack.findIndex((p) => !p.flipped);
         if (nextIdx !== -1) onlineFlipCards([nextIdx]);
       } else if (S.battle?.curYou) {
+        if (S.stackMode) {
+          const topEl = $('#youCards .card.stack-top');
+          if (topEl && topEl.classList.contains('flipped')) {
+            advanceStackCard(Number(topEl.dataset.i));
+            return;
+          }
+        }
         const nextIdx = S.battle.curYou.findIndex((_, i) => !S.battle.flippedYou.has(i));
         if (nextIdx !== -1) soloFlipCard(nextIdx);
       }

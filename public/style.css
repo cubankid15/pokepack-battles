@@ -968,114 +968,181 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   pointer-events: none; text-align: center; line-height: 1.2;
 }
 
-/* ---------- Authentic PSA / BGS / CGC / TAG Graded Slabs + Holographic Foil ---------- */
+/* ---------- Ultra-Authentic PSA / BGS / CGC / TAG Physical Acrylic Slabs ---------- */
 .real-slab {
-  position: relative; width: 258px; max-width: 100%; padding: 11px 11px 13px; border-radius: 15px;
-  background: linear-gradient(155deg, rgba(235,245,255,.26), rgba(180,200,235,.08) 45%, rgba(255,255,255,.22));
-  border: 2px solid rgba(255,255,255,.38);
+  position: relative; width: 274px; max-width: 100%; padding: 12px 12px 15px; border-radius: 14px;
+  background: linear-gradient(155deg, rgba(242,248,255,.32), rgba(165,190,225,.10) 44%, rgba(255,255,255,.26));
+  border: 2.5px solid rgba(255,255,255,.46);
   box-shadow:
-    inset 0 2px 3px rgba(255,255,255,.45),
-    inset 0 -3px 6px rgba(0,0,0,.45),
-    0 20px 50px rgba(0,0,0,.72);
+    inset 0 2px 4px rgba(255,255,255,.55),
+    inset 0 -3px 8px rgba(0,0,0,.5),
+    inset 0 0 0 4px rgba(255,255,255,.09),
+    0 24px 56px rgba(0,0,0,.78);
   overflow: hidden;
 }
 .real-slab::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 5;
-  background: linear-gradient(120deg, transparent 15%, rgba(255,255,255,.18) 32%, rgba(126,249,255,.14) 44%, rgba(255,111,216,.14) 54%, rgba(255,228,92,.14) 64%, transparent 82%);
-  background-size: 240% 240%; animation: slabHolo 4.2s ease-in-out infinite;
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 6;
+  background: linear-gradient(118deg, transparent 14%, rgba(255,255,255,.22) 30%, rgba(126,249,255,.14) 42%, rgba(255,111,216,.14) 52%, rgba(255,228,92,.14) 62%, transparent 80%);
+  background-size: 240% 240%; animation: slabHolo 4.4s ease-in-out infinite;
   mix-blend-mode: screen;
 }
 @keyframes slabHolo { 0% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } 100% { background-position: 0% 0%; } }
 
 .rs-well {
-  position: relative; border-radius: 7px; padding: 3px;
-  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.22);
-  box-shadow: inset 0 2px 8px rgba(0,0,0,.65);
+  position: relative; border-radius: 7px; padding: 5px;
+  background: rgba(6,10,20,.42); border: 1.5px solid rgba(255,255,255,.28);
+  box-shadow: inset 0 3px 10px rgba(0,0,0,.72), 0 1px 0 rgba(255,255,255,.25);
 }
 .rs-well img { width: 100%; border-radius: 5px; display: block; aspect-ratio: 63/88; object-fit: cover; }
+/* Physical acrylic corner stabilizer tabs */
+.rs-tab {
+  position: absolute; width: 11px; height: 11px; pointer-events: none; z-index: 3;
+  border: 2px solid rgba(255,255,255,.36); background: rgba(255,255,255,.12);
+}
+.rs-tab.tl { top: 2px; left: 2px; border-right: 0; border-bottom: 0; border-radius: 4px 0 0 0; }
+.rs-tab.tr { top: 2px; right: 2px; border-left: 0; border-bottom: 0; border-radius: 0 4px 0 0; }
+.rs-tab.bl { bottom: 2px; left: 2px; border-right: 0; border-top: 0; border-radius: 0 0 0 4px; }
+.rs-tab.br { bottom: 2px; right: 2px; border-left: 0; border-top: 0; border-radius: 0 0 4px 0; }
 
-/* PSA Authentic Red-Border Label */
 .rs-label {
-  border-radius: 5px; padding: 6px 8px; margin-bottom: 9px;
-  display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center;
-  text-align: left; position: relative; z-index: 2;
-}
-.rs-psa .rs-label {
-  background: linear-gradient(180deg, #ffffff, #f0f2f7); color: #111;
-  border: 2.5px solid #d81e24;
-  box-shadow: inset 0 0 0 1px rgba(216,30,36,.25), 0 2px 6px rgba(0,0,0,.35);
-}
-.rs-psa.rs-gem { border-color: rgba(255,224,102,.72); box-shadow: inset 0 2px 3px rgba(255,255,255,.5), 0 0 42px rgba(255,216,74,.45); }
-.rs-psa-seal {
-  display: inline-block; font-size: 8px; font-weight: 900; letter-spacing: 1px;
-  padding: 1px 5px; border-radius: 3px;
-  background: linear-gradient(135deg, #d7e3f7, #fff, #9fb4d8, #f7d8ff);
-  color: #1c2840; border: 1px solid #96a8c8;
+  border-radius: 4px; margin-bottom: 10px; text-align: left; position: relative; z-index: 2; overflow: hidden;
 }
 
-/* BGS Metallic Gold / Silver / Black Label */
-.rs-bgs .rs-label {
-  background: linear-gradient(135deg, #c7cfd9, #eef2f7, #9aa4b2); color: #111;
-  border: 2px solid #fff;
+/* ---- PSA Authentic Crimson-Border + Silver Lighthouse Holo Strip ---- */
+.rs-psa .rs-label-psa {
+  background: linear-gradient(180deg, #ffffff, #f3f5f8); color: #111;
+  border: 3px solid #cc1622;
+  box-shadow: inset 0 0 0 1px rgba(204,22,34,.22), 0 2px 8px rgba(0,0,0,.4);
 }
-.rs-bgs-gold .rs-label {
-  background: linear-gradient(135deg, #b88418, #ffe580, #c8931b); color: #1a1100;
-  border: 2px solid #fff5c0;
+.rs-psa.rs-gem { border-color: rgba(255,224,102,.78); box-shadow: inset 0 2px 4px rgba(255,255,255,.55), 0 0 46px rgba(255,216,74,.45); }
+.rs-psa-holo-bar {
+  display: flex; justify-content: space-between; align-items: center; padding: 1.5px 7px;
+  font-size: 7px; font-weight: 900; letter-spacing: 1.4px; color: #2a3954;
+  background: linear-gradient(90deg, #cfd9ea, #ffffff 25%, #b5c7e6 50%, #f6e0ff 75%, #c5d4ec);
+  border-bottom: 1px solid #d7dce6;
+}
+.rs-psa-body {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 5px; align-items: center; padding: 5px 7px 6px;
+}
+.rs-psa-left { min-width: 0; }
+.rs-psa-emblem {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 5px; border-radius: 3px; font-size: 9px; font-weight: 900; letter-spacing: .6px;
+  background: linear-gradient(135deg, #cc1622 50%, #1b3c88 50%); color: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+.rs-psa-right {
+  text-align: center; padding-left: 6px; border-left: 1px solid #d4d8e0; line-height: 1;
+}
+.rs-psa .rs-grade-txt { font-size: 7.5px; font-weight: 900; color: #cc1622; letter-spacing: .5px; }
+.rs-psa .rs-grade-num { font-family: var(--font-display); font-size: 23px; font-weight: 900; color: #111; }
+
+/* ---- BGS (Beckett) Metallic Gold / Silver / Obsidian Black Label + 2x2 Subgrades ---- */
+.rs-label-bgs {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: stretch; padding: 6px 7px;
+}
+.rs-bgs .rs-label-bgs {
+  background: linear-gradient(135deg, #bfc8d4, #f0f4f8 45%, #9aa5b5); color: #12151c;
+  border: 2px solid #ffffff;
+}
+.rs-bgs-gold .rs-label-bgs {
+  background: linear-gradient(135deg, #a87610, #ffe682 42%, #c99219 76%, #f8d86b); color: #181000;
+  border: 2px solid #fff6c8;
+  box-shadow: inset 0 0 10px rgba(255,255,255,.35);
 }
 .rs-bgs-bl {
   border-color: #ffd84a;
-  background: linear-gradient(155deg, rgba(20,20,28,.95), rgba(8,8,12,.98));
-  box-shadow: inset 0 2px 4px rgba(255,216,74,.38), 0 0 54px rgba(255,216,74,.62);
+  background: linear-gradient(155deg, rgba(16,16,22,.96), rgba(6,6,10,.99));
+  box-shadow: inset 0 2px 5px rgba(255,216,74,.42), 0 0 56px rgba(255,216,74,.65);
 }
-.rs-bgs-bl .rs-label {
-  background: linear-gradient(135deg, #070709, #1d1a10, #060608); color: #ffd84a;
-  border: 2px solid #ffd84a; box-shadow: inset 0 0 12px rgba(255,216,74,.25);
+.rs-bgs-bl .rs-label-bgs {
+  background: linear-gradient(135deg, #060608, #1a160b 52%, #050507); color: #ffd84a;
+  border: 2px solid #ffd84a; box-shadow: inset 0 0 14px rgba(255,216,74,.25);
 }
-.rs-subs {
-  grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 4px;
-  font-size: 9px; font-weight: 800; font-family: ui-monospace, SFMono-Regular, monospace;
-  border-top: 1px solid currentColor; opacity: .88; padding-top: 3px; margin-top: 2px;
+.rs-bgs-left { min-width: 0; }
+.rs-bgs-brand { font-size: 7px; font-weight: 900; letter-spacing: 1px; opacity: .82; margin-bottom: 2px; }
+.rs-bgs-subs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 1px 6px; margin-top: 4px; padding-top: 3px;
+  border-top: 1px solid currentColor; font-size: 7.5px; font-family: ui-monospace, SFMono-Regular, monospace;
 }
+.rs-bgs-subs b { opacity: .72; font-weight: 700; }
+.rs-bgs-grade {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 54px; padding: 3px 6px; border-radius: 3px;
+  border: 1.5px solid currentColor; background: rgba(0,0,0,.08); line-height: 1;
+}
+.rs-bgs-bl .rs-bgs-grade { background: rgba(255,216,74,.08); }
+.rs-bgs-grade .rs-grade-num { font-family: var(--font-display); font-size: 24px; font-weight: 900; }
+.rs-bgs-grade .rs-grade-txt { font-size: 7px; font-weight: 900; letter-spacing: .5px; margin-top: 2px; text-align: center; }
 
-/* CGC Classic & Pristine 10 Black/Gold */
-.rs-cgc .rs-label {
-  background: linear-gradient(180deg, #f8fafd, #e4ebf7); color: #0f1c36;
-  border: 2px solid #1e4ea8;
+/* ---- CGC Modern Black & White / Pristine 10 Black & Gold ---- */
+.rs-label-cgc {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 6px 8px;
 }
+.rs-cgc .rs-label-cgc {
+  background: linear-gradient(180deg, #ffffff, #edf0f5); color: #0e1118;
+  border: 2.5px solid #12151e; box-shadow: inset 0 0 0 1px rgba(18,21,30,.18);
+}
+.rs-cgc-top { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+.rs-cgc-logo {
+  background: #111; color: #fff; font-size: 8.5px; font-weight: 900; padding: 1px 5px; border-radius: 2px; letter-spacing: .8px;
+}
+.rs-cgc-tag { font-size: 7.5px; font-weight: 900; letter-spacing: .8px; opacity: .75; }
+.rs-cgc-grade {
+  text-align: center; min-width: 54px; padding: 4px 6px; border-radius: 4px;
+  background: #111; color: #fff; line-height: 1;
+}
+.rs-cgc-grade .rs-grade-num { font-family: var(--font-display); font-size: 23px; font-weight: 900; }
+.rs-cgc-grade .rs-grade-txt { font-size: 7px; font-weight: 800; letter-spacing: .5px; margin-top: 2px; }
+
 .rs-cgc-pristine {
   border-color: #ffd84a;
-  box-shadow: inset 0 2px 4px rgba(255,216,74,.45), 0 0 48px rgba(255,216,74,.52);
+  box-shadow: inset 0 2px 5px rgba(255,216,74,.48), 0 0 52px rgba(255,216,74,.56);
 }
-.rs-cgc-pristine .rs-label {
-  background: linear-gradient(135deg, #0d0d10, #2b2206, #0d0d10); color: #ffd84a;
-  border: 2px solid #ffd84a;
+.rs-cgc-pristine .rs-label-cgc {
+  background: linear-gradient(135deg, #0a0a0c, #271e04 52%, #0a0a0c); color: #ffd84a;
+  border: 2.5px solid #ffd84a;
 }
+.rs-cgc-pristine .rs-cgc-logo { background: #ffd84a; color: #111; }
+.rs-cgc-pristine .rs-cgc-grade { background: linear-gradient(135deg, #c99414, #ffe785); color: #161000; border: 1px solid #fff3b5; }
 
-/* TAG Transparent Laser-Etched Acrylic */
+/* ---- TAG Frameless Crystal-Clear Laser-Engraved Acrylic ---- */
 .rs-tag {
-  background: linear-gradient(155deg, rgba(165,245,255,.22), rgba(14,34,48,.48) 50%, rgba(126,249,255,.2));
-  border-color: rgba(126,249,255,.68);
-  box-shadow: inset 0 2px 6px rgba(255,255,255,.45), 0 0 42px rgba(126,249,255,.38);
+  background: linear-gradient(155deg, rgba(185,248,255,.24), rgba(14,32,48,.34) 50%, rgba(126,249,255,.22));
+  border-color: rgba(145,248,255,.72);
+  box-shadow: inset 0 2px 6px rgba(255,255,255,.55), 0 0 44px rgba(126,249,255,.42);
 }
-.rs-tag .rs-label {
-  background: rgba(10,26,38,.55); backdrop-filter: blur(8px); color: #e2fcff;
-  border: 1.5px solid rgba(126,249,255,.65);
+.rs-label-tag {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 6px 8px;
+  background: rgba(10,24,36,.32); backdrop-filter: blur(10px); color: #ecfdff;
+  border: 1px solid rgba(145,248,255,.48);
   font-family: ui-monospace, SFMono-Regular, monospace;
+  text-shadow: 0 0 8px rgba(126,249,255,.45);
 }
-.rs-tag-pristine { box-shadow: inset 0 2px 6px rgba(255,255,255,.55), 0 0 54px rgba(126,249,255,.62); }
+.rs-tag-pristine { box-shadow: inset 0 2px 6px rgba(255,255,255,.65), 0 0 58px rgba(126,249,255,.68); }
+.rs-tag-top { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.rs-tag-logo { font-size: 10px; font-weight: 900; letter-spacing: 2px; color: #8af7ff; }
+.rs-tag-dig {
+  font-size: 8px; font-weight: 800; padding: 1px 5px; border-radius: 3px;
+  background: rgba(126,249,255,.16); border: 1px solid rgba(126,249,255,.55); color: #b8fbff;
+}
+.rs-tag-grade { text-align: right; padding-left: 7px; border-left: 1px solid rgba(145,248,255,.4); line-height: 1; }
+.rs-tag-grade .rs-grade-txt { font-size: 7.5px; font-weight: 800; color: #8af7ff; letter-spacing: .6px; }
+.rs-tag-grade .rs-grade-num { font-family: var(--font-display); font-size: 24px; font-weight: 900; color: #fff; }
+.rs-qr {
+  display: inline-block; width: 12px; height: 12px; border: 1px solid currentColor;
+  background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  opacity: .85;
+}
 
 .rs-l-title { font-size: 10px; font-weight: 900; line-height: 1.2; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rs-l-sub { font-size: 9px; opacity: .78; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rs-l-cert { font-size: 8.5px; font-family: ui-monospace, SFMono-Regular, monospace; opacity: .72; margin-top: 2px; display: flex; align-items: center; gap: 5px; }
+.rs-l-sub { font-size: 8.5px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-l-cert { font-size: 8px; font-family: ui-monospace, SFMono-Regular, monospace; opacity: .78; margin-top: 2px; display: flex; align-items: center; gap: 5px; }
 .rs-barcode {
-  display: inline-block; width: 42px; height: 8px;
-  background: repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 3px, currentColor 3px 4px, transparent 4px 6px);
-  opacity: .72;
+  display: inline-block; width: 44px; height: 8px;
+  background: repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 3px, currentColor 3px 4px, transparent 4px 5.5px);
+  opacity: .82;
 }
-.rs-grade-box { text-align: right; line-height: 1; padding-left: 6px; border-left: 1px solid rgba(128,128,128,.35); }
-.rs-grade-co { font-size: 9px; font-weight: 900; letter-spacing: .7px; }
-.rs-grade-num { font-family: var(--font-display); font-size: 22px; font-weight: 900; }
-.rs-grade-txt { font-size: 8px; font-weight: 800; letter-spacing: .4px; }
 
 /* Compact Authentic Slab Header inside Binder Cards */
 .bcard-slab-head {
@@ -1083,31 +1150,120 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   font-size: 9.5px; font-weight: 900; letter-spacing: .3px;
 }
-.bsh-psa { background: #fff; color: #111; border: 2px solid #d81e24; }
-.bsh-psa10 { background: linear-gradient(90deg, #fff, #fff6d4); color: #111; border: 2px solid #d81e24; }
-.bsh-bgs { background: linear-gradient(90deg, #cfd6e0, #eef2f7); color: #111; border: 1.5px solid #fff; }
-.bsh-bgs-gold { background: linear-gradient(90deg, #c48f18, #ffe57a); color: #1a1100; border: 1.5px solid #fff5c0; }
+.bsh-psa { background: #fff; color: #111; border: 2px solid #cc1622; }
+.bsh-psa10 { background: linear-gradient(90deg, #fff, #fff5d1); color: #111; border: 2px solid #cc1622; }
+.bsh-bgs { background: linear-gradient(90deg, #c6cfd9, #eef2f7); color: #111; border: 1.5px solid #fff; }
+.bsh-bgs-gold { background: linear-gradient(90deg, #b88412, #ffe57a); color: #1a1100; border: 1.5px solid #fff5c0; }
 .bsh-bgs-bl { background: #070709; color: #ffd84a; border: 1.5px solid #ffd84a; }
-.bsh-cgc { background: #eef3fb; color: #10244a; border: 1.5px solid #1e4ea8; }
-.bsh-cgc-p { background: #0e0d0a; color: #ffd84a; border: 1.5px solid #ffd84a; }
-.bsh-tag { background: rgba(10,30,42,.86); color: #7ef9ff; border: 1.5px solid #7ef9ff; font-family: ui-monospace, SFMono-Regular, monospace; }
+.bsh-cgc { background: #ffffff; color: #111; border: 2px solid #12151e; }
+.bsh-cgc-p { background: #0e0d0a; color: #ffd84a; border: 2px solid #ffd84a; }
+.bsh-tag { background: rgba(10,30,42,.82); color: #8af7ff; border: 1.5px solid #8af7ff; font-family: ui-monospace, SFMono-Regular, monospace; }
+
+/* ---------- Tiered High-Value Raw Card Holographic & Shiny Foil Effects ---------- */
+.holo-foil, .holo-prism, .holo-sir, .holo-grail { position: relative; overflow: hidden; }
+.holo-foil::after, .holo-prism::after, .holo-sir::after, .holo-grail::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 4;
+  mix-blend-mode: color-dodge;
+}
+/* Tier 1: Standard Holo / Reverse / $3+ */
+.holo-foil::after {
+  background: linear-gradient(125deg, transparent 22%, rgba(255,255,255,.30) 44%, rgba(160,235,255,.22) 52%, transparent 74%);
+  background-size: 230% 230%; animation: holoSweep 3.8s ease-in-out infinite;
+}
+/* Tier 2: Big Hit $10+ / Ultra Rare — Prismatic Rainbow Sheen */
+.holo-prism::after {
+  background: linear-gradient(120deg, transparent 10%, rgba(255,95,180,.34) 28%, rgba(255,230,90,.36) 44%, rgba(95,245,255,.38) 60%, rgba(180,120,255,.32) 74%, transparent 90%);
+  background-size: 260% 260%; animation: holoSweep 3.1s ease-in-out infinite;
+}
+/* Tier 3: Monster Hit $30+ / Illustration / Special — Etched SIR Foil + Sparkle */
+.holo-sir {
+  box-shadow: 0 0 22px rgba(255,111,216,.42), 0 0 10px rgba(126,249,255,.32);
+}
+.holo-sir::after {
+  background:
+    radial-gradient(circle at 22% 28%, rgba(255,255,255,.65) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 76% 64%, rgba(255,240,140,.7) 0 1.8px, transparent 3.5px),
+    radial-gradient(circle at 58% 22%, rgba(126,249,255,.65) 0 1.5px, transparent 3px),
+    repeating-linear-gradient(132deg, rgba(255,255,255,.07) 0 2px, transparent 2px 5px),
+    linear-gradient(118deg, transparent 6%, rgba(255,80,190,.42) 24%, rgba(255,228,80,.46) 42%, rgba(90,250,255,.46) 58%, rgba(175,115,255,.42) 76%, transparent 94%);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 280% 280%;
+  animation: holoSweep 2.6s ease-in-out infinite;
+}
+/* Tier 4: $100+ Grail Raw Card — Gold-Trimmed Diamond Prismatic Foil */
+.holo-grail {
+  box-shadow: 0 0 32px rgba(255,216,74,.62), 0 0 18px rgba(255,111,216,.45);
+}
+.holo-grail::after {
+  background:
+    radial-gradient(circle at 20% 22%, rgba(255,255,255,.85) 0 2px, transparent 4px),
+    radial-gradient(circle at 80% 34%, rgba(255,232,100,.85) 0 2px, transparent 4px),
+    radial-gradient(circle at 36% 74%, rgba(130,250,255,.8) 0 2px, transparent 4px),
+    radial-gradient(circle at 72% 80%, rgba(255,140,225,.8) 0 1.8px, transparent 4px),
+    repeating-linear-gradient(128deg, rgba(255,228,110,.12) 0 2px, transparent 2px 5px),
+    linear-gradient(115deg, rgba(255,216,74,.22), rgba(255,90,200,.48) 25%, rgba(255,244,140,.58) 44%, rgba(95,250,255,.52) 62%, rgba(190,120,255,.46) 80%, rgba(255,216,74,.25));
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 300% 300%;
+  animation: holoSweep 2.2s ease-in-out infinite;
+}
+@keyframes holoSweep { 0% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } 100% { background-position: 0% 0%; } }
+
+.raw-zoom-card {
+  width: 268px; max-width: 100%; border-radius: 13px; padding: 3px;
+  background: linear-gradient(145deg, rgba(255,255,255,.32), rgba(255,216,74,.18), rgba(126,249,255,.28));
+}
+.raw-zoom-card img { width: 100%; display: block; border-radius: 11px; aspect-ratio: 63/88; object-fit: cover; }
+.bcard.raw-holo-prism { border-color: rgba(145,190,255,.62); }
+.bcard.raw-holo-sir { border-color: rgba(255,120,220,.72); box-shadow: 0 0 18px rgba(255,120,220,.26); }
+.bcard.raw-holo-grail { border-color: #ffd84a; box-shadow: 0 0 24px rgba(255,216,74,.44); background: linear-gradient(180deg, #1d180a, var(--bg2)); }
+
+/* ---------- Risk/Reward Volatility Pills & Live Pack Profit Badge ---------- */
+.risk-pill { font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px; }
+.risk-whale { background: rgba(255,203,5,.2); color: #ffe46b; border: 1px solid rgba(255,203,5,.6); }
+.risk-grail { background: rgba(255,95,180,.2); color: #ff9be0; border: 1px solid rgba(255,95,180,.6); }
+.risk-high { background: rgba(255,145,70,.2); color: #ffb677; border: 1px solid rgba(255,145,70,.55); }
+.risk-medium { background: rgba(110,168,255,.18); color: #a7cbff; border: 1px solid rgba(110,168,255,.48); }
+.risk-low { background: rgba(50,220,134,.16); color: #7ef2b6; border: 1px solid rgba(50,220,134,.45); }
+
+.pack-profit {
+  display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px; margin-left: 5px;
+}
+.pack-profit.profit-pos { background: rgba(50,220,134,.18); color: #5ef2a4; border: 1px solid rgba(50,220,134,.48); }
+.pack-profit.profit-neg { background: rgba(255,92,108,.15); color: #ff8f9b; border: 1px solid rgba(255,92,108,.35); }
 
 /* ---------- Battle Top Sub-Navigation ---------- */
 .battle-subnav { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 
-/* ---------- Swipe-Through Physical Stack Mode ---------- */
+/* ---------- TCG Pocket One-by-One Physical Card Stack Mode ---------- */
 .cards.stack-mode {
   display: flex; justify-content: center; align-items: center; position: relative;
-  min-height: 295px; padding: 12px 0;
+  min-height: 365px; padding: 38px 0 18px;
 }
+.stack-hud {
+  position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 20;
+  background: rgba(14,19,38,.9); border: 1px solid var(--panel-b); border-radius: 999px;
+  padding: 5px 14px; font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0,0,0,.45);
+}
+.stack-hud .sh-final { color: #ffe46b; font-weight: 900; letter-spacing: .3px; }
 .cards.stack-mode .card {
-  position: absolute; width: 174px; transition: transform .36s cubic-bezier(.2,.9,.3,1.15), opacity .28s;
+  position: absolute; width: 208px;
+  transition: transform .36s cubic-bezier(.2,.9,.3,1.15), opacity .28s, box-shadow .28s;
 }
-.cards.stack-mode .card.stack-done { transform: translateX(-230px) rotate(-14deg) scale(.86); opacity: 0; pointer-events: none; }
-.cards.stack-mode .card.stack-top { z-index: 12; transform: translateY(0) scale(1.04); }
-.cards.stack-mode .card.stack-next { z-index: 10; transform: translate(8px, 6px) rotate(2.5deg) scale(.97); pointer-events: none; }
-.cards.stack-mode .card.stack-back { z-index: 8; transform: translate(15px, 12px) rotate(5deg) scale(.94); opacity: .72; pointer-events: none; }
+.cards.stack-mode .card.dragging { transition: none !important; cursor: grabbing; }
+.cards.stack-mode .card.stack-done { transform: translateX(-270px) rotate(-18deg) scale(.84); opacity: 0; pointer-events: none; }
+.cards.stack-mode .card.stack-top { z-index: 12; transform: translateY(4px) scale(1.04); cursor: grab; }
+.cards.stack-mode .card.stack-next { z-index: 10; transform: translate(9px, 11px) rotate(2.6deg) scale(.97); pointer-events: none; }
+.cards.stack-mode .card.stack-back { z-index: 8; transform: translate(17px, 18px) rotate(5.2deg) scale(.94); opacity: .76; pointer-events: none; }
 .cards.stack-mode .card.stack-far { opacity: 0; pointer-events: none; }
+/* Final Card Suspense & Shimmering Foil Edge-Peek Aura */
+.cards.stack-mode .card.stack-final-suspense .back {
+  box-shadow: 0 0 26px rgba(255,203,5,.55), inset 0 0 18px rgba(255,203,5,.35);
+  animation: finalPulse 1.2s ease-in-out infinite;
+}
+.cards.stack-mode .card.stack-final-suspense.final-hit-aura .back {
+  box-shadow: 0 0 38px rgba(255,111,216,.75), 0 0 22px rgba(255,216,74,.85), inset 0 0 24px rgba(126,249,255,.55);
+  border: 2px solid #ffe46b;
+}
+@keyframes finalPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.025); } }
 
 /* ---------- Live Trade Center ---------- */
 .trade-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 14px 0; }
