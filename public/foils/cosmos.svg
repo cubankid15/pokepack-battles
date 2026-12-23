@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="100" viewBox="0 0 140 100">
+  <defs>
+    <radialGradient id="orbGold" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset="45%" stop-color="#ffe57f" stop-opacity=".65"/>
+      <stop offset="100%" stop-color="#ff99e5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset="45%" stop-color="#80f2ff" stop-opacity=".65"/>
+      <stop offset="100%" stop-color="#9980ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbPink" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity=".92"/>
+      <stop offset="45%" stop-color="#ff8ce6" stop-opacity=".62"/>
+      <stop offset="100%" stop-color="#7ef9ff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="star4">
+      <polygon points="0,-6 1.2,-1.2 6,0 1.2,1.2 0,6 -1.2,1.2 -6,0 -1.2,-1.2" fill="#ffffff" opacity=".92"/>
+    </g>
+  </defs>
+  <!-- Iconic WOTC / Neo / e-Card / EX Cosmos Galaxy Orbs -->
+  <circle cx="18" cy="22" r="7.5" fill="url(#orbCyan)"/>
+  <circle cx="32" cy="14" r="4" fill="url(#orbGold)"/>
+  <circle cx="54" cy="28" r="9" fill="url(#orbPink)"/>
+  <circle cx="88" cy="18" r="6" fill="url(#orbGold)"/>
+  <circle cx="122" cy="24" r="8" fill="url(#orbCyan)"/>
+  <circle cx="24" cy="74" r="8.5" fill="url(#orbGold)"/>
+  <circle cx="62" cy="78" r="6.5" fill="url(#orbCyan)"/>
+  <circle cx="116" cy="76" r="9.5" fill="url(#orbPink)"/>
+  <circle cx="42" cy="52" r="5" fill="url(#orbCyan)"/>
+  <circle cx="102" cy="48" r="5.5" fill="url(#orbGold)"/>
+
+  <!-- Classic Collector COSMOS HOLO SWIRL (spiral of glowing holographic dots!) -->
+  <g transform="translate(88,60)" opacity=".92">
+    <circle cx="0" cy="0" r="2.2" fill="#ffffff"/>
+    <circle cx="4.5" cy="-1.5" r="2.0" fill="#ffe885"/>
+    <circle cx="7.5" cy="2.5" r="1.9" fill="#8ef7ff"/>
+    <circle cx="5.5" cy="8.5" r="1.8" fill="#ff94e8"/>
+    <circle cx="-1" cy="11" r="1.7" fill="#ffffff"/>
+    <circle cx="-8" cy="8.5" r="1.6" fill="#ffe885"/>
+    <circle cx="-11.5" cy="1.5" r="1.6" fill="#8ef7ff"/>
+    <circle cx="-9.5" cy="-7" r="1.5" fill="#ff94e8"/>
+    <circle cx="-2" cy="-12.5" r="1.4" fill="#ffffff"/>
+    <circle cx="7.5" cy="-12" r="1.3" fill="#ffe885"/>
+    <circle cx="14.5" cy="-5.5" r="1.2" fill="#8ef7ff"/>
+    <circle cx="15.5" cy="4.5" r="1.1" fill="#ff94e8"/>
+  </g>
+
+  <!-- Twinkling 4-point Cosmos stars & micro-dots -->
+  <use href="#star4" transform="translate(14,48) scale(0.95)"/>
+  <use href="#star4" transform="translate(68,16) scale(0.8)"/>
+  <use href="#star4" transform="translate(126,52) scale(1.0)"/>
+  <use href="#star4" transform="translate(46,84) scale(0.75)"/>
+  <circle cx="38" cy="34" r="1.3" fill="#fff"/>
+  <circle cx="76" cy="36" r="1.4" fill="#ffe885"/>
+  <circle cx="110" cy="20" r="1.2" fill="#8ef7ff"/>
+  <circle cx="14" cy="86" r="1.3" fill="#ff94e8"/>
+  <circle cx="78" cy="88" r="1.2" fill="#fff"/>
+</svg>

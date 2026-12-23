@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="fg1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="35%" stop-color="#fff099" stop-opacity=".85"/>
+      <stop offset="70%" stop-color="#ff66d9" stop-opacity=".45"/>
+      <stop offset="100%" stop-color="#66f0ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fg2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="35%" stop-color="#8cf7ff" stop-opacity=".85"/>
+      <stop offset="70%" stop-color="#ffe066" stop-opacity=".45"/>
+      <stop offset="100%" stop-color="#c266ff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="burst">
+      <!-- 16 slender needle firework rays -->
+      <polygon points="0,-23 1.2,-3 -1.2,-3" fill="#ffffff" opacity=".95"/>
+      <polygon points="0,23 1.2,3 -1.2,3" fill="#ffffff" opacity=".95"/>
+      <polygon points="-23,0 -3,1.2 -3,-1.2" fill="#fff2a6" opacity=".9"/>
+      <polygon points="23,0 3,1.2 3,-1.2" fill="#fff2a6" opacity=".9"/>
+      <polygon points="16,-16 2.5,-1.5 1.5,-2.5" fill="#99f6ff" opacity=".9"/>
+      <polygon points="-16,16 -2.5,1.5 -1.5,2.5" fill="#99f6ff" opacity=".9"/>
+      <polygon points="-16,-16 -1.5,-2.5 -2.5,-1.5" fill="#ff99e6" opacity=".9"/>
+      <polygon points="16,16 1.5,2.5 2.5,1.5" fill="#ff99e6" opacity=".9"/>
+      <polygon points="8.5,-21 1.1,-2.6 0,-2.6" fill="#ffe680" opacity=".82"/>
+      <polygon points="-8.5,21 -1.1,2.6 0,2.6" fill="#ffe680" opacity=".82"/>
+      <polygon points="-8.5,-21 0,-2.6 -1.1,-2.6" fill="#99ffe0" opacity=".82"/>
+      <polygon points="8.5,21 0,2.6 1.1,2.6" fill="#99ffe0" opacity=".82"/>
+      <polygon points="21,-8.5 2.6,0 2.6,-1.1" fill="#ffa3f0" opacity=".82"/>
+      <polygon points="-21,8.5 -2.6,0 -2.6,1.1" fill="#ffa3f0" opacity=".82"/>
+      <polygon points="-21,-8.5 -2.6,-1.1 -2.6,0" fill="#a8e6ff" opacity=".82"/>
+      <polygon points="21,8.5 2.6,1.1 2.6,0" fill="#a8e6ff" opacity=".82"/>
+      <!-- outer spark tips -->
+      <circle cx="0" cy="-24" r="1.2" fill="#fff"/>
+      <circle cx="0" cy="24" r="1.2" fill="#fff"/>
+      <circle cx="-24" cy="0" r="1.2" fill="#fff6b8"/>
+      <circle cx="24" cy="0" r="1.2" fill="#fff6b8"/>
+      <circle cx="17" cy="-17" r="1.1" fill="#8ef7ff"/>
+      <circle cx="-17" cy="17" r="1.1" fill="#8ef7ff"/>
+      <circle cx="-17" cy="-17" r="1.1" fill="#ff94e5"/>
+      <circle cx="17" cy="17" r="1.1" fill="#ff94e5"/>
+      <circle cx="0" cy="0" r="3.4" fill="#ffffff"/>
+    </g>
+  </defs>
+  <!-- Staggered tileable Legendary Collection Fireworks lattice (wraps seamlessly at edges!) -->
+  <circle cx="24" cy="24" r="24" fill="url(#fg1)" opacity=".58"/>
+  <use href="#burst" transform="translate(24,24) scale(0.95)"/>
+
+  <circle cx="72" cy="72" r="24" fill="url(#fg2)" opacity=".58"/>
+  <use href="#burst" transform="translate(72,72) rotate(11) scale(0.95)"/>
+
+  <circle cx="72" cy="24" r="19" fill="url(#fg1)" opacity=".45"/>
+  <use href="#burst" transform="translate(72,24) rotate(22) scale(0.72)"/>
+
+  <circle cx="24" cy="72" r="19" fill="url(#fg2)" opacity=".45"/>
+  <use href="#burst" transform="translate(24,72) rotate(7) scale(0.72)"/>
+
+  <!-- Corner wrap bursts so tiling has zero seams -->
+  <use href="#burst" transform="translate(0,0) scale(0.62)"/>
+  <use href="#burst" transform="translate(96,0) scale(0.62)"/>
+  <use href="#burst" transform="translate(0,96) scale(0.62)"/>
+  <use href="#burst" transform="translate(96,96) scale(0.62)"/>
+</svg>

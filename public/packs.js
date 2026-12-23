@@ -421,6 +421,28 @@
     return { id: 'reverse', label: 'Reverse Holo', tag: 'REVERSE', stampLogo: '' };
   }
 
+  // Authentic historical Artwork-Window Holofoil pattern for standard Holo Rare cards (tier === 'holo'):
+  // - Base Set, Jungle, Fossil (1999) + XY Evolutions (2016): Starlight Holo (twinkling starbursts inside art box)
+  // - Base Set 2, Team Rocket, Gym, Neo, Legendary Collection, e-Card, EX, DP, Platinum, HGSS, Celebrations: Cosmos Holo (galaxy orbs + swirl inside art box!)
+  // - BW / XY / SM / SWSH / SV / Mega: Modern Artwork Prism Sheen inside art box
+  function holoStyleOf(setOrInfo) {
+    const id = String(setOrInfo?.id || '').toLowerCase();
+    const name = String(setOrInfo?.name || '');
+    const series = String(setOrInfo?.series || '');
+    if (/^(base1|base2|base3|xy12)$/.test(id) || /^(Base|Jungle|Fossil|Evolutions)$/i.test(name.trim())) {
+      return 'starlight';
+    }
+    if (
+      /^(base4|base5|base6|gym1|gym2|neo1|neo2|neo3|neo4|ecard1|ecard2|ecard3|col1|cel25|cel25c)$/.test(id)
+      || /^(ex|dp|pl|hgss)\d+/i.test(id)
+      || /^(Base|Gym|Neo|E-Card|EX|Diamond & Pearl|Platinum|HeartGold & SoulSilver|Legendary Collection)$/i.test(series)
+      || /\b(Base Set 2|Team Rocket|Gym Heroes|Gym Challenge|Neo |Legendary Collection|Expedition|Aquapolis|Skyridge|Ruby & Sapphire|Sandstorm|Dragon|Hidden Legends|FireRed|Deoxys|Emerald|Unseen Forces|Delta Species|Legend Maker|Holon Phantoms|Crystal Guardians|Dragon Frontiers|Power Keepers|Diamond & Pearl|Platinum|HeartGold|SoulSilver|Celebrations)\b/i.test(name)
+    ) {
+      return 'cosmos';
+    }
+    return 'modern';
+  }
+
   function suggestPackCost(set, ev, topChasePrice = 0) {
     const id = String(set?.id || '').toLowerCase();
     const isVintageOrEx = VINTAGE_SERIES.includes(set?.series || '') || id === 'base6' || /^ex\d+$/.test(id);
@@ -1084,7 +1106,7 @@
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, holoStyleOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
     currentFlashDeal,
   };

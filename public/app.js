@@ -865,7 +865,8 @@
     grid.classList.toggle('expanded', !!expanded);
     grid.innerHTML = visible.map((ch, i) => {
       const isTarget = !!targetId && ch.card.id === targetId;
-      const hc = holoTierClass(ch.price, ch.card.tier);
+      const rawHc = holoTierClass(ch.price, ch.card.tier, !!ch.reverse, ch.setName || S.set?.name);
+      const hc = rawHc.startsWith('art-holo') ? '' : rawHc;
       const cls = `chase-card rank-${i + 1}${hc ? ' foil-tilt ' + hc : ''}${onSelect ? ' hunt-pick' : ''}${isTarget ? ' target-on' : ''}`;
       return `
         <div class="${cls}" data-i="${i}">
@@ -1022,9 +1023,17 @@
   }
 
   // Two-tier holographic shine: ONLY Ultra/Illustration Rares (holo-ultra) and Secret Rares (holo-secret) shine!
-  function holoTierClass(_price, tier) {
+  function holoTierClass(_price, tier, isReverse = false, setOrName = '') {
+    if (isReverse) return '';
     if (tier === 'special') return 'holo-secret';
     if (tier === 'ultra' || tier === 'illustration') return 'holo-ultra';
+    if (tier === 'holo') {
+      const setObj = (setOrName && typeof setOrName === 'object')
+        ? setOrName
+        : (S.sets.find((s) => s.name === setOrName) || (setOrName ? { name: setOrName } : (S.set || {})));
+      const style = P.holoStyleOf ? P.holoStyleOf(setObj) : 'modern';
+      return `art-holo art-holo-${style}`;
+    }
     return '';
   }
 
@@ -1208,7 +1217,7 @@
     const isRare = !!p.rareSlot;
     const flipped = !!p.flipped;
     const tierCls = hidden ? '' : `t-${p.tier}`;
-    const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier) : '';
+    const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier, !!p.reverse, p.card?.setName) : '';
     const rs = (!hidden && p.reverse) ? resolveRevStyle(p) : null;
     const revCls = (flipped && rs && !holoCls) ? `foil-tilt rev-foil rev-${esc(rs.id)}` : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
@@ -1241,9 +1250,9 @@
     }
     const tag = el.querySelector('.tag');
     if (tag) tag.innerHTML = `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`;
-    const holoCls = holoTierClass(p.price, p.tier);
+    const holoCls = holoTierClass(p.price, p.tier, !!p.reverse, p.card?.setName);
     if (holoCls && front) {
-      front.classList.add('foil-tilt', holoCls);
+      front.classList.add('foil-tilt', ...holoCls.split(' ').filter(Boolean));
     } else if (rs && front) {
       front.classList.add('foil-tilt', 'rev-foil', `rev-${rs.id}`);
     }
@@ -3303,14 +3312,15 @@
           </div>`;
         }
         const sm = slabMeta(e);
-        const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity)) : '';
+        const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity), !!e.reverse, e.set) : '';
         const revS = (!sm && e.reverse) ? resolveRevStyle(e) : null;
         const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
+        const outerHoloCls = (rawHolo && !rawHolo.startsWith('art-holo')) ? 'raw-' + rawHolo : '';
         const pinned = showcaseSet.has(e.id);
         const isSel = selMode && S.binderSelected.has(e.id);
         const isHotBuy = isHotBuybackEntry(e);
         const sellVal = effectiveSellPrice(e);
-        return `<div class="bcard ${sm?.cardCls || ''} ${rawHolo ? 'raw-' + rawHolo : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
+        return `<div class="bcard ${sm?.cardCls || ''} ${outerHoloCls} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
           ${selMode ? `<span class="sel-check">${isSel ? '✓' : ''}</span>` : ''}
           ${sm ? compactSlabHeaderHTML(sm) : ''}
           <div class="bframe ${(sm || rawHolo || revS) && !selMode ? 'foil-tilt' : ''} ${rawHolo || revCls}" data-zoom-id="${esc(e.id)}">
@@ -3664,7 +3674,7 @@
     const slabWrap = $('#zoomSlabWrap');
     const isRev = !grade && /reverse/i.test(variant || '');
     const revS = isRev ? resolveRevStyle({ reverse: true, set: setName }) : null;
-    const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), isRev) : '';
+    const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), isRev, setName) : '';
     const tiltHint = $('#zoomTiltHint');
     if (grade && slabWrap) {
       z.classList.add('hidden');
@@ -3679,7 +3689,13 @@
       const foilCls = rawHolo || (revS ? `rev-foil rev-${esc(revS.id)}` : '');
       slabWrap.innerHTML = `<div class="raw-zoom-card foil-tilt ${foilCls}">${revS ? revOverlayHTML(revS) : ''}<img class="zoom-art" src="${img(imgUrl)}" alt="${esc(name || '')}"></div>`;
       slabWrap.classList.remove('hidden');
-      if (tiltHint) { tiltHint.textContent = revS ? `👆 Drag to tilt ${revS.label}` : '👆 Drag card to tilt holo'; tiltHint.classList.remove('hidden'); }
+      if (tiltHint) {
+        const artLabel = rawHolo.includes('starlight') ? 'Starlight Artwork Holo'
+          : rawHolo.includes('cosmos') ? 'Cosmos Artwork Holo'
+            : rawHolo.includes('art-holo') ? 'Artwork Holofoil' : 'holo';
+        tiltHint.textContent = revS ? `👆 Drag to tilt ${revS.label}` : `👆 Drag card to tilt ${artLabel}`;
+        tiltHint.classList.remove('hidden');
+      }
     } else {
       if (slabWrap) { slabWrap.classList.add('hidden'); slabWrap.innerHTML = ''; }
       if (tiltHint) tiltHint.classList.add('hidden');
