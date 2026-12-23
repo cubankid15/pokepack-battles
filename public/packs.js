@@ -36,7 +36,8 @@
   const RARE_W_SV = { rare: 0.44, holo: 0.06, double: 0.21, illustration: 0.14, ultra: 0.11, special: 0.040 };
   const RARE_W_SWSH = { rare: 0.38, holo: 0.15, double: 0.22, ultra: 0.14, illustration: 0.075, special: 0.035 };
   const RARE_W_VINTAGE = { rare: 0.55, holo: 0.45 };
-  const REVERSE_W = { common: 0.58, uncommon: 0.30, rare: 0.12 };
+  // Reverse holo slot weights across Common, Uncommon, Rare, and Holo Rare (so Evolutions Rev Charizard, Fireworks Gengar, EX Stamped Holos all pull!)
+  const REVERSE_W = { common: 0.44, uncommon: 0.28, rare: 0.14, holo: 0.14 };
   const VINTAGE_SERIES = ['Base', 'Gym', 'Neo', 'E-Card', 'Legendary Collection'];
   const EUR_TO_USD = 1.08;
   const GOD_PACK_CHANCE = 0.01; // ~1 in 100 packs!
@@ -372,9 +373,12 @@
 
   // Realistic TCGplayer sealed booster pack market prices (USD) — rarer, higher-ceiling sets carry bigger risk & reward!
   const SEALED_PACK_MARKET = {
-    base1: 125, base2: 65, base3: 60, base4: 75, base5: 85,
+    base1: 125, base2: 65, base3: 60, base4: 75, base5: 85, base6: 240,
     gym1: 95, gym2: 110, neo1: 115, neo2: 120, neo3: 135, neo4: 150,
     ecard1: 160, ecard2: 185, ecard3: 220,
+    ex1: 45, ex2: 45, ex3: 55, ex4: 55, ex5: 55, ex6: 65,
+    ex7: 95, ex8: 95, ex9: 65, ex10: 75, ex11: 80, ex12: 65, ex13: 75, ex14: 75, ex15: 85, ex16: 60,
+    xy12: 22,
     sm9: 45, sm10: 18, sm11: 18, sm12: 24, sm115: 18,
     swsh7: 15, swsh8: 8.5, swsh9: 7.5, swsh10: 7, swsh11: 8.5, swsh12: 7, swsh12pt5: 9,
     cel25: 9.5, cel25c: 25,
@@ -384,11 +388,52 @@
     me1: 6, me2: 6.5, me55: 12, me55c: 10, me6: 7,
   };
 
+  // Authentic historical Reverse Holo pattern & set-stamp metadata by set/era.
+  // - Base/Jungle/Fossil/Team Rocket/Gym/Neo (1999-2001): no reverse holos
+  // - Legendary Collection (2002, base6): iconic full-card Fireworks Reverse Holo!
+  // - e-Card (Expedition/Aquapolis/Skyridge, 2002-2003): 1 guaranteed e-Card Reverse Holo!
+  // - EX Hidden Legends & FireRed/LeafGreen (ex5-ex6): EX Energy/Pattern Reverse Foil!
+  // - EX Team Rocket Returns -> EX Power Keepers (ex7-ex16, 2004-2007): Set-Logo Stamped Reverse Holo (+ Gold Name on Rares)!
+  // - XY Evolutions (xy12): Classic Base-style Evolutions Reverse Foil (Charizard/Mew/Mewtwo)!
+  const EX_STAMPED_IDS = new Set(['ex7', 'ex8', 'ex9', 'ex10', 'ex11', 'ex12', 'ex13', 'ex14', 'ex15', 'ex16']);
+  const EX_STAMPED_NAMES = /Team Rocket Returns|Deoxys|Emerald|Unseen Forces|Delta Species|Legend Maker|Holon Phantoms|Crystal Guardians|Dragon Frontiers|Power Keepers/i;
+
+  function reverseStyleOf(setOrInfo) {
+    const id = String(setOrInfo?.id || '').toLowerCase();
+    const name = String(setOrInfo?.name || '');
+    const series = String(setOrInfo?.series || '');
+    const logo = setOrInfo?.images?.logo || setOrInfo?.logo || '';
+    if (id === 'base6' || /legendary collection/i.test(name) || /legendary collection/i.test(series)) {
+      return { id: 'fireworks', label: 'Fireworks Reverse Holo', tag: '🎆 FIREWORKS', stampLogo: '' };
+    }
+    if (EX_STAMPED_IDS.has(id) || (EX_STAMPED_NAMES.test(name) && !/scarlet|violet|mega/i.test(series))) {
+      return { id: 'stamped', label: 'Set-Stamped Reverse Holo', tag: '🏷️ STAMPED', stampLogo: logo, goldName: true };
+    }
+    if (id === 'ex5' || id === 'ex6' || /hidden legends|firered/i.test(name)) {
+      return { id: 'ex-pattern', label: 'EX Pattern Reverse Holo', tag: '✨ EX FOIL', stampLogo: '' };
+    }
+    if (/^ecard[123]$/.test(id) || /e-card/i.test(series) || /\b(expedition|aquapolis|skyridge)\b/i.test(name)) {
+      return { id: 'ecard', label: 'e-Card Reverse Holo', tag: '✨ e-CARD REV', stampLogo: '' };
+    }
+    if (id === 'xy12' || /\bevolutions\b/i.test(name)) {
+      return { id: 'evolutions', label: 'Evolutions Reverse Holo', tag: '⚡ EVO REV', stampLogo: '' };
+    }
+    return { id: 'reverse', label: 'Reverse Holo', tag: 'REVERSE', stampLogo: '' };
+  }
+
   function suggestPackCost(set, ev, topChasePrice = 0) {
     const id = String(set?.id || '').toLowerCase();
-    if (SEALED_PACK_MARKET[id]) return SEALED_PACK_MARKET[id];
-    const isVintage = VINTAGE_SERIES.includes(set?.series || '');
-    if (isVintage) return Math.max(45, Math.round(((ev * 1.35) + (topChasePrice * 0.03)) / 5) * 5);
+    const isVintageOrEx = VINTAGE_SERIES.includes(set?.series || '') || id === 'base6' || /^ex\d+$/.test(id);
+    if (SEALED_PACK_MARKET[id]) {
+      const market = SEALED_PACK_MARKET[id];
+      // For vintage Fireworks / e-Card / EX Stamped high-roller packs whose reverse holos are worth $100-$3,000+,
+      // keep the pack cost realistically above EV so they stay exciting high-risk high-reward rips!
+      if (isVintageOrEx && ev > market * 0.92) {
+        return Math.round((ev * 1.15) / 5) * 5;
+      }
+      return market;
+    }
+    if (isVintageOrEx) return Math.max(45, Math.round(((ev * 1.25) + (topChasePrice * 0.02)) / 5) * 5);
     const chasePremium = topChasePrice >= 500 ? 4 : topChasePrice >= 200 ? 2 : topChasePrice >= 100 ? 1 : 0;
     const raw = Math.min(25, Math.max(5, ev * 1.15 + chasePremium));
     return Math.round(raw * 2) / 2;
@@ -509,20 +554,30 @@
     });
 
     const pools = Object.fromEntries(TIERS.map((t) => [t, cards.filter((c) => c.tier === t)]));
+    const setId = String(set?.id || '').toLowerCase();
     const series = set?.series || '';
-    const isVintage = VINTAGE_SERIES.includes(series);
+    const isLegendaryOrECard = setId === 'base6' || /^ecard[123]$/.test(setId) || /e-card|legendary collection/i.test(series) || /legendary collection/i.test(set?.name || '');
+    const isVintage = VINTAGE_SERIES.includes(series) || isLegendaryOrECard;
+    const isPreRevVintage = isVintage && !isLegendaryOrECard; // Base, Jungle, Fossil, Team Rocket, Gym, Neo (1999-2001): NO reverse holos
     const isSV = /Scarlet|Mega Evolution/.test(series);
     const isAllHitSubset = pools.common.length === 0 && pools.uncommon.length === 0 && pools.rare.length === 0 && pools.holo.length === 0;
     const isMiniAllHolo = !isAllHitSubset && pools.common.length === 0 && pools.uncommon.length === 0 && pools.holo.length >= 6;
+    const revPricedCount = cards.filter((c) => c.pRInfo.source.startsWith('TCGplayer') || c.pRInfo.source.startsWith('Cardmarket')).length;
+    const hasRevHolos = !isAllHitSubset && !isMiniAllHolo && !isPreRevVintage && (isLegendaryOrECard || revPricedCount >= 8 || !isVintage);
+
     const layout = isAllHitSubset
       ? { c: 0, u: 0, rev: 0, r: 1, mini: true }
       : isMiniAllHolo
         ? { c: 3, u: 0, rev: 0, r: 1, mini: true }
-        : isVintage
+        : isPreRevVintage
           ? { c: 7, u: 3, rev: 0, r: 1, vintage: true }
-          : isSV
-            ? { c: 4, u: 3, rev: 2, r: 1, sv: true }
-            : { c: 5, u: 3, rev: 1, r: 1 };
+          : isLegendaryOrECard
+            ? { c: 5, u: 3, rev: 1, r: 1, vintage: true, vintageRev: true }
+            : isSV
+              ? { c: 4, u: 3, rev: hasRevHolos ? 2 : 0, r: 1, sv: true }
+              : { c: 5, u: 3, rev: hasRevHolos ? 1 : 0, r: 1 };
+
+    const revStyle = layout.rev > 0 ? reverseStyleOf(set) : null;
 
     // Base slots (Common / Uncommon / Reverse) must NEVER fall back to chase/secret cards!
     const nonChaseCards = cards.filter((c) => !['special', 'illustration', 'ultra'].includes(c.tier));
@@ -560,7 +615,7 @@
       }
     }
     // Anniversary / Celebration sets (30th Celebration, Celebrations) should feel extra celebratory (~60%+ hit rate!)
-    const isCelebration = /^(me55|cel25)$/i.test(set?.id || '') || /celebration/i.test(set?.name || '');
+    const isCelebration = /^(me55|cel25)$/i.test(setId) || /celebration/i.test(set?.name || '');
     if (isCelebration) {
       if (rareWeights.rare) rareWeights.rare *= 0.65;
       if (rareWeights.holo && !rareWeights.rare) rareWeights.holo *= 0.68;
@@ -584,8 +639,17 @@
       }
     }
 
+    // Build reverse-eligible pools per tier (preferring cards that genuinely exist as reverseHolofoil in TCGplayer/Cardmarket)
+    const revPools = {};
+    for (const t of Object.keys(REVERSE_W)) {
+      const realRev = (pools[t] || []).filter((c) => c.pRInfo.source.startsWith('TCGplayer') || c.pRInfo.source.startsWith('Cardmarket'));
+      revPools[t] = (revPricedCount >= 8 ? realRev : (pools[t] || []));
+    }
     const revWeights = {};
-    for (const [t, v] of Object.entries(REVERSE_W)) if (pools[t]?.length) revWeights[t] = v;
+    for (const [t, v] of Object.entries(REVERSE_W)) if (revPools[t]?.length) revWeights[t] = v;
+    if (!Object.keys(revWeights).length) {
+      for (const [t, v] of Object.entries(REVERSE_W)) if (pools[t]?.length) { revPools[t] = pools[t]; revWeights[t] = v; }
+    }
     if (!Object.keys(revWeights).length) revWeights.common = 1;
     const revSum = Object.values(revWeights).reduce((a, b) => a + b, 0);
     for (const t in revWeights) revWeights[t] /= revSum;
@@ -598,7 +662,7 @@
 
     let ev = layout.c * avg(poolOr('common'), (c) => c.pN) + layout.u * avg(poolOr('uncommon'), (c) => c.pN);
     let revEv = 0;
-    for (const [t, w] of Object.entries(revWeights)) revEv += w * avg(poolOr(t), (c) => c.pR);
+    for (const [t, w] of Object.entries(revWeights)) revEv += w * avg(revPools[t]?.length ? revPools[t] : poolOr(t), (c) => c.pR);
     if (revBonusP > 0) {
       const bonusEv = avg(pools.illustration, (c) => c.pN);
       ev += (layout.rev - 1) * revEv + (1 - revBonusP) * revEv + revBonusP * bonusEv;
@@ -627,7 +691,7 @@
       .slice(0, 10);
 
     const suggestedCost = suggestPackCost(set, ev, topChases[0]?.price || 0);
-    return { set, cards, pools, layout, rareWeights, revWeights, revBonusP, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
+    return { set, cards, pools, revPools, layout, rareWeights, revWeights, revBonusP, revStyle, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
   }
 
   function pickWeightedCard(pool) {
@@ -652,7 +716,7 @@
     return out;
   }
 
-  function packCard(c, reverse, rareSlot, setName, isGodPack) {
+  function packCard(c, reverse, rareSlot, setName, isGodPack, revStyle = null) {
     const info = reverse ? c.pRInfo : c.pNInfo;
     return {
       card: {
@@ -667,10 +731,11 @@
       },
       tier: c.tier,
       reverse: !!reverse,
+      revStyle: reverse && revStyle ? revStyle : null,
       rareSlot: !!rareSlot,
       godPack: !!isGodPack,
       price: reverse ? c.pR : c.pN,
-      variant: info.variant,
+      variant: reverse && revStyle ? revStyle.label : info.variant,
       source: info.source,
       breakdown: info.breakdown || null,
     };
@@ -705,6 +770,7 @@
           : prep.pools.rare?.length ? prep.pools.rare
             : (nonChase.length ? nonChase : prep.cards);
     const poolOr = (t) => (prep.pools[t]?.length ? prep.pools[t] : baseFallback);
+    const revPoolOr = (t) => (prep.revPools?.[t]?.length ? prep.revPools[t] : poolOr(t));
     const pulls = [];
     drawDistinct(poolOr('common'), L.c).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
     drawDistinct(poolOr('uncommon'), L.u).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
@@ -713,8 +779,9 @@
         const c = pick(prep.pools.illustration);
         pulls.push(packCard(c, false, false, setName, false));
       } else {
-        const c = pick(poolOr(weightedPick(prep.revWeights)));
-        pulls.push(packCard(c, true, false, setName, false));
+        const rt = weightedPick(prep.revWeights);
+        const c = pick(revPoolOr(rt));
+        pulls.push(packCard(c, true, false, setName, false, prep.revStyle));
       }
     }
     const rarePulls = [];
@@ -736,22 +803,8 @@
       if (opts.hotPack) cardObj.hotPack = true;
       rarePulls.push(cardObj);
     }
-    // Always keep the rare/hit slot dead last for maximum TCG Pocket-style final-card suspense!
-    // If a reverse holo happens to outprice a standard rare, keep rareSlot on the true final card.
-    const combined = [...pulls, ...rarePulls];
-    if (combined.length >= 2) {
-      let bestIdx = combined.length - 1;
-      for (let i = 0; i < combined.length - 1; i++) {
-        if (combined[i].price > combined[bestIdx].price && combined[i].price >= 3) bestIdx = i;
-      }
-      if (bestIdx !== combined.length - 1) {
-        const [star] = combined.splice(bestIdx, 1);
-        star.rareSlot = true;
-        combined.forEach((p) => { p.rareSlot = false; });
-        combined.push(star);
-      }
-    }
-    return combined;
+    // Authentic pack order: Commons -> Uncommons -> Reverse Holo / Bonus Hit (2nd-to-last!) -> Final Rare/Hit!
+    return [...pulls, ...rarePulls];
   }
 
   // Era-specific booster foil themes for pack wrappers
@@ -803,16 +856,22 @@
     let top1OneIn = null;
     if (top1) {
       const t = top1.card.tier;
-      const tierP = (rw[t] || 0) / sumW;
-      const pool = prep.pools[t] || [];
-      if (tierP > 0 && pool.length) {
-        if (t === 'special') {
-          const wOf = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.025 : 1);
-          const totalW = pool.reduce((a, c) => a + wOf(c), 0) || 1;
-          const cardP = tierP * (wOf(top1.card) / totalW);
-          top1OneIn = Math.max(1, Math.round(1 / cardP));
-        } else {
-          top1OneIn = Math.max(1, Math.round(pool.length / tierP));
+      if (top1.reverse && prep.layout.rev > 0) {
+        const revP = (prep.revWeights?.[t] || 0) * prep.layout.rev;
+        const rPool = prep.revPools?.[t] || prep.pools[t] || [];
+        if (revP > 0 && rPool.length) top1OneIn = Math.max(1, Math.round(rPool.length / revP));
+      } else {
+        const tierP = (rw[t] || 0) / sumW;
+        const pool = prep.pools[t] || [];
+        if (tierP > 0 && pool.length) {
+          if (t === 'special') {
+            const wOf = (c) => (/rgb rare|monochrome|black white/i.test(c?.rarity || '') ? 0.025 : 1);
+            const totalW = pool.reduce((a, c) => a + wOf(c), 0) || 1;
+            const cardP = tierP * (wOf(top1.card) / totalW);
+            top1OneIn = Math.max(1, Math.round(1 / cardP));
+          } else {
+            top1OneIn = Math.max(1, Math.round(pool.length / tierP));
+          }
         }
       }
     }
@@ -822,6 +881,8 @@
     const L = prep.layout;
     return {
       packSize: L.c + L.u + L.rev + L.r,
+      revCount: L.rev,
+      revStyle: prep.revStyle || null,
       ev: +prep.ev.toFixed(2),
       suggestedCost: prep.suggestedCost,
       boxCost,
@@ -1023,7 +1084,7 @@
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
     currentFlashDeal,
   };

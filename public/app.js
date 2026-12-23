@@ -970,6 +970,9 @@
         ${stat('Box Cost (15% off)', `${money(o.boxCost)} (${o.boxRoiPct}% EV)`)}
         ${stat('God Pack Odds', o.godPackActive ? `1 in ${o.godPackOneIn}` : 'Standard Set', 'color:var(--yellow)')}
       </div>
+      ${o.revCount > 0 && o.revStyle ? `<div class="cost-bar" style="margin-bottom:10px;border-color:rgba(145,195,255,.45)">
+        <span class="small">${esc(o.revStyle.tag)} <b>2nd-to-Last Slot:</b> ${o.revCount}× guaranteed <b>${esc(o.revStyle.label)}</b> per pack (includes Rare Holos!).</span>
+      </div>` : ''}
       ${o.revBonusPct > 0 ? `<div class="cost-bar" style="margin-bottom:10px;border-color:rgba(50,220,134,.4)">
         <span class="small">✨ <b>Double-Hit Packs Active:</b> 2nd Reverse slot has a <b style="color:var(--win)">${o.revBonusPct}%</b> chance for a bonus Illustration Rare!</span>
       </div>` : ''}
@@ -1177,12 +1180,37 @@
     </div>`;
   }
 
+  function resolveRevStyle(pOrEntry, fallbackSetName = '') {
+    if (!pOrEntry?.reverse) return null;
+    if (pOrEntry.revStyle && pOrEntry.revStyle.id) {
+      if (pOrEntry.revStyle.id === 'stamped' && !pOrEntry.revStyle.stampLogo) {
+        const setName = pOrEntry.card?.setName || pOrEntry.set || fallbackSetName;
+        const found = S.sets.find((s) => s.name === setName);
+        if (found?.images?.logo) return { ...pOrEntry.revStyle, stampLogo: found.images.logo };
+      }
+      return pOrEntry.revStyle;
+    }
+    const setName = pOrEntry.card?.setName || pOrEntry.set || fallbackSetName;
+    const found = S.sets.find((s) => s.name === setName) || { name: setName };
+    return P.reverseStyleOf ? P.reverseStyleOf(found) : { id: 'reverse', label: 'Reverse Holo', tag: 'REVERSE', stampLogo: '' };
+  }
+
+  function revOverlayHTML(rs) {
+    if (!rs) return '';
+    const stamp = rs.id === 'stamped' && rs.stampLogo
+      ? `<img class="rev-stamp-logo" src="${img(rs.stampLogo)}" alt="${esc(rs.label)}">`
+      : '';
+    return `<span class="rev rev-${esc(rs.id)}">${esc(rs.tag || 'REVERSE')}</span>${stamp}`;
+  }
+
   function cardHTML(p, i) {
     const hidden = !!p.hidden;
     const isRare = !!p.rareSlot;
     const flipped = !!p.flipped;
     const tierCls = hidden ? '' : `t-${p.tier}`;
     const holoCls = (!hidden && flipped) ? holoTierClass(p.price, p.tier) : '';
+    const rs = (!hidden && p.reverse) ? resolveRevStyle(p) : null;
+    const revCls = (flipped && rs && !holoCls) ? `foil-tilt rev-foil rev-${esc(rs.id)}` : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
     const isHotFinal = !hidden && isRare && (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier));
     const peelUnder = (!hidden && isRare && !flipped)
@@ -1192,8 +1220,8 @@
       <div class="inner">
         ${peelUnder}
         <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · SLIDE TO PEEL</span>' : ''}</div>
-        <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : ''}">
-          ${hidden ? '' : `${p.reverse ? '<span class="rev">REVERSE</span>' : ''}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
+        <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : revCls}">
+          ${hidden ? '' : `${revOverlayHTML(rs)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
         </div>
       </div>
       <div class="tag">${hidden ? '&nbsp;' : `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`}</div>
@@ -1207,14 +1235,17 @@
     el.querySelector('.peel-front')?.remove();
     el.classList.add(`t-${p.tier}`, 'flipped');
     const front = el.querySelector('.front');
-    if (front && !front.querySelector('img')) {
-      front.innerHTML = `${p.reverse ? '<span class="rev">REVERSE</span>' : ''}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`;
+    const rs = p.reverse ? resolveRevStyle(p) : null;
+    if (front && !front.querySelector('img.cimg')) {
+      front.innerHTML = `${revOverlayHTML(rs)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`;
     }
     const tag = el.querySelector('.tag');
     if (tag) tag.innerHTML = `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`;
     const holoCls = holoTierClass(p.price, p.tier);
     if (holoCls && front) {
       front.classList.add('foil-tilt', holoCls);
+    } else if (rs && front) {
+      front.classList.add('foil-tilt', 'rev-foil', `rev-${rs.id}`);
     }
     if (p.price >= BIG_HIT_USD) el.classList.add('big-hit');
   }
@@ -3273,6 +3304,8 @@
         }
         const sm = slabMeta(e);
         const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity)) : '';
+        const revS = (!sm && e.reverse) ? resolveRevStyle(e) : null;
+        const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
         const pinned = showcaseSet.has(e.id);
         const isSel = selMode && S.binderSelected.has(e.id);
         const isHotBuy = isHotBuybackEntry(e);
@@ -3280,14 +3313,15 @@
         return `<div class="bcard ${sm?.cardCls || ''} ${rawHolo ? 'raw-' + rawHolo : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
           ${selMode ? `<span class="sel-check">${isSel ? '✓' : ''}</span>` : ''}
           ${sm ? compactSlabHeaderHTML(sm) : ''}
-          <div class="bframe ${(sm || rawHolo) && !selMode ? 'foil-tilt' : ''} ${rawHolo}" data-zoom-id="${esc(e.id)}">
+          <div class="bframe ${(sm || rawHolo || revS) && !selMode ? 'foil-tilt' : ''} ${rawHolo || revCls}" data-zoom-id="${esc(e.id)}">
             ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
             ${isHotBuy ? `<span class="hot-buyback-pill" title="Card Shop Hot Buyback: +25% sell bonus!">🔥 +25%</span>` : ''}
+            ${revS ? revOverlayHTML(revS) : ''}
             <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
             <img data-src="${img(e.img)}" alt="${esc(e.name)}">
           </div>
           <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
-          <div class="meta"><span class="n">${esc(e.rarity || '')}${e.reverse ? ' · Rev' : ''}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
+          <div class="meta"><span class="n">${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
           ${!selMode ? `<div class="bcard-actions">
             <button class="btn xs green" data-sell="${esc(e.id)}" title="${isHotBuy ? 'Hot Buyback +25% Bonus active!' : 'Sell 1 copy'}">Sell ${money(sellVal)}${isHotBuy ? ' 🔥' : ''}</button>
             ${!e.grade
@@ -3628,7 +3662,9 @@
     const z = $('#zoomImg');
     const slab = $('#zoomSlab');
     const slabWrap = $('#zoomSlabWrap');
-    const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), /reverse/i.test(variant || '')) : '';
+    const isRev = !grade && /reverse/i.test(variant || '');
+    const revS = isRev ? resolveRevStyle({ reverse: true, set: setName }) : null;
+    const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), isRev) : '';
     const tiltHint = $('#zoomTiltHint');
     if (grade && slabWrap) {
       z.classList.add('hidden');
@@ -3637,12 +3673,13 @@
       slabWrap.innerHTML = realSlabHTML({ imgUrl, name, set: setName, number, grader: s.grader, disp: s.disp, blackLabel: s.blackLabel, pristine: s.pristine, tagScore: s.tagScore, cert: s.cert, subgrades: s.subgrades });
       slabWrap.classList.remove('hidden');
       if (tiltHint) { tiltHint.textContent = '👆 Drag slab to turn in 3D'; tiltHint.classList.remove('hidden'); }
-    } else if (rawHolo && slabWrap) {
+    } else if ((rawHolo || revS) && slabWrap) {
       z.classList.add('hidden');
       slab.classList.add('hidden');
-      slabWrap.innerHTML = `<div class="raw-zoom-card foil-tilt ${rawHolo}"><img src="${img(imgUrl)}" alt="${esc(name || '')}"></div>`;
+      const foilCls = rawHolo || (revS ? `rev-foil rev-${esc(revS.id)}` : '');
+      slabWrap.innerHTML = `<div class="raw-zoom-card foil-tilt ${foilCls}">${revS ? revOverlayHTML(revS) : ''}<img class="zoom-art" src="${img(imgUrl)}" alt="${esc(name || '')}"></div>`;
       slabWrap.classList.remove('hidden');
-      if (tiltHint) { tiltHint.textContent = '👆 Drag card to tilt holo'; tiltHint.classList.remove('hidden'); }
+      if (tiltHint) { tiltHint.textContent = revS ? `👆 Drag to tilt ${revS.label}` : '👆 Drag card to tilt holo'; tiltHint.classList.remove('hidden'); }
     } else {
       if (slabWrap) { slabWrap.classList.add('hidden'); slabWrap.innerHTML = ''; }
       if (tiltHint) tiltHint.classList.add('hidden');

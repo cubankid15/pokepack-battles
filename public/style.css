@@ -1253,9 +1253,87 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   background: linear-gradient(135deg, #ffe680, #ff7ae0 36%, #7ef9ff 68%, #ffd84a);
   box-shadow: 0 0 42px rgba(255,216,74,.65), 0 0 24px rgba(255,111,216,.48);
 }
-.raw-zoom-card img { width: 100%; display: block; border-radius: 11px; aspect-ratio: 63/88; object-fit: cover; }
+.raw-zoom-card img.zoom-art, .raw-zoom-card > img:not(.rev-stamp-logo) { width: 100%; display: block; border-radius: 11px; aspect-ratio: 63/88; object-fit: cover; }
 .bcard.raw-holo-ultra { border-color: rgba(145,195,255,.65); box-shadow: 0 0 14px rgba(130,185,255,.2); }
 .bcard.raw-holo-secret { border-color: #ffd84a; box-shadow: 0 0 24px rgba(255,216,74,.48), 0 0 14px rgba(255,111,216,.28); background: linear-gradient(180deg, #1f1908, var(--bg2)); }
+
+/* ---------- Authentic Era Reverse Holo Foils & EX Set Stamps ---------- */
+.rev-foil { position: relative; overflow: hidden; }
+.rev-foil::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 4;
+  mix-blend-mode: screen;
+}
+/* Classic / Evolutions / e-Card / EX Energy Reverse Sheen */
+.rev-foil.rev-reverse::after,
+.rev-foil.rev-evolutions::after,
+.rev-foil.rev-ecard::after,
+.rev-foil.rev-ex-pattern::after {
+  opacity: .34;
+  background: linear-gradient(125deg, transparent 22%, rgba(190,228,255,.35) 38%, rgba(255,255,255,.42) 48%, rgba(180,235,255,.30) 58%, transparent 76%);
+  background-size: 240% 240%;
+  animation: holoUltraSweep 4.2s ease-in-out infinite;
+}
+.rev-foil.rev-evolutions::after {
+  opacity: .42;
+  background: linear-gradient(125deg, transparent 20%, rgba(255,232,120,.34) 38%, rgba(255,255,255,.46) 49%, rgba(125,220,255,.36) 60%, transparent 78%);
+}
+/* 2002 Legendary Collection Iconic Fireworks Starburst Reverse Foil */
+.rev-foil.rev-fireworks {
+  box-shadow: 0 0 20px rgba(255,120,220,.45), 0 0 12px rgba(255,216,74,.38);
+}
+.rev-foil.rev-fireworks::after {
+  opacity: .52;
+  background:
+    repeating-conic-gradient(from 0deg at 26% 24%, rgba(255,255,255,.32) 0deg 8deg, transparent 8deg 24deg),
+    repeating-conic-gradient(from 12deg at 74% 72%, rgba(255,225,110,.30) 0deg 8deg, transparent 8deg 24deg),
+    linear-gradient(125deg, transparent 18%, rgba(255,110,210,.34) 36%, rgba(255,235,110,.38) 50%, rgba(105,245,255,.34) 64%, transparent 82%);
+  background-size: 100% 100%, 100% 100%, 260% 260%;
+  animation: holoUltraSweep 3.2s ease-in-out infinite;
+}
+/* 2004-2007 EX Era Set-Stamped Reverse Holo (Gold Border Shimmer + Bottom-Right Art Stamp) */
+.rev-foil.rev-stamped {
+  box-shadow: 0 0 18px rgba(255,212,72,.45), inset 0 0 0 1.5px rgba(255,225,110,.65);
+}
+.rev-foil.rev-stamped::after {
+  opacity: .38;
+  background: linear-gradient(122deg, transparent 22%, rgba(255,222,110,.42) 42%, rgba(255,255,255,.45) 50%, rgba(255,196,80,.36) 58%, transparent 76%);
+  background-size: 250% 250%;
+  animation: holoUltraSweep 3.6s ease-in-out infinite;
+}
+/* Authentic Set Logo Stamp positioned in the bottom-right corner of the card's artwork window */
+.rev-stamp-logo {
+  position: absolute !important;
+  top: 40%;
+  right: 8%;
+  width: auto !important;
+  height: auto !important;
+  max-width: 38%;
+  max-height: 12%;
+  aspect-ratio: auto !important;
+  object-fit: contain !important;
+  z-index: 6;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.95)) drop-shadow(0 0 4px rgba(255,216,74,.82));
+  opacity: .94;
+}
+/* Styled Era Reverse Pill Badges */
+.rev.rev-fireworks { background: linear-gradient(90deg, #e040fb, #ffcb05); color: #160a1e; border-color: #fff; }
+.rev.rev-stamped { background: linear-gradient(90deg, #d99b00, #ffe680); color: #1a1100; border-color: #fff5c0; }
+.rev.rev-evolutions { background: linear-gradient(90deg, #1d63dc, #ffcb05); color: #fff; border-color: #ffdf59; }
+.rev.rev-ecard { background: linear-gradient(90deg, #0b8a8f, #7ef9ff); color: #041d22; border-color: #c8ffff; }
+.rev.rev-ex-pattern { background: linear-gradient(90deg, #7048e8, #5ec2ff); color: #fff; }
+.bframe .rev {
+  position: absolute; top: 6px; left: 6px; z-index: 6;
+  font-size: 9px; font-weight: 900; letter-spacing: .4px; padding: 2px 5px;
+  border-radius: 5px; background: rgba(16,24,48,.85); color: #bfe0ff; border: 1px solid rgba(145,195,255,.5);
+  pointer-events: none;
+}
+.raw-zoom-card .rev {
+  position: absolute; top: 10px; left: 10px; z-index: 7;
+  font-size: 11px; font-weight: 900; letter-spacing: .5px; padding: 3px 8px;
+  border-radius: 7px; background: rgba(16,24,48,.88); color: #bfe0ff; border: 1px solid rgba(145,195,255,.55);
+  pointer-events: none;
+}
 
 /* ---------- Risk/Reward Volatility Pills & Live Pack Profit Badge ---------- */
 .risk-pill { font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px; }
