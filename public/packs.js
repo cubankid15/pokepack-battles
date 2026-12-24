@@ -1358,6 +1358,58 @@
     return list[Math.abs(Number(variantIdx) || 0) % list.length];
   }
 
+  // Verified TCGplayer 36-Pack Booster Box & Display product photos
+  const BOOSTER_BOX_URLS = {
+    // Scarlet & Violet Era
+    sv10: TCGP(624679),     // Destined Rivals Booster Box
+    sv9: TCGP(610931),      // Journey Together Booster Box
+    sv8pt5: TCGP(610317),   // Prismatic Evolutions Display
+    sv8: TCGP(565606),      // Surging Sparks Booster Box
+    sv7: TCGP(557354),      // Stellar Crown Booster Box
+    sv6: TCGP(543846),      // Twilight Masquerade Booster Box
+    sv5: TCGP(536225),      // Temporal Forces Booster Box
+    sv4: TCGP(512821),      // Paradox Rift Booster Box
+    sv3pt5: TCGP(513405),   // 151 Booster Bundle Display
+    sv3: TCGP(501257),      // Obsidian Flames Booster Box
+    sv2: TCGP(493975),      // Paldea Evolved Booster Box
+    // Sword & Shield Era
+    swsh12: TCGP(283389),   // Silver Tempest Booster Box
+    swsh11: TCGP(277324),   // Lost Origin Booster Box
+    swsh10: TCGP(265519),   // Astral Radiance Booster Box
+    swsh9: TCGP(256141),    // Brilliant Stars Booster Box
+    swsh8: TCGP(247654),    // Fusion Strike Booster Box
+    swsh7: TCGP(242436),    // Evolving Skies Booster Box
+    swsh6: TCGP(236258),    // Chilling Reign Booster Box
+    swsh4: TCGP(221313),    // Vivid Voltage Booster Box
+    swsh3: TCGP(216853),    // Darkness Ablaze Booster Box
+    swsh1: TCGP(206027),    // Sword & Shield Base Booster Box
+    // Sun & Moon + XY + WOTC Vintage
+    sm12: TCGP(199261),     // Cosmic Eclipse Booster Box
+    xy12: TCGP(123446),     // XY Evolutions Booster Box
+    base6: TCGP(691155),    // Legendary Collection Booster Box
+    neo1: TCGP(193335),     // Neo Genesis Booster Box
+    base5: TCGP(209437),    // Team Rocket Booster Box
+    base3: TCGP(107600),    // Fossil Booster Box
+    base2: TCGP(107598),    // Jungle Booster Box
+    base1: TCGP(185731),    // Base Set Booster Box
+  };
+
+  // Verified TCGplayer 6-Pack Booster Bundle product photos
+  const BOOSTER_BUNDLE_URLS = {
+    sv8pt5: TCGP(600518),   // Prismatic Evolutions 6-Pack Booster Bundle
+    sv8: TCGP(679564),      // Surging Sparks 6-Pack Booster Bundle
+    sv3pt5: TCGP(502000),   // 151 6-Pack Booster Bundle
+    swsh12pt5: TCGP(527562),// Crown Zenith 6-Pack Booster Bundle
+  };
+
+  function realBoosterBoxUrl(setId) {
+    return BOOSTER_BOX_URLS[String(setId || '').toLowerCase()] || '';
+  }
+
+  function realBoosterBundleUrl(setId) {
+    return BOOSTER_BUNDLE_URLS[String(setId || '').toLowerCase()] || '';
+  }
+
   // 🗓️ Weekly Community "Set of the Week" Pack-Off (synchronized 7-day schedule!)
   const WEEKLY_SETS = [
     { id: 'swsh12pt5', name: 'Crown Zenith', tagline: 'Chase the 4 Gold VSTAR Gods & Galarian Gallery!' },
@@ -1466,8 +1518,8 @@
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
-    MASTER_SET_MILESTONES, PACK_ART_URLS, WEEKLY_SETS, PLAYMATS, CARD_SLEEVES,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, realPackArtUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
+    MASTER_SET_MILESTONES, PACK_ART_URLS, BOOSTER_BOX_URLS, BOOSTER_BUNDLE_URLS, WEEKLY_SETS, PLAYMATS, CARD_SLEEVES,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, realPackArtUrl, realBoosterBoxUrl, realBoosterBundleUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
     currentFlashDeal, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
   };

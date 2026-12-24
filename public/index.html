@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8.5" />
+  <link rel="stylesheet" href="style.css?v=8.6" />
 </head>
 <body>
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
@@ -549,15 +549,18 @@
 
         <!-- Booster Box Stage -->
         <div id="boxStage">
+          <div id="boxHeroWrap" class="box-hero-card"></div>
           <div class="mode-bar" id="boxBar">
             <div id="boxSummary" class="muted">Select a set and open a 36-pack Booster Box!</div>
             <div class="mode-btns">
               <button id="buyBoxBtn" class="btn primary">Open 36-Pack Box</button>
+              <button id="buyBundleBtn" class="btn small">Open 6-Pack Bundle (8% Off)</button>
               <button id="boxRip1Btn" class="btn primary hidden">Rip 1 Pack</button>
               <button id="boxRip6Btn" class="btn hidden">Rip 6 Packs</button>
               <button id="boxRipAllBtn" class="btn green hidden">Open All Left</button>
             </div>
           </div>
+          <div id="boxTrayWrap" class="box-tray-wrap hidden"></div>
           <div id="boxStats" class="stats-grid hidden"></div>
           <div id="boxChartWrap" class="box-chart-wrap hidden"></div>
           <div id="boxLastWrap" class="hidden">
@@ -669,7 +672,15 @@
           <div id="sealedShelfGrid" class="sealed-shelf-grid" style="margin-bottom:14px"></div>
           <div id="sealedRevealWrap" class="hidden" style="margin:12px 0 16px"></div>
 
-          <h3 style="margin:0 0 8px">📈 Live Sealed Market Board</h3>
+          <div class="sealed-mkt-head">
+            <h3 style="margin:0">📈 Live Sealed Market Board</h3>
+            <div class="seg" id="sealedMarketFilter">
+              <button data-smf="featured" class="on">⭐ Featured</button>
+              <button data-smf="dips">📉 Biggest Dips</button>
+              <button data-smf="hot">🔥 Hottest Spikes</button>
+              <button data-smf="budget">💸 Under $50 Bundles</button>
+            </div>
+          </div>
           <div id="sealedMarketGrid" class="sealed-market-grid"></div>
 
           <div class="sealed-custom-bar">
@@ -680,6 +691,7 @@
             <div id="sealedCustomQuote" class="muted small" style="padding-bottom:8px"></div>
             <div class="mode-btns">
               <button id="sealedBuyPackBtn" class="btn primary small">Buy Sealed Pack</button>
+              <button id="sealedBuyBundleBtn" class="btn small">Buy 6-Pk Bundle</button>
               <button id="sealedBuyBoxBtn" class="btn green small">Buy 36-Pack Box</button>
             </div>
           </div>
@@ -1069,8 +1081,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=8.5"></script>
-  <script type="module" src="cloud.js?v=8.5"></script>
-  <script src="app.js?v=8.5"></script>
+  <script src="packs.js?v=8.6"></script>
+  <script type="module" src="cloud.js?v=8.6"></script>
+  <script src="app.js?v=8.6"></script>
 </body>
 </html>
