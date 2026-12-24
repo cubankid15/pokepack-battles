@@ -3125,4 +3125,94 @@ body.in-arena #liveBar { display: none !important; }
   box-shadow: 0 2px 6px rgba(0,0,0,.5);
 }
 
+/* 3D 36-Pack Booster Box Display Visual */
+.booster-box-3d {
+  position: relative;
+  width: 68px;
+  height: 88px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #27366f 0%, #141c3d 55%, #0e132b 100%);
+  border: 1.5px solid rgba(255,203,5,.78);
+  box-shadow: 3px 3px 0 #2b386f, 5px 5px 0 rgba(255,203,5,.28), 8px 10px 18px rgba(0,0,0,.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.bbox-header {
+  height: 26px;
+  padding: 3px 4px;
+  background: linear-gradient(180deg, rgba(255,203,5,.22), rgba(16,22,45,.9));
+  border-bottom: 1px solid rgba(255,203,5,.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bbox-logo {
+  max-width: 100%;
+  max-height: 19px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.6));
+}
+.bbox-title-fallback {
+  font-size: 8px;
+  font-weight: 900;
+  color: var(--yellow);
+  text-align: center;
+  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bbox-packs-row {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 3px 4px 0;
+  background: radial-gradient(circle at 50% 30%, rgba(255,255,255,.08), rgba(6,9,20,.85));
+  overflow: hidden;
+}
+.bbox-pack {
+  width: 24px;
+  height: 41px;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.28);
+  box-shadow: 0 2px 5px rgba(0,0,0,.65);
+  background: #1a234a;
+  flex-shrink: 0;
+}
+.bbox-pack img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bbox-pack.p1 { transform: rotate(-6deg) translateX(5px); z-index: 1; }
+.bbox-pack.p2 { transform: translateY(-2px); z-index: 3; border-color: rgba(255,203,5,.65); }
+.bbox-pack.p3 { transform: rotate(6deg) translateX(-5px); z-index: 2; }
+.bbox-base {
+  height: 16px;
+  background: linear-gradient(90deg, #e5ad00, #ffcb05, #ffe266, #e5ad00);
+  color: #101524;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: .05em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px solid rgba(255,255,255,.55);
+  z-index: 4;
+}
+.bbox-wrap-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(125deg, rgba(255,255,255,.22) 0%, transparent 32%, rgba(255,255,255,.08) 52%, transparent 72%);
+  pointer-events: none;
+  z-index: 5;
+}
+
+
 

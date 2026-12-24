@@ -1192,6 +1192,25 @@
     }
     renderSealedVaultUI_shelf(shelfGrid, items);
   }
+  function boosterBoxArtHTML(setName, logoImg, packImg) {
+    const safeName = esc(setName || 'Booster Box');
+    const packSlot = packImg
+      ? `<img src="${esc(img(packImg))}" alt="" loading="lazy" onerror="this.style.display='none'">`
+      : '<span class="bbox-pack-fallback">🃏</span>';
+    const logoSlot = logoImg
+      ? `<img class="bbox-logo" src="${esc(img(logoImg))}" alt="${safeName}" loading="lazy" onerror="this.style.display='none'">`
+      : `<span class="bbox-title-fallback">${safeName}</span>`;
+    return `<div class="booster-box-3d" title="${safeName} · 36-Pack Booster Box">
+      <div class="bbox-header">${logoSlot}</div>
+      <div class="bbox-packs-row">
+        <div class="bbox-pack p1">${packSlot}</div>
+        <div class="bbox-pack p2">${packSlot}</div>
+        <div class="bbox-pack p3">${packSlot}</div>
+      </div>
+      <div class="bbox-base"><span>36 PACKS</span></div>
+      <div class="bbox-wrap-sheen"></div>
+    </div>`;
+  }
   function renderSealedShelfCardsHTML(items) {
     return items.map((it) => {
       const q = P.sealedMarketQuote(it.setId, it.basePrice);
@@ -1201,16 +1220,17 @@
       const setObj = S.sets.find((s) => s.id === it.setId);
       const packImg = (it.setId && P.realPackArtUrl) ? P.realPackArtUrl(it.setId, 0) : '';
       const logoImg = it.logo || setObj?.images?.logo || '';
-      const artHTML = packImg
-        ? `<img class="sealed-item-art" src="${esc(img(packImg))}" alt="${esc(it.setName)} pack" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">${isBox ? '📦' : '🃏'}</div>`
-        : logoImg
-          ? `<img class="sealed-item-art is-logo" src="${esc(img(logoImg))}" alt="${esc(it.setName)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">${isBox ? '📦' : '🃏'}</div>`
-          : `<div class="sealed-item-ico">${isBox ? '📦' : '🃏'}</div>`;
+      const artHTML = isBox
+        ? boosterBoxArtHTML(it.setName, logoImg, packImg)
+        : packImg
+          ? `<img class="sealed-item-art" src="${esc(img(packImg))}" alt="${esc(it.setName)} pack" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">🃏</div>`
+          : logoImg
+            ? `<img class="sealed-item-art is-logo" src="${esc(img(logoImg))}" alt="${esc(it.setName)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">🃏</div>`
+            : '<div class="sealed-item-ico">🃏</div>';
       return `<div class="sealed-item-card ${isBox ? 'is-box' : ''}">
         <div class="sealed-item-head">
           <div class="sealed-item-art-wrap ${isBox ? 'is-box' : ''}">
             ${artHTML}
-            ${isBox ? '<span class="sealed-box-badge">36× BOX</span>' : ''}
           </div>
           <div style="min-width:0;flex:1">
             ${logoImg ? `<img class="sealed-mkt-logo" src="${esc(img(logoImg))}" alt="${esc(it.setName)}" style="margin-bottom:3px">` : ''}
