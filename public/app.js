@@ -1198,10 +1198,22 @@
       const pl = q.currentPrice - it.paid;
       const plPct = it.paid > 0 ? ((pl / it.paid) * 100) : 0;
       const isBox = it.kind === 'box';
+      const setObj = S.sets.find((s) => s.id === it.setId);
+      const packImg = (it.setId && P.realPackArtUrl) ? P.realPackArtUrl(it.setId, 0) : '';
+      const logoImg = it.logo || setObj?.images?.logo || '';
+      const artHTML = packImg
+        ? `<img class="sealed-item-art" src="${esc(img(packImg))}" alt="${esc(it.setName)} pack" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">${isBox ? '📦' : '🃏'}</div>`
+        : logoImg
+          ? `<img class="sealed-item-art is-logo" src="${esc(img(logoImg))}" alt="${esc(it.setName)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">${isBox ? '📦' : '🃏'}</div>`
+          : `<div class="sealed-item-ico">${isBox ? '📦' : '🃏'}</div>`;
       return `<div class="sealed-item-card ${isBox ? 'is-box' : ''}">
         <div class="sealed-item-head">
-          <div class="sealed-item-ico">${isBox ? '📦' : '🃏'}</div>
-          <div style="min-width:0">
+          <div class="sealed-item-art-wrap ${isBox ? 'is-box' : ''}">
+            ${artHTML}
+            ${isBox ? '<span class="sealed-box-badge">36× BOX</span>' : ''}
+          </div>
+          <div style="min-width:0;flex:1">
+            ${logoImg ? `<img class="sealed-mkt-logo" src="${esc(img(logoImg))}" alt="${esc(it.setName)}" style="margin-bottom:3px">` : ''}
             <div style="font-weight:900;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.setName)}</div>
             <div class="muted small">${isBox ? 'Sealed 36-Pack Booster Box' : 'Sealed Booster Pack'} · Paid ${money(it.paid)}</div>
           </div>
