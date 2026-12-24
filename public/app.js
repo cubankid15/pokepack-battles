@@ -441,7 +441,7 @@
     st.unlocked[id] = Date.now();
     save('ppb_achievements', st);
     showToast(`🎖️ Achievement Unlocked: ${def.emoji} ${def.title} — claim +${money(def.reward)} in Stats!`, 'win');
-    if ($('#view-stats')?.classList.contains('active')) renderAchievements();
+    if ($('#view-leaderboard')?.classList.contains('active') && !$('#view-stats')?.classList.contains('hidden')) renderAchievements();
     return true;
   }
   function claimAchievement(id) {
@@ -519,8 +519,18 @@
     const arr = load('ppb_sealed_vault', []);
     return Array.isArray(arr) ? arr : [];
   }
+  function updateSealedBadges() {
+    const n = getSealedVault().length;
+    ['#shopSealedBadge', '#binderSealedBadge'].forEach((sel) => {
+      const el = $(sel);
+      if (!el) return;
+      el.textContent = String(n);
+      el.classList.toggle('hidden', n <= 0);
+    });
+  }
   function saveSealedVault(arr) {
     save('ppb_sealed_vault', Array.isArray(arr) ? arr : []);
+    updateSealedBadges();
   }
   function sealedVaultValue() {
     return getSealedVault().reduce((sum, item) => {
@@ -600,7 +610,7 @@
     scheduleCloudSync(true);
     showToast(`${m.emoji} ${setName} ${m.tier} Set Trophy (${m.pct}%) claimed! +${money(m.reward)}`, 'win');
     if ($('#view-binder')?.classList.contains('active')) renderBinder();
-    if ($('#view-stats')?.classList.contains('active')) renderStats();
+    if ($('#view-leaderboard')?.classList.contains('active') && !$('#view-stats')?.classList.contains('hidden')) renderStats();
   }
 
   // ---------------- 📚 Era Organization & Visual Set Browser (130+ Sets) ----------------
@@ -1178,13 +1188,12 @@
     if (sumEl) {
       sumEl.innerHTML = items.length
         ? `(${items.length} held · Market <b style="color:var(--yellow)">${money(totalNow)}</b> · P/L <b style="color:${totalPL >= 0 ? 'var(--win)' : '#ff7b7b'}">${totalPL >= 0 ? '+' : '-'}${money(Math.abs(totalPL))}</b>)`
-        : '(Empty — buy a sealed Pack or Box above to start investing!)';
+        : '(Empty — buy a sealed Pack or Box below to start investing!)';
     }
-    if (!items.length) {
-      shelfGrid.innerHTML = '<div class="empty" style="grid-column:1/-1">Your Sealed Collector Shelf is empty! Buy packs or 36-pack boxes when prices dip, hold for a hype spike to sell sealed for profit, or crack them open anytime!</div>';
-      return;
-    }
-    shelfGrid.innerHTML = items.map((it) => {
+    renderSealedVaultUI_shelf(shelfGrid, items);
+  }
+  function renderSealedShelfCardsHTML(items) {
+    return items.map((it) => {
       const q = P.sealedMarketQuote(it.setId, it.basePrice);
       const pl = q.currentPrice - it.paid;
       const plPct = it.paid > 0 ? ((pl / it.paid) * 100) : 0;
@@ -1207,12 +1216,23 @@
         </div>
       </div>`;
     }).join('');
-    shelfGrid.querySelectorAll('[data-sealed-sell]').forEach((b) => {
+  }
+  function bindSealedShelfEvents(container, revealTarget = null) {
+    if (!container) return;
+    container.querySelectorAll('[data-sealed-sell]').forEach((b) => {
       b.onclick = () => sellSealedProduct(b.dataset.sealedSell);
     });
-    shelfGrid.querySelectorAll('[data-sealed-crack]').forEach((b) => {
-      b.onclick = () => crackSealedProduct(b.dataset.sealedCrack);
+    container.querySelectorAll('[data-sealed-crack]').forEach((b) => {
+      b.onclick = () => crackSealedProduct(b.dataset.sealedCrack, revealTarget);
     });
+  }
+  function renderSealedVaultUI_shelf(shelfGrid, items) {
+    if (!items.length) {
+      shelfGrid.innerHTML = '<div class="empty" style="grid-column:1/-1">Your Sealed Collector Shelf is empty! Buy packs or 36-pack boxes below when prices dip, hold for a hype spike to sell sealed for profit, or crack them open anytime!</div>';
+      return;
+    }
+    shelfGrid.innerHTML = renderSealedShelfCardsHTML(items);
+    bindSealedShelfEvents(shelfGrid, $('#sealedRevealWrap'));
   }
   function buySealedProduct(setId, kind = 'pack') {
     const set = S.sets.find((s) => s.id === setId);
@@ -1240,8 +1260,15 @@
     SFX.cash();
     recordNetWorthPoint();
     scheduleCloudSync();
-    showToast(`💼 Added sealed ${set.name} ${kind === 'box' ? '36-Pack Box' : 'Booster Pack'} to your Vault for ${money(quote.currentPrice)}!`, 'win');
+    showToast(`💼 Added ${set.name} ${kind === 'box' ? '36-Pack Box' : 'Booster Pack'} to Your Sealed Shelf (also in Binder → 💼 Sealed)!`, 'win');
     renderSealedVaultUI();
+    const shelf = $('#sealedShelfGrid');
+    if (shelf) {
+      shelf.classList.remove('shelf-pulse');
+      void shelf.offsetWidth;
+      shelf.classList.add('shelf-pulse');
+      shelf.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
   function sellSealedProduct(uid) {
     const vault = getSealedVault();
@@ -1259,13 +1286,14 @@
     scheduleCloudSync();
     showToast(`💰 Sold sealed ${item.setName} ${item.kind === 'box' ? 'Box' : 'Pack'} for ${money(quote.currentPrice)} (${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))} P/L)!`, pl >= 0 ? 'win' : 'info');
     renderSealedVaultUI();
+    if ($('#view-binder')?.classList.contains('active')) renderBinder();
   }
-  async function crackSealedProduct(uid) {
+  async function crackSealedProduct(uid, revealTarget = null) {
     const vault = getSealedVault();
     const idx = vault.findIndex((x) => x.uid === uid);
     if (idx === -1) return;
     const item = vault[idx];
-    const rev = $('#sealedRevealWrap');
+    const rev = revealTarget || $('#sealedRevealWrap');
     if (rev) {
       rev.classList.remove('hidden');
       rev.innerHTML = `<div class="empty"><span class="spinner"></span>Tearing open your sealed ${esc(item.setName)} ${item.kind === 'box' ? '36-Pack Box' : 'Booster Pack'}…</div>`;
@@ -1278,6 +1306,7 @@
       curVault.splice(curIdx, 1);
       saveSealedVault(curVault);
       renderSealedVaultUI();
+      if ($('#view-binder')?.classList.contains('active')) renderBinder();
 
       if (item.kind === 'box') {
         const packs = P.openBoosterBox(prep);
@@ -1392,21 +1421,52 @@
       o.connect(g); g.connect(c.destination);
       o.start(t); o.stop(t + dur + 0.02);
     }
+    function triggerHitFlash(tier, price) {
+      const el = $('#hitFlash');
+      if (!el) return;
+      const isSecret = tier === 'special' || price >= BIG_HIT_USD;
+      const isUltra = !isSecret && (tier === 'ultra' || tier === 'illustration');
+      if (!isSecret && !isUltra) return;
+      el.className = `hit-flash ${isSecret ? 'hit-flash--secret' : 'hit-flash--ultra'}`;
+      void el.offsetWidth;
+      el.classList.add('active');
+      clearTimeout(triggerHitFlash._t);
+      triggerHitFlash._t = setTimeout(() => { el.className = 'hit-flash hidden'; }, isSecret ? 950 : 620);
+    }
     return {
       isOn: () => enabled,
       toggle() { enabled = !enabled; save('ppb_sound', enabled); return enabled; },
       rip() {
         const c = ensure(); if (!c) return;
-        const len = Math.floor(c.sampleRate * 0.2);
+        const len = Math.floor(c.sampleRate * 0.24);
         const buf = c.createBuffer(1, len, c.sampleRate);
         const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        for (let i = 0; i < len; i++) {
+          const env = i < len * 0.18 ? (i / (len * 0.18)) : Math.pow(1 - (i - len * 0.18) / (len * 0.82), 1.3);
+          d[i] = (Math.random() * 2 - 1) * env;
+        }
         const src = c.createBufferSource(); src.buffer = buf;
-        const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1900;
-        const g = c.createGain(); g.gain.value = 0.13;
+        const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4;
+        f.frequency.setValueAtTime(1400, c.currentTime);
+        f.frequency.exponentialRampToValueAtTime(3400, c.currentTime + 0.22);
+        const g = c.createGain(); g.gain.value = 0.15;
         src.connect(f); f.connect(g); g.connect(c.destination); src.start();
+        tone(220, 0.06, 'triangle', 0.05, 0.02);
       },
-      flip() { tone(520, 0.055, 'triangle', 0.06); },
+      flip() {
+        const c = ensure();
+        if (c) {
+          const len = Math.floor(c.sampleRate * 0.055);
+          const buf = c.createBuffer(1, len, c.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+          const src = c.createBufferSource(); src.buffer = buf;
+          const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1600;
+          const g = c.createGain(); g.gain.value = 0.065;
+          src.connect(f); f.connect(g); g.connect(c.destination); src.start();
+        }
+        tone(460, 0.045, 'triangle', 0.045);
+      },
       cash() { tone(880, 0.09, 'sine', 0.06, 0); tone(1320, 0.14, 'sine', 0.06, 0.07); },
       crack() {
         const c = ensure(); if (!c) return;
@@ -1423,7 +1483,12 @@
       drama() {
         [261.6, 329.6, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.42, 'triangle', 0.085, i * 0.085));
       },
+      bigHit() {
+        triggerHitFlash('special', BIG_HIT_USD);
+        [523, 659, 784, 1047, 1318].forEach((f, i) => tone(f, 0.28, 'triangle', 0.09, i * 0.065));
+      },
       hit(tier, price) {
+        triggerHitFlash(tier, price);
         if (tier === 'special' || price >= BIG_HIT_USD) {
           [523, 659, 784, 1047, 1318].forEach((f, i) => tone(f, 0.28, 'triangle', 0.09, i * 0.065));
         } else if (tier === 'ultra' || tier === 'illustration') {
@@ -1671,7 +1736,7 @@
         renderBankroll();
         if ($('#view-binder').classList.contains('active')) renderBinder();
         if ($('#view-ladder').classList.contains('active')) renderLadder();
-        if ($('#view-stats').classList.contains('active')) renderStats();
+        if ($('#view-leaderboard')?.classList.contains('active') && !$('#view-stats')?.classList.contains('hidden')) renderStats();
       } else {
         // First time syncing this account: upload entire local binder + profile.
         Object.keys(localBinder).forEach((k) => markBinderDirty(k));
@@ -4489,7 +4554,7 @@
     }
 
     const shelf = $('#binderSetTabs');
-    if (!setList.length && S.binderFilter !== 'wishlist') {
+    if (!setList.length && S.binderFilter !== 'wishlist' && S.binderFilter !== 'sealed') {
       shelf.innerHTML = '';
       shelf.classList.add('hidden');
       $('#binderCoverGrid')?.classList.add('hidden');
@@ -4676,6 +4741,36 @@
           if (w) openZoomCard({ imgUrl: w.large || w.img, name: w.name, number: w.number, rarity: w.rarity, price: w.price, setName: w.set, source: 'Personal Chase Wishlist' });
         };
       });
+      return;
+    }
+
+    // 💼 Dedicated Sealed Product Shelf inside Binder
+    if (S.binderFilter === 'sealed') {
+      const items = getSealedVault();
+      const secWrap = $('#binderSections');
+      renderMassSellBar([], binderMap);
+      const totalPaid = items.reduce((a, x) => a + (Number(x.paid) || 0), 0);
+      const totalNow = items.reduce((a, x) => a + P.sealedMarketQuote(x.setId, x.basePrice).currentPrice, 0);
+      const totalPL = totalNow - totalPaid;
+      secWrap.innerHTML = `<div class="binder-set-sec">
+        <div class="binder-set-head">
+          <div class="bset-left">
+            <div>
+              <div class="bset-title">💼 Sealed Product Shelf (${items.length})</div>
+              <div class="bset-meta">${items.length ? `Market <b>${money(totalNow)}</b> · P/L <b style="color:${totalPL >= 0 ? 'var(--win)' : '#ff7b7b'}">${totalPL >= 0 ? '+' : '-'}${money(Math.abs(totalPL))}</b> · Sell on a market spike or Crack Open anytime!` : 'No sealed packs or 36-pack boxes held yet.'}</div>
+            </div>
+          </div>
+          <button type="button" class="btn primary small" id="binderGoSealedVaultBtn">🛒 Buy Sealed in Shop</button>
+        </div>
+        ${items.length ? `<div class="sealed-shelf-grid" id="binderSealedGrid">${renderSealedShelfCardsHTML(items)}</div>` : '<div class="empty">Your Sealed Shelf is empty! Head to <b>Shop → 💼 Sealed Vault</b> to buy sealed Booster Packs or 36-Pack Boxes.</div>'}
+        <div id="binderSealedRevealWrap" class="hidden" style="margin-top:14px"></div>
+      </div>`;
+      $('#binderGoSealedVaultBtn')?.addEventListener('click', () => {
+        switchTab('modes');
+        S.modes.sub = 'sealed';
+        renderModesUI();
+      });
+      bindSealedShelfEvents($('#binderSealedGrid'), $('#binderSealedRevealWrap'));
       return;
     }
 
@@ -5252,6 +5347,11 @@
       z.style.visibility = ''; delete z.dataset.retried; z.src = img(imgUrl);
       if (grade) { slab.textContent = `${slabLabel || ('PSA ' + grade)} SLAB`; slab.classList.remove('hidden'); }
       else slab.classList.add('hidden');
+    }
+    const gyroBtn = $('#zoomGyroBtn');
+    const can3d = !!(grade || rawHolo || revS);
+    if (gyroBtn) {
+      gyroBtn.classList.toggle('hidden', !(can3d && typeof window.DeviceOrientationEvent !== 'undefined'));
     }
     $('#zoomInfo').textContent = `${name}${number ? ' #' + number : ''}${variant ? ' · ' + variant : ''} · ${rarity || ''} · ${money(price)}${setName ? ' · ' + setName : ''}`;
     const chips = [];
@@ -7688,23 +7788,93 @@
         hoverEl = null;
       }
     });
+
+    // 📱 Mobile Gyroscope 3D Foil & Slab Tilt
+    let gyroOn = false;
+    let baseBeta = null;
+    let baseGamma = null;
+    const onOrientation = (e) => {
+      if (!gyroOn || drag) return;
+      const modal = $('#zoomModal');
+      if (!modal || modal.classList.contains('hidden')) return;
+      const target = modal.querySelector('#zoomSlabWrap .real-slab, #zoomSlabWrap .raw-zoom-card');
+      if (!target) return;
+      const b = Number(e.beta);
+      const g = Number(e.gamma);
+      if (!Number.isFinite(b) || !Number.isFinite(g)) return;
+      if (baseBeta === null) { baseBeta = b; baseGamma = g; }
+      const db = Math.max(-28, Math.min(28, b - baseBeta));
+      const dg = Math.max(-28, Math.min(28, g - baseGamma));
+      const ry = Math.max(-24, Math.min(24, dg * 0.9));
+      const rx = Math.max(-20, Math.min(20, -db * 0.75));
+      const mx = Math.max(0, Math.min(100, 50 + (dg / 28) * 45));
+      const my = Math.max(0, Math.min(100, 50 + (db / 28) * 45));
+      target.classList.add('tilting');
+      applyTilt(target, rx, ry, mx, my);
+    };
+    const gyroBtn = $('#zoomGyroBtn');
+    if (gyroBtn) {
+      gyroBtn.addEventListener('click', async () => {
+        if (gyroOn) {
+          gyroOn = false;
+          baseBeta = null; baseGamma = null;
+          window.removeEventListener('deviceorientation', onOrientation);
+          const target = $('#zoomSlabWrap')?.querySelector('.real-slab, .raw-zoom-card');
+          resetTilt(target);
+          gyroBtn.textContent = '📱 Gyro Tilt: Off';
+          gyroBtn.classList.remove('on');
+          return;
+        }
+        try {
+          if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
+            const perm = await DeviceOrientationEvent.requestPermission();
+            if (perm !== 'granted') {
+              showToast('Motion permission denied — drag card to tilt in 3D!', 'info');
+              return;
+            }
+          }
+          gyroOn = true;
+          baseBeta = null; baseGamma = null;
+          window.addEventListener('deviceorientation', onOrientation);
+          gyroBtn.textContent = '📱 Gyro Tilt: On';
+          gyroBtn.classList.add('on');
+          showToast('📱 Tilt your phone to shimmer the holo foil!', 'info');
+        } catch {
+          showToast('Gyro tilt not available on this browser — drag to tilt!', 'info');
+        }
+      });
+    }
   }
 
   // ---------------- tabs & wiring ----------------
+  function syncArenaBodyClass() {
+    const inArena = $('#view-battle')?.classList.contains('active') && !$('#arena')?.classList.contains('hidden');
+    document.body.classList.toggle('in-arena', !!inArena);
+  }
+  function setRanksSubTab(sub = 'ranks') {
+    const isStats = sub === 'stats';
+    $('#ranksSubPick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.rs === sub));
+    $('#ranksPanel')?.classList.toggle('hidden', isStats);
+    $('#view-stats')?.classList.toggle('hidden', !isStats);
+    if (isStats) renderStats();
+    else renderLeaderboardView();
+  }
   function switchTab(view) {
     S.modes.hunting = false;
     if (view !== 'modes') stopAuctionTimer();
-    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.view === view));
-    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
-    if (view === 'modes') initModesView();
-    if (view === 'binder') renderBinder();
-    if (view === 'stats') renderStats();
-    if (view === 'ladder') renderLadder();
-    if (view === 'leaderboard') renderLeaderboardView();
+    const targetView = view === 'stats' ? 'leaderboard' : view;
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.view === targetView));
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + targetView));
+    if (targetView === 'modes') initModesView();
+    if (targetView === 'binder') renderBinder();
+    if (targetView === 'ladder') renderLadder();
+    if (targetView === 'leaderboard') setRanksSubTab(view === 'stats' ? 'stats' : (S.ranksSub || 'ranks'));
+    syncArenaBodyClass();
   }
 
   function seg(id, attr, onPick) {
     const el = $(id);
+    if (!el) return;
     el.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       e.preventDefault();
@@ -7750,7 +7920,11 @@
     $('#authBannerClose').onclick = () => $('#authBanner').classList.add('hidden');
     renderBankroll();
     updateBinderBadge();
+    updateSealedBadges();
     updateDailyDot();
+    if ($('#arena') && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(syncArenaBodyClass).observe($('#arena'), { attributes: true, attributeFilter: ['class'] });
+    }
     $('#dailyBtn').onclick = openDailyModal;
     $('#dailyCloseBtn').onclick = () => $('#dailyModal').classList.add('hidden');
     $('#dailyModal').addEventListener('click', (e) => { if (e.target === $('#dailyModal')) $('#dailyModal').classList.add('hidden'); });
@@ -7759,7 +7933,14 @@
     $('#oddsCloseBtn').onclick = () => $('#oddsModal').classList.add('hidden');
     $('#oddsModal').addEventListener('click', (e) => { if (e.target === $('#oddsModal')) $('#oddsModal').classList.add('hidden'); });
     seg('#ladderSubPick', 'ls', (ls) => { S.ladderSub = ls; renderLadder(); });
+    seg('#ranksSubPick', 'rs', (rs) => { S.ranksSub = rs; setRanksSubTab(rs); });
     seg('#cupRulePick', 'cr', (cr) => { S.cupRule = cr; });
+    $('#sealedViewInBinderBtn')?.addEventListener('click', () => {
+      S.binderFilter = 'sealed';
+      S.binderShelfMode = false;
+      $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'sealed'));
+      switchTab('binder');
+    });
 
     document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.view)));
     seg('#modePick', 'm', setModeUI);

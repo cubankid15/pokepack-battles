@@ -7,11 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8.2" />
+  <link rel="stylesheet" href="style.css?v=8.3" />
 </head>
 <body>
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
   <div id="dramaOverlay" class="drama-overlay hidden" aria-hidden="true"></div>
+  <div id="hitFlash" class="hit-flash hidden" aria-hidden="true"></div>
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <header class="topbar">
@@ -50,7 +51,6 @@
       <button class="tab" data-view="ladder" role="tab"><span class="tab-ico">🏅</span><span class="tab-txt">Ladder</span></button>
       <button class="tab" data-view="binder" role="tab"><span class="tab-ico">🃏</span><span class="tab-txt">Binder</span> <span id="binderTabBadge" class="tab-badge hidden">0</span></button>
       <button class="tab" data-view="leaderboard" role="tab"><span class="tab-ico">🏆</span><span class="tab-txt">Ranks</span></button>
-      <button class="tab" data-view="stats" role="tab"><span class="tab-ico">📊</span><span class="tab-txt">Stats</span></button>
     </nav>
   </header>
 
@@ -495,15 +495,15 @@
             <h1>Card Shop — Boxes, Sealed Vault, Auctions &amp; Wheel</h1>
             <p class="muted">Rip 36-pack Booster Boxes, Hold &amp; Invest in Sealed Packs/Boxes, Chase Hunts, Mystery Slabs, Live Grail Auctions, or spin the $15 PokéWheel!</p>
           </div>
-          <div class="seg" id="subModePick">
-            <button data-sm="box" class="on">📦 36-Pack Box</button>
-            <button data-sm="sealed">💼 Sealed Vault</button>
-            <button data-sm="tradeup">🔥 Trade-Up</button>
-            <button data-sm="weekly">🗓️ Weekly</button>
-            <button data-sm="hunt">🎯 Chase Hunt</button>
-            <button data-sm="vault">🏛️ Mystery Vault</button>
-            <button data-sm="auction">🔨 Auction House</button>
-            <button data-sm="wheel">🎡 $15 Spin Wheel</button>
+          <div class="shop-mode-grid" id="subModePick">
+            <button data-sm="box" class="shop-mode-card on"><span class="sm-ico">📦</span><span class="sm-txt"><b>36-Pack Box</b><small>Full box rip</small></span></button>
+            <button data-sm="sealed" class="shop-mode-card"><span class="sm-ico">💼</span><span class="sm-txt"><b>Sealed Vault <span id="shopSealedBadge" class="mini-count hidden">0</span></b><small>Hold &amp; flip</small></span></button>
+            <button data-sm="tradeup" class="shop-mode-card"><span class="sm-ico">🔥</span><span class="sm-txt"><b>Trade-Up</b><small>3–5 → 1 hit</small></span></button>
+            <button data-sm="weekly" class="shop-mode-card"><span class="sm-ico">🗓️</span><span class="sm-txt"><b>Weekly</b><small>Pack-Off</small></span></button>
+            <button data-sm="hunt" class="shop-mode-card"><span class="sm-ico">🎯</span><span class="sm-txt"><b>Chase Hunt</b><small>Snipe a grail</small></span></button>
+            <button data-sm="vault" class="shop-mode-card"><span class="sm-ico">🏛️</span><span class="sm-txt"><b>Mystery Vault</b><small>Graded slabs</small></span></button>
+            <button data-sm="auction" class="shop-mode-card"><span class="sm-ico">🔨</span><span class="sm-txt"><b>Auction House</b><small>Live bidding</small></span></button>
+            <button data-sm="wheel" class="shop-mode-card"><span class="sm-ico">🎡</span><span class="sm-txt"><b>$15 Spin Wheel</b><small>Instant roll</small></span></button>
           </div>
         </div>
 
@@ -654,13 +654,20 @@
           <div class="sealed-head-bar">
             <div>
               <h2 style="margin:0 0 3px">💼 Sealed Collector Vault — Hold &amp; Invest or Rip Later</h2>
-              <div class="muted small">Buy sealed Booster Packs or 36-Pack Boxes on the dip, watch the live 3-minute market tick (<b>-12% to +35%</b>), then <b>Sell Sealed</b> for profit or <b>Crack Open</b> anytime!</div>
+              <div class="muted small">Buy sealed Booster Packs or 36-Pack Boxes on the dip, watch the live 3-minute market tick (<b>-12% to +35%</b>), then <b>Sell Sealed</b> for profit or <b>Crack Open</b> anytime! Also viewable in <b>Binder → 💼 Sealed</b>.</div>
             </div>
             <div style="text-align:right">
               <div class="k">Next Market Tick</div>
               <b id="sealedTickCountdown" style="font-size:18px;color:var(--yellow)">3:00</b>
             </div>
           </div>
+
+          <div class="modes-head" style="margin:4px 0 8px" id="sealedShelfAnchor">
+            <h3 style="margin:0">🗄️ Your Held Sealed Shelf <span id="sealedShelfSummary" class="muted small" style="font-weight:600;margin-left:6px"></span></h3>
+            <button id="sealedViewInBinderBtn" type="button" class="btn ghost small">🃏 View in Binder</button>
+          </div>
+          <div id="sealedShelfGrid" class="sealed-shelf-grid" style="margin-bottom:14px"></div>
+          <div id="sealedRevealWrap" class="hidden" style="margin:12px 0 16px"></div>
 
           <h3 style="margin:0 0 8px">📈 Live Sealed Market Board</h3>
           <div id="sealedMarketGrid" class="sealed-market-grid"></div>
@@ -676,12 +683,6 @@
               <button id="sealedBuyBoxBtn" class="btn green small">Buy 36-Pack Box</button>
             </div>
           </div>
-
-          <div class="modes-head" style="margin-bottom:8px">
-            <h3 style="margin:0">🗄️ Your Held Sealed Shelf <span id="sealedShelfSummary" class="muted small" style="font-weight:600;margin-left:6px"></span></h3>
-          </div>
-          <div id="sealedShelfGrid" class="sealed-shelf-grid"></div>
-          <div id="sealedRevealWrap" class="hidden" style="margin-top:14px"></div>
         </div>
 
         <!-- 🔥 Card Shop Trade-Up Machine Stage -->
@@ -782,6 +783,7 @@
               <button data-bf="graded">Slabs</button>
               <button data-bf="raw">Raw</button>
               <button data-bf="wishlist">⭐ Wishlist</button>
+              <button data-bf="sealed">💼 Sealed <span id="binderSealedBadge" class="mini-count hidden">0</span></button>
             </div>
             <select id="binderSort">
               <option value="value">Sort: Value</option>
@@ -808,16 +810,23 @@
       </div>
     </section>
 
-    <!-- ================= LEADERBOARD VIEW ================= -->
+    <!-- ================= LEADERBOARD & STATS HUB ================= -->
     <section id="view-leaderboard" class="view">
       <div class="panel">
-        <div class="lb-head">
-          <div>
-            <h1>Global Leaderboard</h1>
-            <p class="muted">Tap any trainer to open their <b>3D Display Case &amp; Profile Showcase</b>! Sign in with Google to save &amp; compete live.</p>
+        <div class="ranks-hub-nav">
+          <div class="seg" id="ranksSubPick">
+            <button data-rs="ranks" class="on">🏆 Global Ranks</button>
+            <button data-rs="stats">📊 My Stats &amp; Pop Report</button>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <button id="lbMyProfileBtn" class="btn small">🏆 My Profile</button>
+          <button id="lbMyProfileBtn" class="btn small">🏆 My Profile</button>
+        </div>
+
+        <div id="ranksPanel">
+          <div class="lb-head">
+            <div>
+              <h1>Global Leaderboard</h1>
+              <p class="muted">Tap any trainer to open their <b>3D Display Case &amp; Profile Showcase</b>! Sign in with Google to save &amp; compete live.</p>
+            </div>
             <div class="seg" id="lbMetric">
               <button data-k="netWorth" class="on">Net Worth</button>
               <button data-k="bestPullPrice">Biggest Pull</button>
@@ -825,47 +834,44 @@
               <button data-k="wins">Wins</button>
             </div>
           </div>
+          <div id="lbGate" class="lb-gate hidden">
+            <p class="muted">Sign in with Google to view live rankings and sync your collection across phone &amp; desktop.</p>
+            <button id="lbSignInBtn" class="btn primary">Sign in with Google</button>
+          </div>
+          <div id="lbList" class="lb-list"></div>
         </div>
-        <div id="lbGate" class="lb-gate hidden">
-          <p class="muted">Sign in with Google to view live rankings and sync your collection across phone &amp; desktop.</p>
-          <button id="lbSignInBtn" class="btn primary">Sign in with Google</button>
-        </div>
-        <div id="lbList" class="lb-list"></div>
-      </div>
-    </section>
 
-    <!-- ================= STATS VIEW ================= -->
-    <section id="view-stats" class="view">
-      <div class="panel">
-        <h1>Stats, Cosmetics, Pop Report &amp; Hit Feed</h1>
-        <div id="statsGrid" class="stats-grid"></div>
-        <div id="xpCosmeticsWrap" class="xp-card"></div>
-        <div id="netWorthChartWrap" class="box-chart-wrap hidden"></div>
-        <div id="masterTrophiesWrap" style="margin-top:16px">
-          <div class="ach-head">
-            <h2 style="margin:0 0 8px">🏅 Master Set Trophies</h2>
-            <span class="muted small">Claim cash milestones at 25%, 50%, 75%, and 100% in your Set Binders</span>
+        <div id="view-stats" class="ranks-subpanel hidden">
+          <h1>Stats, Cosmetics, Pop Report &amp; Hit Feed</h1>
+          <div id="statsGrid" class="stats-grid"></div>
+          <div id="xpCosmeticsWrap" class="xp-card"></div>
+          <div id="netWorthChartWrap" class="box-chart-wrap hidden"></div>
+          <div id="masterTrophiesWrap" style="margin-top:16px">
+            <div class="ach-head">
+              <h2 style="margin:0 0 8px">🏅 Master Set Trophies</h2>
+              <span class="muted small">Claim cash milestones at 25%, 50%, 75%, and 100% in your Set Binders</span>
+            </div>
+            <div id="masterTrophiesGrid" class="trophy-shelf"></div>
           </div>
-          <div id="masterTrophiesGrid" class="trophy-shelf"></div>
-        </div>
-        <div id="popReportWrap" style="margin-top:18px">
-          <div class="ach-head">
-            <h2 style="margin:0 0 6px">🏆 Global Graded Pop Report &amp; POP 1 Hall of Fame</h2>
-            <button id="popReportRefreshBtn" class="btn ghost small">↻ Refresh Pop Report</button>
+          <div id="popReportWrap" style="margin-top:18px">
+            <div class="ach-head">
+              <h2 style="margin:0 0 6px">🏆 Global Graded Pop Report &amp; POP 1 Hall of Fame</h2>
+              <button id="popReportRefreshBtn" class="btn ghost small">↻ Refresh Pop Report</button>
+            </div>
+            <div id="popReportSummary" class="muted small" style="margin-bottom:6px"></div>
+            <div id="popReportGrid" class="pop-grid"></div>
           </div>
-          <div id="popReportSummary" class="muted small" style="margin-bottom:6px"></div>
-          <div id="popReportGrid" class="pop-grid"></div>
+          <div class="ach-head">
+            <h2 style="margin:18px 0 8px">🎖️ Collector Achievements &amp; Titles</h2>
+            <div id="equippedTitleBadge" class="muted small"></div>
+          </div>
+          <div id="achievementsGrid" class="ach-grid"></div>
+          <h2>🔥 Personal Hit Feed (Last 50 Big Pulls)</h2>
+          <div id="hitFeed" class="hit-feed"></div>
+          <h2>Recent battles</h2>
+          <div id="history" class="history"></div>
+          <button id="resetStats" class="btn ghost small">Reset stats</button>
         </div>
-        <div class="ach-head">
-          <h2 style="margin:18px 0 8px">🎖️ Collector Achievements &amp; Titles</h2>
-          <div id="equippedTitleBadge" class="muted small"></div>
-        </div>
-        <div id="achievementsGrid" class="ach-grid"></div>
-        <h2>🔥 Personal Hit Feed (Last 50 Big Pulls)</h2>
-        <div id="hitFeed" class="hit-feed"></div>
-        <h2>Recent battles</h2>
-        <div id="history" class="history"></div>
-        <button id="resetStats" class="btn ghost small">Reset stats</button>
       </div>
     </section>
   </main>
@@ -1044,7 +1050,10 @@
     <div class="zoom" id="zoomBox">
       <div id="zoomSlab" class="zoom-slab hidden"></div>
       <div id="zoomSlabWrap" class="hidden"></div>
-      <div id="zoomTiltHint" class="tilt-hint hidden">👆 Drag to turn in 3D</div>
+      <div class="tilt-row">
+        <div id="zoomTiltHint" class="tilt-hint hidden">👆 Drag to turn in 3D</div>
+        <button id="zoomGyroBtn" type="button" class="btn xs ghost hidden" title="Tilt your phone to shimmer holo foil in 3D">📱 Gyro Tilt: Off</button>
+      </div>
       <img id="zoomImg" alt="" />
       <div id="zoomInfo" class="zoom-info"></div>
       <div id="zoomPrices" class="zoom-prices"></div>
@@ -1060,8 +1069,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=8.2"></script>
-  <script type="module" src="cloud.js?v=8.2"></script>
-  <script src="app.js?v=8.2"></script>
+  <script src="packs.js?v=8.3"></script>
+  <script type="module" src="cloud.js?v=8.3"></script>
+  <script src="app.js?v=8.3"></script>
 </body>
 </html>
