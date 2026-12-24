@@ -5102,7 +5102,7 @@
           if (r) openPublicProfile(r);
         };
       });
-      $('#lbList').querySelectorAll('.lb-best-pull').forEach((el) => {
+      $('#lbList').querySelectorAll('.lb-best-pull[data-lb-idx]').forEach((el) => {
         el.onclick = (ev) => {
           ev.stopPropagation();
           const r = rows[+el.dataset.lbIdx];

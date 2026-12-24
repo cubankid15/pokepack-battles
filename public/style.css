@@ -252,16 +252,17 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .cost-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: var(--bg2); border: 1px solid var(--panel-b); border-radius: 11px; padding: 9px 12px; margin: 8px 0; }
 
 /* ---------- setup & top chases ---------- */
-.setup { display: grid; grid-template-columns: minmax(0, 455px) 1fr; gap: 28px; align-items: start; }
+.setup { display: grid; grid-template-columns: minmax(0, 405px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.setup-left { min-width: 0; }
 .setup-right { display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
 .logo-wrap { width: 100%; max-width: 420px; height: 138px; display: flex; align-items: center; justify-content: center; }
 .logo-wrap img { max-width: 100%; max-height: 100%; filter: drop-shadow(0 10px 26px rgba(0,0,0,.65)); }
-.set-info { display: grid; grid-template-columns: repeat(3, minmax(110px, 1fr)); gap: 10px; width: 100%; max-width: 480px; text-align: center; }
+.set-info { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 480px; text-align: center; }
 .set-info > div {
   background: rgba(17,22,44,.82); border: 1px solid var(--panel-b); border-radius: 12px; padding: 10px 12px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05); min-width: 0;
 }
-.set-info .v { font-size: 20px; font-weight: 700; margin-top: 2px; color: var(--text); }
+.set-info .v { font-size: 20px; font-weight: 700; margin-top: 2px; color: var(--text); overflow-wrap: anywhere; }
 
 .chases-wrap {
   width: 100%; background: rgba(14,19,38,.86); border: 1px solid rgba(60,74,142,.6);
@@ -355,7 +356,7 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .lcard-reward { font-size: 13px; color: var(--win); font-weight: 800; }
 
 /* ---------- arena ---------- */
-.scoreboard { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px 16px; padding: 14px 20px; position: sticky; top: 62px; z-index: 10; backdrop-filter: blur(14px); }
+.scoreboard { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px 16px; padding: 14px 20px; position: sticky; top: 62px; z-index: 10; backdrop-filter: blur(14px); }
 .score-meter { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 5px; padding-top: 4px; }
 .meter-track {
   display: flex; width: 100%; height: 9px; border-radius: 999px; overflow: hidden;
@@ -375,11 +376,12 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 .meter-diff.lead-you { color: var(--win); }
 .meter-diff.lead-cpu { color: #ff7b89; }
 
+.side-score { min-width: 0; }
 .side-score .who { font-size: 12px; text-transform: uppercase; letter-spacing: 1.1px; font-weight: 800; }
 .side-score.you .who { color: var(--you); }
 .side-score.cpu { text-align: right; }
 .side-score.cpu .who { color: var(--cpu); }
-.side-score .total { font-size: 36px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.08; }
+.side-score .total { font-size: 36px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.08; overflow-wrap: anywhere; }
 .side-score.leading .total { color: var(--win); text-shadow: 0 0 22px rgba(50,220,134,.48); }
 .luck { font-size: 13px; color: var(--muted); min-height: 18px; }
 .luck .up { color: var(--win); font-weight: 700; }
@@ -2359,9 +2361,9 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   border: 0 !important; background: transparent !important; box-shadow: none !important;
   border-radius: 0 !important;
 }
-.live-bar .flash-ticker { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.live-bar .flash-ticker::-webkit-scrollbar { display: none; }
-.live-bar .ft-items { flex-wrap: nowrap; }
+.live-bar .flash-ticker { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; overflow: hidden; }
+.live-bar .ft-items { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.live-bar .ft-items::-webkit-scrollbar { display: none; }
 .live-bar .ft-chip { white-space: nowrap; flex-shrink: 0; padding: 3px 9px; font-size: 11.5px; }
 .live-bar .ft-timer { white-space: nowrap; flex-shrink: 0; font-size: 11px; }
 .live-bar .hit-ticker-badge { display: none; }
@@ -2605,16 +2607,45 @@ body[data-sleeve="masterball"] .card .face.back {
    Placed at end of stylesheet so all base rules cascade cleanly
    ===================================================================== */
 
+@media (max-width: 960px) {
+  .setup { grid-template-columns: 1fr; gap: 18px; }
+  .setup-right { order: -1; }
+
+  /* Compact 2-row Live Deals / Hits bar across 320px–960px with zero pill cutoff or timer overflow */
+  .live-bar { position: relative; flex-wrap: wrap; padding: 6px 8px; gap: 6px 8px; margin-bottom: 10px; }
+  .live-bar-tabs { gap: 4px; }
+  .lb-tab { padding: 4px 8px; font-size: 11px; }
+  .live-bar .flash-ticker,
+  .live-bar .hit-ticker { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; }
+  .live-bar .flash-ticker { flex-wrap: wrap; gap: 5px 6px; overflow: hidden; }
+  .live-bar .ft-items {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 5px; flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-x: visible;
+  }
+  .live-bar .ft-chip {
+    display: block; flex: 0 1 auto; min-width: 0; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 4px 9px; font-size: 11.5px;
+  }
+  .live-bar .ft-timer {
+    position: absolute; top: 10px; right: 10px;
+    margin: 0; font-size: 11px; line-height: 14px;
+  }
+  .live-bar .hit-ticker { overflow: hidden; }
+  .live-bar .hit-ticker-track { overflow-x: auto; min-width: 0; max-width: 100%; }
+}
+
 @media (max-width: 860px) {
   :root { --card-w: 92px; }
   body { background-attachment: scroll; font-size: 15px; }
   .panel { padding: 14px; border-radius: 16px; }
 
-  /* Native app-style sticky bottom navigation bar */
-  main { padding: 10px 10px calc(86px + env(safe-area-inset-bottom)); }
+  /* Native app-style sticky bottom navigation bar & full footer clearance */
+  main { padding: 10px 10px 18px; }
+  .foot { padding: 14px 16px calc(76px + env(safe-area-inset-bottom)); }
   .toast-stack { bottom: calc(74px + env(safe-area-inset-bottom)); right: 10px; }
 
-  /* Fluid single-row tablet header (681px–860px) with visible Lv.X badge */
+  /* Fluid single-row tablet header (741px–860px) with visible Lv.X badge */
   .topbar {
     padding: max(7px, env(safe-area-inset-top)) 10px 7px;
     gap: 6px;
@@ -2634,7 +2665,7 @@ body[data-sleeve="masterball"] .card .face.back {
   .topbar .btn.small, .topbar .btn.xs { min-height: 30px; padding: 5px 9px; font-size: 11.5px; border-radius: 8px; }
   .icon-btn { width: 32px; height: 32px; font-size: 14px; }
 
-  /* Sticky bottom tabs & opaque non-overlapping Binder count badge */
+  /* Sticky bottom tabs & opaque zero-overlap Binder count badge */
   .tabs {
     position: fixed;
     top: auto;
@@ -2656,20 +2687,33 @@ body[data-sleeve="masterball"] .card .face.back {
     flex: 1 1 0;
     min-width: 0;
     flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
     gap: 2px;
-    padding: 8px 2px 3px;
-    min-height: 48px;
+    padding: 15px 2px 3px;
+    min-height: 49px;
     font-size: 10.5px;
     border-radius: 10px;
     position: relative;
-    justify-content: center;
   }
-  .tab .tab-ico { font-size: 18px; line-height: 1; }
+  .tab .tab-ico {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    font-size: 17px;
+    line-height: 1;
+  }
   .tab .tab-txt { font-size: 10px; font-weight: 800; line-height: 1.1; }
   .tab .tab-badge {
     position: absolute;
-    top: 1px; right: 2px;
-    font-size: 8.5px; line-height: 13px; padding: 0 4px;
+    top: 0; right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 13px;
+    box-sizing: border-box;
+    font-size: 8px; line-height: 11px; padding: 0 3.5px;
     background: #282106; color: var(--yellow);
     border: 1px solid rgba(255,203,5,.82);
     box-shadow: 0 2px 6px rgba(0,0,0,.68);
@@ -2678,29 +2722,6 @@ body[data-sleeve="masterball"] .card .face.back {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
-  /* Compact 2-row Live Deals / Hits bar with zero pill cutoff or orphan timer row */
-  .live-bar { position: relative; flex-wrap: wrap; padding: 6px 8px; gap: 6px 8px; margin-bottom: 10px; }
-  .live-bar-tabs { gap: 4px; }
-  .lb-tab { padding: 4px 8px; font-size: 11px; }
-  .live-bar .flash-ticker,
-  .live-bar .hit-ticker { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; }
-  .live-bar .flash-ticker { flex-wrap: wrap; gap: 5px 6px; overflow: hidden; }
-  .live-bar .ft-items {
-    display: flex; flex-wrap: wrap; align-items: center;
-    gap: 5px; flex: 1 1 auto; min-width: 0; max-width: 100%;
-  }
-  .live-bar .ft-chip {
-    display: block; flex: 0 1 auto; min-width: 0; max-width: 100%;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding: 4px 9px; font-size: 11.5px;
-  }
-  .live-bar .ft-timer {
-    position: absolute; top: 10px; right: 10px;
-    margin: 0; font-size: 11px; line-height: 14px;
-  }
-  .live-bar .hit-ticker { overflow: hidden; }
-  .live-bar .hit-ticker-track { overflow-x: auto; min-width: 0; max-width: 100%; }
 
   /* Restored PokéPack 8.0 & God Pack mobile grids */
   .binder-cover-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
@@ -2740,15 +2761,16 @@ body[data-sleeve="masterball"] .card .face.back {
   .chases-grid.expanded { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-x: visible; }
   .chase-card:hover { transform: none; }
 
-  /* Unstick scoreboard on mobile so it never covers the pack/stack */
+  /* Unstick scoreboard on mobile & clamp 6-7 digit pack totals inside 320px+ columns */
   .scoreboard {
     position: static;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     padding: 12px;
     gap: 10px;
   }
-  .scoreboard .mid { grid-column: 1 / -1; order: 3; }
-  .side-score .total { font-size: 24px; }
+  .scoreboard .mid { grid-column: 1 / -1; order: 3; min-width: 0; }
+  .side-score { min-width: 0; }
+  .side-score .total { font-size: clamp(16px, 5.4vw, 24px); overflow-wrap: anywhere; }
   .controls { gap: 6px; }
   .controls .btn { flex: 1 1 auto; }
 
@@ -2809,8 +2831,8 @@ body[data-sleeve="masterball"] .card .face.back {
   .gm-price.show { font-size: 14px; }
 }
 
-/* Dedicated 2-row Mobile CSS Grid HUD for all phones (<= 680px) */
-@media (max-width: 680px) {
+/* Dedicated 2-row Mobile CSS Grid HUD for phones & compact tablets (<= 740px) */
+@media (max-width: 740px) {
   .topbar {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -2883,8 +2905,12 @@ body[data-sleeve="masterball"] .card .face.back {
   .daily-btn { padding: 3px 7px; font-size: 11px; }
   .topbar .btn.small, .topbar .btn.xs { padding: 4px 7px; font-size: 11px; min-height: 28px; }
   .icon-btn { width: 28px; height: 28px; font-size: 13px; }
-  .tab .tab-ico { font-size: 17px; }
+  .tab .tab-ico { font-size: 16px; height: 17px; }
   .auction-bid-btns { gap: 5px; }
   .auction-bid-btns .btn { font-size: 11px; padding: 6px 3px; }
 }
 
+/* Reclaim vertical viewport height when scrolling on phones in landscape */
+@media (max-height: 480px) and (orientation: landscape) {
+  .topbar { position: static; }
+}
