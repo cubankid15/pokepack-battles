@@ -4431,6 +4431,335 @@
     return { slab, variantStr };
   }
 
+  let activeGodRollCleanup = null;
+
+  function mountGodPackSlowRoll(containerEl, { pulls, setName, label, ticketCost = 0 }) {
+    if (!containerEl || !pulls?.length) return;
+    if (activeGodRollCleanup) { try { activeGodRollCleanup(); } catch {} activeGodRollCleanup = null; }
+
+    containerEl.classList.remove('hidden');
+    preloadPulls(pulls).catch(() => {});
+
+    let idx = 0;
+    let curFlipped = false;
+    let busy = false;
+    let autoOn = false;
+    let autoTimer = null;
+    let revealedCount = 0;
+    let runningTotal = 0;
+    let done = false;
+
+    const clearAuto = () => {
+      if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    };
+    activeGodRollCleanup = () => { autoOn = false; clearAuto(); };
+
+    const foilMetaFor = (p) => {
+      const hc = holoTierClass(p.price, p.tier, !!p.reverse, setName);
+      const rs = p.reverse ? resolveRevStyle(p, setName) : null;
+      const cls = hc || (rs ? `rev-foil rev-${esc(rs.id)}` : '');
+      return { cls, rs };
+    };
+
+    const trayCardHTML = (p, i) => {
+      const { cls, rs } = foilMetaFor(p);
+      return `<div class="daily-pull-item god-tray-item ${cls ? 'foil-tilt ' + cls : ''}" data-gp="${i}">
+        ${rs ? revOverlayHTML(rs) : ''}
+        <img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}">
+        <div class="dp-p">${money(p.price)}</div>
+      </div>`;
+    };
+
+    containerEl.innerHTML = `
+      <div class="panel god-stage-panel" id="godStagePanel">
+        <div class="god-hud">
+          <div>
+            <div class="k" style="color:var(--yellow)">${esc(label || '✨ GOD PACK')} — ${esc(setName)}</div>
+            <div class="muted small" id="godHudSub">Slide down to slow-peel or tap each card 1-by-1 — biggest chase is saved for last!</div>
+          </div>
+          <div class="god-hud-stats">
+            <span class="god-running-val" id="godRunningVal">$0.00</span>
+            <span class="grade-delta" id="godProfitPill" style="margin:0">${ticketCost > 0 ? `vs ${money(ticketCost)} ticket` : 'JACKPOT!'}</span>
+          </div>
+        </div>
+        <div class="god-spotlight" id="godSpotlight">
+          <div class="god-burst-ring" id="godBurstRing"></div>
+          <div class="god-step-pill" id="godStepPill">Card 1 / ${pulls.length}</div>
+          <div class="god-card-stage entering" id="godCardStage"></div>
+          <div class="god-caption" id="godCaption"></div>
+          <div class="god-controls">
+            <button type="button" class="btn primary" id="godMainBtn">👆 Flip Card 1 / ${pulls.length}</button>
+            <button type="button" class="btn" id="godAutoBtn">🎬 Auto Slow-Roll</button>
+            <button type="button" class="btn ghost small" id="godSkipBtn">⚡ Reveal All</button>
+          </div>
+        </div>
+        <div class="daily-pulls" id="godTray"></div>
+      </div>`;
+
+    const panelEl = containerEl.querySelector('#godStagePanel');
+    const spotlightEl = containerEl.querySelector('#godSpotlight');
+    const ringEl = containerEl.querySelector('#godBurstRing');
+    const stepPill = containerEl.querySelector('#godStepPill');
+    const cardStage = containerEl.querySelector('#godCardStage');
+    const captionEl = containerEl.querySelector('#godCaption');
+    const mainBtn = containerEl.querySelector('#godMainBtn');
+    const autoBtn = containerEl.querySelector('#godAutoBtn');
+    const skipBtn = containerEl.querySelector('#godSkipBtn');
+    const runValEl = containerEl.querySelector('#godRunningVal');
+    const profitPill = containerEl.querySelector('#godProfitPill');
+    const trayEl = containerEl.querySelector('#godTray');
+
+    const updateHud = () => {
+      runValEl.textContent = money(runningTotal);
+      if (ticketCost > 0) {
+        const diff = runningTotal - ticketCost;
+        profitPill.className = `grade-delta ${diff >= 0 ? 'up' : 'down'}`;
+        profitPill.textContent = `${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))} vs ${money(ticketCost)} ticket`;
+      } else {
+        profitPill.className = 'grade-delta up';
+        profitPill.textContent = `FREE WHEEL JACKPOT!`;
+      }
+    };
+
+    const appendToTray = (i) => {
+      if (trayEl.querySelector(`[data-gp="${i}"]`)) return;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = trayCardHTML(pulls[i], i);
+      const item = tmp.firstElementChild;
+      item.onclick = () => openZoomPull(pulls[i], setName);
+      trayEl.appendChild(item);
+    };
+
+    const fireBurstFX = (p, isFinal) => {
+      const isMega = isFinal || p.price >= 50 || p.tier === 'special';
+      const isBig = isMega || p.price >= 20 || idx >= pulls.length - 3;
+
+      // Shockwave ring
+      ringEl.classList.remove('fire', 'mega');
+      void ringEl.offsetWidth;
+      if (isMega) ringEl.classList.add('mega');
+      ringEl.classList.add('fire');
+
+      // Floating +$XX.XX price pop
+      const fp = document.createElement('div');
+      fp.className = `god-float-price${isMega ? ' mega' : ''}`;
+      fp.textContent = `+${money(p.price)}${isFinal ? ' 👑' : ''}`;
+      spotlightEl.appendChild(fp);
+      setTimeout(() => fp.remove(), 1200);
+
+      // Escalating sound, screen-shake, and confetti!
+      if (isFinal) {
+        panelEl.classList.remove('god-shake');
+        void panelEl.offsetWidth;
+        panelEl.classList.add('god-shake');
+        triggerDramaReveal();
+        Confetti.burst(150);
+        SFX.cash();
+        vibrate([45, 35, 70]);
+      } else if (isMega) {
+        panelEl.classList.remove('god-shake');
+        void panelEl.offsetWidth;
+        panelEl.classList.add('god-shake');
+        Confetti.burst(85);
+        SFX.hit('special', p.price);
+        vibrate(35);
+      } else if (isBig) {
+        Confetti.burst(55);
+        SFX.hit('illustration', p.price);
+        vibrate(20);
+      } else {
+        Confetti.burst(26);
+        SFX.hit('ultra', p.price);
+      }
+    };
+
+    const finishGodRoll = () => {
+      done = true;
+      autoOn = false;
+      clearAuto();
+      const totalVal = pulls.reduce((a, p) => a + p.price, 0);
+      runningTotal = totalVal;
+      updateHud();
+      const profit = totalVal - ticketCost;
+      spotlightEl.innerHTML = `
+        <div class="god-step-pill is-final" style="margin-bottom:8px">🏆 GOD PACK COMPLETE!</div>
+        <div style="font-family:var(--font-display);font-size:30px;font-weight:900;color:var(--win)">${money(totalVal)}</div>
+        <div class="muted small" style="margin-top:4px;text-align:center">
+          All ${pulls.length} hits added to your Binder! Tap any card below to inspect &amp; tilt its foil.
+        </div>`;
+      spotlightEl.style.minHeight = '126px';
+      showToast(
+        `✨ ${setName} GOD PACK complete: ${money(totalVal)}${ticketCost > 0 ? ` (${profit >= 0 ? '+' : '-'}${money(Math.abs(profit))})` : ''}!`,
+        profit >= 0 || !ticketCost ? 'win' : 'info'
+      );
+    };
+
+    const renderActiveCard = () => {
+      if (idx >= pulls.length) { finishGodRoll(); return; }
+      const p = pulls[idx];
+      const isFinal = idx === pulls.length - 1;
+      const { cls, rs } = foilMetaFor(p);
+      curFlipped = false;
+
+      stepPill.textContent = isFinal
+        ? `★ CARD ${idx + 1} / ${pulls.length} — FINAL MONSTER CHASE!`
+        : `Card ${idx + 1} / ${pulls.length}`;
+      stepPill.classList.toggle('is-final', isFinal);
+
+      cardStage.className = `god-card-stage entering${isFinal ? ' is-final' : ''}`;
+      cardStage.style.removeProperty('--peel');
+      cardStage.innerHTML = `
+        <div class="god-flip-card" id="godFlipCard">
+          <div class="god-peel-under"><img src="${img(p.card.images?.large || p.card.images?.small)}" alt=""></div>
+          <div class="god-face back">
+            <span class="hit-badge">${isFinal ? '👑 FINAL CHASE · SLIDE TO PEEL' : '✨ SLIDE OR TAP TO FLIP'}</span>
+          </div>
+          <div class="god-face front ${cls ? 'foil-tilt ' + cls : ''}">
+            ${rs ? revOverlayHTML(rs) : ''}
+            <img class="cimg" src="${img(p.card.images?.large || p.card.images?.small)}" alt="${esc(p.card.name)}">
+          </div>
+        </div>`;
+      captionEl.innerHTML = `<span class="muted small">${isFinal ? 'Slow-peel the top edge or tap to reveal the #1 card!' : 'Slide down to slow-peel or tap to flip!'}</span>`;
+      mainBtn.textContent = isFinal ? '👑 Flip FINAL Chase Card!' : `👆 Flip Card ${idx + 1} / ${pulls.length}`;
+      mainBtn.disabled = false;
+
+      if (autoOn) {
+        clearAuto();
+        autoTimer = setTimeout(() => { if (autoOn && !curFlipped && !done) flipCurrentCard(); }, isFinal ? 1050 : 620);
+      }
+    };
+
+    const flipCurrentCard = () => {
+      if (done || busy || curFlipped || idx >= pulls.length) return;
+      curFlipped = true;
+      const p = pulls[idx];
+      const isFinal = idx === pulls.length - 1;
+      const flipEl = cardStage.querySelector('#godFlipCard');
+      cardStage.classList.remove('peeling-slow', 'entering');
+      cardStage.style.removeProperty('--peel');
+      cardStage.querySelector('.god-peel-under')?.remove();
+      if (flipEl) {
+        flipEl.classList.add('flipped');
+        setTimeout(() => flipEl.classList.add('hit-pop'), 260);
+      }
+
+      runningTotal = +(runningTotal + p.price).toFixed(2);
+      revealedCount++;
+      updateHud();
+      fireBurstFX(p, isFinal);
+
+      captionEl.innerHTML = `
+        <div class="god-caption-name">${esc(p.card.name)} <span style="color:var(--win)">${money(p.price)}</span></div>
+        <div class="muted small">${esc(p.variant || p.card.rarity || '')} · <button type="button" class="btn ghost xs" id="godZoomCurBtn">🔍 Inspect</button></div>`;
+      captionEl.querySelector('#godZoomCurBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openZoomPull(p, setName);
+      });
+
+      mainBtn.textContent = isFinal
+        ? '🏆 Finish & View All Pulls'
+        : `✨ Pull Next Card (${idx + 2} / ${pulls.length}) →`;
+
+      if (autoOn) {
+        clearAuto();
+        const holdMs = isFinal ? 2200 : (p.price >= 30 ? 1750 : 1250);
+        autoTimer = setTimeout(() => { if (autoOn && curFlipped && !done) advanceToNextCard(); }, holdMs);
+      }
+    };
+
+    const advanceToNextCard = () => {
+      if (done || busy || !curFlipped) return;
+      busy = true;
+      clearAuto();
+      const finishedIdx = idx;
+      cardStage.classList.add('leaving');
+      setTimeout(() => {
+        appendToTray(finishedIdx);
+        idx++;
+        busy = false;
+        if (idx >= pulls.length) finishGodRoll();
+        else renderActiveCard();
+      }, 230);
+    };
+
+    const revealAllNow = () => {
+      if (done) return;
+      clearAuto();
+      autoOn = false;
+      for (let i = 0; i < pulls.length; i++) appendToTray(i);
+      triggerDramaReveal();
+      Confetti.burst(130);
+      SFX.cash();
+      finishGodRoll();
+    };
+
+    // Slow-Border Peel & Tap gesture directly on the spotlight God Pack card!
+    let peel = null;
+    cardStage.addEventListener('pointerdown', (e) => {
+      if (done || busy) return;
+      if (e.target.closest('button')) return;
+      if (curFlipped) {
+        advanceToNextCard();
+        return;
+      }
+      e.preventDefault();
+      const r = cardStage.getBoundingClientRect();
+      peel = { startY: e.clientY, startX: e.clientX, h: Math.max(180, r.height), moved: 0, pct: 0, pid: e.pointerId };
+      try { cardStage.setPointerCapture(e.pointerId); } catch {}
+    });
+    cardStage.addEventListener('pointermove', (e) => {
+      if (!peel || curFlipped) return;
+      const dist = Math.max(e.clientY - peel.startY, Math.abs(e.clientX - peel.startX) * 0.85, 0);
+      peel.moved = Math.max(peel.moved, dist);
+      const pct = Math.min(100, (dist / (peel.h * 0.7)) * 100);
+      peel.pct = pct;
+      if (pct > 3) {
+        cardStage.classList.add('peeling-slow');
+        cardStage.style.setProperty('--peel', pct.toFixed(1) + '%');
+      }
+      if (pct >= 72) {
+        const pid = peel.pid;
+        peel = null;
+        try { cardStage.releasePointerCapture(pid); } catch {}
+        flipCurrentCard();
+      }
+    });
+    const endPeel = () => {
+      if (!peel) return;
+      const p = peel;
+      peel = null;
+      try { cardStage.releasePointerCapture(p.pid); } catch {}
+      cardStage.classList.remove('peeling-slow');
+      cardStage.style.removeProperty('--peel');
+      if (p.moved < 14 || p.pct >= 24) flipCurrentCard();
+    };
+    cardStage.addEventListener('pointerup', endPeel);
+    cardStage.addEventListener('pointercancel', endPeel);
+
+    mainBtn.onclick = () => {
+      if (done || busy) return;
+      if (!curFlipped) flipCurrentCard();
+      else advanceToNextCard();
+    };
+    autoBtn.onclick = () => {
+      if (done) return;
+      autoOn = !autoOn;
+      autoBtn.classList.toggle('primary', autoOn);
+      autoBtn.textContent = autoOn ? '⏸ Pause Auto' : '🎬 Auto Slow-Roll';
+      if (autoOn) {
+        if (!curFlipped) flipCurrentCard();
+        else advanceToNextCard();
+      } else {
+        clearAuto();
+      }
+    };
+    skipBtn.onclick = revealAllNow;
+
+    updateHud();
+    renderActiveCard();
+    containerEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   async function buyGodPackTicket(setId) {
     const prep = await getPreparedSet(setId || S.vaultGodSetId || 'sv3pt5');
     const info = P.godPackTicketInfo(prep);
@@ -4443,29 +4772,14 @@
     unlockAchievement('god_pack');
     checkGlobalAchievements();
     scheduleCloudSync();
-    triggerDramaReveal();
-    const totalVal = pulls.reduce((a, p) => a + p.price, 0);
-    const profit = totalVal - info.cost;
-    const rev = $('#vaultRevealWrap');
-    rev.classList.remove('hidden');
-    rev.innerHTML = `
-      <div class="panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <div class="k" style="color:var(--yellow)">${esc(info.label)} — ${esc(prep.set.name)} · Total ${money(totalVal)}!</div>
-          <span class="grade-delta ${profit >= 0 ? 'up' : 'down'}" style="margin:0">${profit >= 0 ? '+' : '-'}${money(Math.abs(profit))} vs ${money(info.cost)} ticket</span>
-        </div>
-        <div class="daily-pulls">${pulls.map((p, i) => {
-          const hc = holoTierClass(p.price, p.tier, !!p.reverse, prep.set.name);
-          const rs = p.reverse ? resolveRevStyle(p, prep.set.name) : null;
-          const foilCls = hc || (rs ? `rev-foil rev-${esc(rs.id)}` : '');
-          return `<div class="daily-pull-item ${foilCls ? 'foil-tilt ' + foilCls : ''}" data-gp="${i}">${rs ? revOverlayHTML(rs) : ''}<img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
-        }).join('')}</div>
-      </div>`;
-    rev.querySelectorAll('[data-gp]').forEach((el) => {
-      el.onclick = () => openZoomPull(pulls[+el.dataset.gp], prep.set.name);
-    });
+    SFX.rip();
     renderVaultUI();
-    showToast(`✨ Ripped a ${prep.set.name} GOD PACK worth ${money(totalVal)} (${profit >= 0 ? '+' : '-'}${money(Math.abs(profit))})!`, profit >= 0 ? 'win' : 'info');
+    mountGodPackSlowRoll($('#vaultRevealWrap'), {
+      pulls,
+      setName: prep.set.name,
+      label: info.label,
+      ticketCost: info.cost,
+    });
   }
 
   // ---------------- LIVE CARD SHOP AUCTION HOUSE ----------------
@@ -4828,9 +5142,14 @@
         addToBinder(pulls, prep.set.name);
         recordQuest('packs', 1);
         unlockAchievement('god_pack');
-        triggerDramaReveal();
-        renderPackPulls(`✨ WHEEL GOD PACK (${prep.set.name}) — ALL HITS!!`, pulls, prep.set.name);
-        showToast(`🎡✨ JACKPOT GOD PACK from ${prep.set.name} (${money(pulls.reduce((a, p) => a + p.price, 0))})!`, 'win');
+        SFX.rip();
+        mountGodPackSlowRoll(rev, {
+          pulls,
+          setName: prep.set.name,
+          label: '🎡✨ WHEEL GOD PACK JACKPOT',
+          ticketCost: 0,
+        });
+        showToast(`🎡✨ JACKPOT GOD PACK from ${prep.set.name}! Slow-roll your hits 1-by-1!`, 'win');
       } else if (winSlice.id === 'vintage') {
         const prep = await getPreparedSet(S.sets.some((s) => s.id === 'base1') ? 'base1' : pickModern());
         const pulls = P.openPack(prep);
