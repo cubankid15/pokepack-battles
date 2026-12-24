@@ -160,7 +160,7 @@ async function loadCloudState() {
         img: data.img || '',
         large: data.large || '',
         tcgUrl: data.tcgUrl || '',
-        last: data.updatedAt?.toMillis?.() || Date.now(),
+        last: data.updatedAt?.toMillis?.() || 0,
       };
     });
     return {
@@ -173,7 +173,7 @@ async function loadCloudState() {
 }
 
 async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys, deletedKeys, netWorth, luckPct, title = '', trophies = [], showcase = [] }) {
-  if (!ready || !currentUser) return;
+  if (!ready || !currentUser) return { ok: false, committedWrites: [], committedDeletes: [], errors: ['Not signed in'] };
   const uid = currentUser.uid;
   const cleanName = safeStr(displayName || currentUser.displayName || 'Trainer', 40) || 'Trainer';
   const cleanBadges = Array.isArray(badges) ? [...new Set(badges.map((b) => safeStr(b, 32)).filter(Boolean))].slice(0, 12) : [];
@@ -234,6 +234,88 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
     bestPullRarity: safeStr(stats.bestPull?.rarity || '', 80),
   };
 
+  const committedWrites = [];
+  const committedDeletes = [];
+  const errors = [];
+
+  // 1) Sync dirty binder entries & deletions FIRST so pulled cards are never blocked by profile/leaderboard errors!
+  const keysToWrite = dirtyKeys ? [...dirtyKeys] : Object.keys(binder || {});
+  const keysToDelete = deletedKeys ? [...deletedKeys] : [];
+  const buildCardPayload = (rawKey, e) => ({
+    uid,
+    cardId: safeStr(e.cardId || e.id || rawKey, 64) || 'card',
+    name: safeStr(e.name || 'Card', 120) || 'Card',
+    number: safeStr(e.number || '', 32),
+    set: safeStr(e.set || '', 120),
+    rarity: safeStr(e.rarity || '', 80),
+    variant: safeStr(e.variant || '', 60),
+    reverse: !!e.reverse,
+    tier: allowedTiers.has(e.tier) ? e.tier : 'common',
+    price: +safeNum(e.price, 0, 1000000).toFixed(2),
+    basePrice: +safeNum(e.basePrice ?? e.price, 0, 1000000).toFixed(2),
+    grade: Math.floor(safeNum(e.grade || 0, 0, 10)),
+    qty: Math.floor(safeNum(e.qty || 1, 1, 9999)),
+    img: safeUrl(e.img || ''),
+    large: safeUrl(e.large || ''),
+    tcgUrl: safeUrl(e.tcgUrl || ''),
+    updatedAt: serverTimestamp(),
+  });
+
+  if (keysToWrite.length || keysToDelete.length) {
+    const writeChunks = [];
+    for (let i = 0; i < keysToWrite.length; i += 250) writeChunks.push(keysToWrite.slice(i, i + 250));
+    for (const chunk of writeChunks) {
+      const batch = writeBatch(db);
+      const validInChunk = [];
+      for (const rawKey of chunk) {
+        const e = binder[rawKey];
+        if (!e) { committedWrites.push(rawKey); continue; }
+        const docKey = safeCardKey(rawKey);
+        batch.set(doc(db, 'profiles', uid, 'binder', docKey), buildCardPayload(rawKey, e));
+        validInChunk.push({ rawKey, docKey, e });
+      }
+      if (!validInChunk.length) continue;
+      try {
+        await batch.commit();
+        for (const item of validInChunk) committedWrites.push(item.rawKey);
+      } catch (batchErr) {
+        // Fallback: save each card individually so 1 bad card can NEVER drop an entire pack!
+        console.warn('Binder batch failed, retrying per-card:', batchErr);
+        for (const item of validInChunk) {
+          try {
+            await setDoc(doc(db, 'profiles', uid, 'binder', item.docKey), buildCardPayload(item.rawKey, item.e));
+            committedWrites.push(item.rawKey);
+          } catch (cardErr) {
+            errors.push(`binder/${item.docKey}: ${cardErr?.message || cardErr}`);
+          }
+        }
+      }
+    }
+
+    const delChunks = [];
+    for (let i = 0; i < keysToDelete.length; i += 250) delChunks.push(keysToDelete.slice(i, i + 250));
+    for (const chunk of delChunks) {
+      const batch = writeBatch(db);
+      for (const rawKey of chunk) {
+        batch.delete(doc(db, 'profiles', uid, 'binder', safeCardKey(rawKey)));
+      }
+      try {
+        await batch.commit();
+        for (const rawKey of chunk) committedDeletes.push(rawKey);
+      } catch (delErr) {
+        for (const rawKey of chunk) {
+          try {
+            await deleteDoc(doc(db, 'profiles', uid, 'binder', safeCardKey(rawKey)));
+            committedDeletes.push(rawKey);
+          } catch (singleErr) {
+            errors.push(`delete/${rawKey}: ${singleErr?.message || singleErr}`);
+          }
+        }
+      }
+    }
+  }
+
+  // 2) Write profile document independently
   try {
     await setDoc(doc(db, 'profiles', uid), {
       uid,
@@ -244,9 +326,11 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `profiles/${uid}`);
+    errors.push(`profiles/${uid}: ${err?.message || err}`);
+    console.warn('Profile cloud sync failed:', err);
   }
 
+  // 3) Write public leaderboard independently
   try {
     await setDoc(doc(db, 'leaderboard', uid), {
       uid,
@@ -269,55 +353,11 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `leaderboard/${uid}`);
+    errors.push(`leaderboard/${uid}: ${err?.message || err}`);
+    console.warn('Leaderboard cloud sync failed:', err);
   }
 
-  // Sync dirty binder entries & deletions in batches of 400.
-  const keysToWrite = dirtyKeys ? [...dirtyKeys] : Object.keys(binder || {});
-  const keysToDelete = deletedKeys ? [...deletedKeys] : [];
-  if (!keysToWrite.length && !keysToDelete.length) return;
-
-  try {
-    let ops = 0;
-    let batch = writeBatch(db);
-    const flush = async () => {
-      if (ops > 0) { await batch.commit(); batch = writeBatch(db); ops = 0; }
-    };
-    for (const rawKey of keysToWrite) {
-      const e = binder[rawKey];
-      if (!e) continue;
-      const docKey = safeCardKey(rawKey);
-      batch.set(doc(db, 'profiles', uid, 'binder', docKey), {
-        uid,
-        cardId: safeStr(e.cardId || e.id || rawKey, 64),
-        name: safeStr(e.name, 120),
-        number: safeStr(e.number || '', 32),
-        set: safeStr(e.set || '', 120),
-        rarity: safeStr(e.rarity || '', 80),
-        variant: safeStr(e.variant || '', 60),
-        reverse: !!e.reverse,
-        tier: allowedTiers.has(e.tier) ? e.tier : 'common',
-        price: +safeNum(e.price, 0, 1000000).toFixed(2),
-        basePrice: +safeNum(e.basePrice ?? e.price, 0, 1000000).toFixed(2),
-        grade: Math.floor(safeNum(e.grade || 0, 0, 10)),
-        qty: Math.floor(safeNum(e.qty || 1, 1, 9999)),
-        img: safeUrl(e.img || ''),
-        large: safeUrl(e.large || ''),
-        tcgUrl: safeUrl(e.tcgUrl || ''),
-        updatedAt: serverTimestamp(),
-      });
-      ops++;
-      if (ops >= 400) await flush();
-    }
-    for (const rawKey of keysToDelete) {
-      batch.delete(doc(db, 'profiles', uid, 'binder', safeCardKey(rawKey)));
-      ops++;
-      if (ops >= 400) await flush();
-    }
-    await flush();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `profiles/${uid}/binder`);
-  }
+  return { ok: errors.length === 0, committedWrites, committedDeletes, errors };
 }
 
 async function clearCloudBinder(keys) {

@@ -47,7 +47,15 @@
     modes: { sub: 'box', stakes: 'bankroll', setId: 'sv3pt5', prep: null, box: null, hunt: null, hunting: false },
     dirtyBinder: new Set(),
     deletedBinder: new Set(),
+    keyVer: new Map(), // cardKey -> local mutation counter so in-flight syncs never drop newer pulls
     syncTimer: null,
+    syncRetryTimer: null,
+    syncRetryMs: 3000,
+    syncInFlight: false,
+    syncQueued: false,
+    cloudHydrated: false,
+    localMutatedBeforeHydrate: false,
+    binderLimit: 80,
     net: {
       code: null, playerId: null, es: null, poll: null, room: null,
       renderedKey: '', oppRenderedKey: '', pendingFlips: new Set(),
@@ -90,8 +98,120 @@
     }
   }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  // Write-through memory cache avoids re-parsing multi-MB ppb_binder JSON 10x per pack!
+  const memStore = new Map();
+  function compactBinderMap(b) {
+    if (!b || typeof b !== 'object') return {};
+    for (const e of Object.values(b)) {
+      if (!e || typeof e !== 'object') continue;
+      if (e.breakdown !== undefined) delete e.breakdown;
+      if (e.source !== undefined) delete e.source;
+      if (e.updatedAt !== undefined) delete e.updatedAt;
+      if (e.large && e.large === e.img) delete e.large;
+    }
+    return b;
+  }
+  const load = (k, d) => {
+    if (memStore.has(k)) {
+      const cached = memStore.get(k);
+      return cached === undefined ? d : cached;
+    }
+    try {
+      const raw = localStorage.getItem(k);
+      if (raw == null) { memStore.set(k, undefined); return d; }
+      const parsed = JSON.parse(raw);
+      memStore.set(k, parsed);
+      return parsed ?? d;
+    } catch {
+      return d;
+    }
+  };
+  const removeSaved = (k) => {
+    memStore.delete(k);
+    try { localStorage.removeItem(k); } catch {}
+  };
+  let quotaWarned = false;
+  const save = (k, v) => {
+    const val = k === 'ppb_binder' ? compactBinderMap(v) : v;
+    memStore.set(k, val);
+    try {
+      localStorage.setItem(k, JSON.stringify(val));
+      return true;
+    } catch (err) {
+      // Auto-recover from browser localStorage quota limits so pulled cards NEVER vanish!
+      try {
+        const hf = load('ppb_hitfeed', []);
+        if (Array.isArray(hf) && hf.length > 20) {
+          const trimmed = hf.slice(0, 20);
+          memStore.set('ppb_hitfeed', trimmed);
+          localStorage.setItem('ppb_hitfeed', JSON.stringify(trimmed));
+        }
+        const nw = load('ppb_nw_hist', []);
+        if (Array.isArray(nw) && nw.length > 15) {
+          const trimmed = nw.slice(-15);
+          memStore.set('ppb_nw_hist', trimmed);
+          localStorage.setItem('ppb_nw_hist', JSON.stringify(trimmed));
+        }
+        const b = memStore.get('ppb_binder');
+        if (b && typeof b === 'object') {
+          compactBinderMap(b);
+          localStorage.setItem('ppb_binder', JSON.stringify(b));
+        }
+        localStorage.setItem(k, JSON.stringify(val));
+        return true;
+      } catch (err2) {
+        console.warn('localStorage quota hit for', k, err2);
+        if (!quotaWarned) {
+          quotaWarned = true;
+          showToast('⚠️ Browser storage is nearly full — syncing cards directly to your Cloud Profile!', 'warn');
+        }
+        return false;
+      }
+    }
+  };
+
+  // Restore any unsynced cloud queue left over from a previous reload / tab close
+  try {
+    const savedDirty = load('ppb_dirty_binder', []);
+    if (Array.isArray(savedDirty)) savedDirty.forEach((k) => { if (k) S.dirtyBinder.add(String(k)); });
+    const savedDel = load('ppb_deleted_binder', []);
+    if (Array.isArray(savedDel)) savedDel.forEach((k) => { if (k) S.deletedBinder.add(String(k)); });
+  } catch {}
+
+  function persistSyncQueue() {
+    save('ppb_dirty_binder', [...S.dirtyBinder].slice(0, 4000));
+    save('ppb_deleted_binder', [...S.deletedBinder].slice(0, 2000));
+  }
+  function markBinderDirty(key) {
+    if (!key) return;
+    const k = String(key);
+    S.dirtyBinder.add(k);
+    S.deletedBinder.delete(k);
+  }
+  function markBinderDeleted(key) {
+    if (!key) return;
+    const k = String(key);
+    S.dirtyBinder.delete(k);
+    S.deletedBinder.add(k);
+  }
+  {
+    const rawDirtyAdd = S.dirtyBinder.add.bind(S.dirtyBinder);
+    S.dirtyBinder.add = (k) => {
+      const key = String(k || '');
+      if (!key) return S.dirtyBinder;
+      S.keyVer.set(key, (S.keyVer.get(key) || 0) + 1);
+      if (!S.cloudHydrated) S.localMutatedBeforeHydrate = true;
+      return rawDirtyAdd(key);
+    };
+    const rawDelAdd = S.deletedBinder.add.bind(S.deletedBinder);
+    S.deletedBinder.add = (k) => {
+      const key = String(k || '');
+      if (!key) return S.deletedBinder;
+      S.keyVer.set(key, (S.keyVer.get(key) || 0) + 1);
+      if (!S.cloudHydrated) S.localMutatedBeforeHydrate = true;
+      return rawDelAdd(key);
+    };
+  }
 
   const QUICK_SETS = [
     { id: 'sv3pt5', label: '🔥 151' },
@@ -1410,16 +1530,39 @@
     $('#authBanner').classList.remove('hidden');
   }
 
+  function setSyncIndicator(state, detail = '') {
+    const dot = $('#cloudSyncDot');
+    if (!dot) return;
+    if (state === 'saving') {
+      dot.textContent = '⏳';
+      dot.title = 'Saving pulls to Cloud Profile…';
+      dot.style.opacity = '1';
+    } else if (state === 'error') {
+      dot.textContent = '⚠️';
+      dot.title = detail || 'Cloud save retrying — tap to sync now';
+      dot.style.opacity = '1';
+    } else {
+      dot.textContent = '☁️';
+      dot.title = detail || 'Cloud Profile synced';
+      dot.style.opacity = '.85';
+    }
+  }
+
   function renderAuthUI(user) {
     const area = $('#authArea');
     if (user) {
       const pic = user.photoURL ? `<img src="${esc(user.photoURL)}" alt="">` : '';
-      area.innerHTML = `<div class="user-chip">${pic}<span>${esc(user.displayName || 'Trainer')}</span></div><button id="signOutBtn" class="btn ghost xs">Sign out</button>`;
+      area.innerHTML = `<div class="user-chip">${pic}<span>${esc(user.displayName || 'Trainer')}</span><button type="button" id="cloudSyncDot" title="Cloud Profile synced" style="background:none;border:0;padding:0 2px;cursor:pointer;font-size:12px;line-height:1">☁️</button></div><button id="signOutBtn" class="btn ghost xs">Sign out</button>`;
       $('#signOutBtn').onclick = () => window.PokeCloud?.signOut();
+      $('#cloudSyncDot').onclick = () => {
+        showToast('☁️ Syncing your binder & profile to Cloud…', 'info');
+        scheduleCloudSync(true);
+      };
       if (!$('#playerName').value && user.displayName) {
         $('#playerName').value = user.displayName.split(' ')[0].slice(0, 20);
       }
     } else {
+      S.cloudHydrated = false;
       area.innerHTML = `<button id="signInBtn" class="btn small">Sign in</button>`;
       $('#signInBtn').onclick = doSignIn;
     }
@@ -1442,90 +1585,192 @@
 
   async function hydrateFromCloud(user) {
     if (!user || !window.PokeCloud) return;
+    setSyncIndicator('saving', 'Loading Cloud Profile…');
     try {
       const cloud = await window.PokeCloud.loadCloudState();
-      if (!cloud) return;
+      if (!cloud) { S.cloudHydrated = true; setSyncIndicator('synced'); return; }
       const localStats = loadStats();
       const localBinder = load('ppb_binder', {});
       const localBank = getBankroll();
       const localBadges = getBadges();
+      const hadLocalSessionEdits = S.localMutatedBeforeHydrate || S.dirtyBinder.size > 0 || S.deletedBinder.size > 0;
 
       if (cloud.profile) {
-        // Merge: pick higher progression / combine badges & binder.
         const cp = cloud.profile;
         const cStats = cp.stats || {};
-        if ((cStats.battles || 0) >= (localStats.battles || 0)) {
+        // Merge stats safely — NEVER clobber packs/pulls opened locally while cloud was loading!
+        const cloudMoreProgress = !hadLocalSessionEdits && (
+          (cStats.battles || 0) > (localStats.battles || 0)
+          || ((cStats.battles || 0) === (localStats.battles || 0) && (cStats.packs || 0) >= (localStats.packs || 0))
+        );
+        if (cloudMoreProgress) {
           const merged = {
             ...localStats,
-            battles: cStats.battles || 0, wins: cStats.wins || 0, losses: cStats.losses || 0, ties: cStats.ties || 0,
-            spent: cStats.spent || 0, pulledValue: cStats.pulledValue || 0, wonValue: cStats.wonValue || 0,
-            expectedValue: cStats.expectedValue || 0, packs: cStats.packs || 0,
-            streak: cStats.streak || 0, bestStreak: Math.max(cStats.bestStreak || 0, localStats.bestStreak || 0),
+            battles: Math.max(cStats.battles || 0, localStats.battles || 0),
+            wins: Math.max(cStats.wins || 0, localStats.wins || 0),
+            losses: Math.max(cStats.losses || 0, localStats.losses || 0),
+            ties: Math.max(cStats.ties || 0, localStats.ties || 0),
+            spent: Math.max(cStats.spent || 0, localStats.spent || 0),
+            pulledValue: Math.max(cStats.pulledValue || 0, localStats.pulledValue || 0),
+            wonValue: Math.max(cStats.wonValue || 0, localStats.wonValue || 0),
+            expectedValue: Math.max(cStats.expectedValue || 0, localStats.expectedValue || 0),
+            packs: Math.max(cStats.packs || 0, localStats.packs || 0),
+            streak: cStats.streak || 0,
+            bestStreak: Math.max(cStats.bestStreak || 0, localStats.bestStreak || 0),
           };
-          if (cStats.bestPullPrice > (localStats.bestPull?.price || 0)) {
+          if ((cStats.bestPullPrice || 0) > (localStats.bestPull?.price || 0)) {
             merged.bestPull = { name: cStats.bestPullName, price: cStats.bestPullPrice, img: cStats.bestPullImg, set: cStats.bestPullSet, rarity: cStats.bestPullRarity };
           }
           save('ppb_stats', merged);
           if (typeof cp.bankroll === 'number') save('ppb_bankroll', cp.bankroll);
         } else {
-          save('ppb_bankroll', Math.max(localBank, Number(cp.bankroll) || 0));
+          // Local session has newer activity: keep higher stats & keep local bankroll if mutated this session
+          const merged = {
+            ...localStats,
+            battles: Math.max(cStats.battles || 0, localStats.battles || 0),
+            wins: Math.max(cStats.wins || 0, localStats.wins || 0),
+            losses: Math.max(cStats.losses || 0, localStats.losses || 0),
+            ties: Math.max(cStats.ties || 0, localStats.ties || 0),
+            packs: Math.max(cStats.packs || 0, localStats.packs || 0),
+            bestStreak: Math.max(cStats.bestStreak || 0, localStats.bestStreak || 0),
+          };
+          if ((cStats.bestPullPrice || 0) > (localStats.bestPull?.price || 0)) {
+            merged.bestPull = { name: cStats.bestPullName, price: cStats.bestPullPrice, img: cStats.bestPullImg, set: cStats.bestPullSet, rarity: cStats.bestPullRarity };
+          }
+          save('ppb_stats', merged);
+          if (!hadLocalSessionEdits) {
+            save('ppb_bankroll', Math.max(localBank, Number(cp.bankroll) || 0));
+          }
         }
         const mergedBadges = [...new Set([...localBadges, ...(cp.badges || [])])];
         save('ppb_badges', mergedBadges);
-        // Merge binder (cloud cards + local cards)
-        const mergedBinder = { ...cloud.binder };
-        for (const [k, v] of Object.entries(localBinder)) {
-          if (!mergedBinder[k] || (v.last || 0) > (mergedBinder[k].last || 0)) {
-            mergedBinder[k] = v;
-            S.dirtyBinder.add(k);
+
+        // Merge binder WITHOUT ever losing locally pulled or unsynced cards!
+        const mergedBinder = {};
+        for (const [k, cv] of Object.entries(cloud.binder || {})) {
+          if (S.deletedBinder.has(k)) continue; // respect local delete pending cloud sync
+          mergedBinder[k] = cv;
+        }
+        for (const [k, lv] of Object.entries(localBinder)) {
+          const cv = mergedBinder[k];
+          if (!cv) {
+            mergedBinder[k] = lv;
+            markBinderDirty(k);
+          } else if (S.dirtyBinder.has(k)) {
+            // Local unsynced pull/edit ALWAYS wins over stale cloud snapshot!
+            mergedBinder[k] = { ...cv, ...lv, qty: Math.max(lv.qty || 1, cv.qty || 1) };
+            markBinderDirty(k);
+          } else if ((lv.last || 0) > (cv.last || 0) || (lv.qty || 1) > (cv.qty || 1)) {
+            mergedBinder[k] = { ...cv, ...lv, qty: Math.max(lv.qty || 1, cv.qty || 1) };
+            markBinderDirty(k);
           }
         }
         save('ppb_binder', mergedBinder);
+        persistSyncQueue();
+        updateBinderBadge();
         renderBankroll();
         if ($('#view-binder').classList.contains('active')) renderBinder();
         if ($('#view-ladder').classList.contains('active')) renderLadder();
         if ($('#view-stats').classList.contains('active')) renderStats();
       } else {
-        // First time syncing this account: upload local binder + profile.
-        Object.keys(localBinder).forEach((k) => S.dirtyBinder.add(k));
+        // First time syncing this account: upload entire local binder + profile.
+        Object.keys(localBinder).forEach((k) => markBinderDirty(k));
+        persistSyncQueue();
       }
+      S.cloudHydrated = true;
+      S.localMutatedBeforeHydrate = false;
       scheduleCloudSync(true);
     } catch (e) {
+      S.cloudHydrated = true;
       console.warn('Cloud load error:', e);
+      setSyncIndicator('error', 'Cloud load failed — tap to retry');
+    }
+  }
+
+  async function flushCloudSyncNow() {
+    const user = window.PokeCloud?.getUser();
+    if (!user) return;
+    if (S.syncInFlight) {
+      S.syncQueued = true;
+      return;
+    }
+    S.syncInFlight = true;
+    S.syncQueued = false;
+    setSyncIndicator('saving');
+
+    // Snapshot dirty/deleted keys + their current mutation version (NEVER clear before commit!)
+    const dirtySnap = new Map();
+    for (const k of S.dirtyBinder) dirtySnap.set(k, S.keyVer.get(k) || 0);
+    const deletedSnap = new Map();
+    for (const k of S.deletedBinder) deletedSnap.set(k, S.keyVer.get(k) || 0);
+    const binder = load('ppb_binder', {});
+
+    try {
+      const res = await window.PokeCloud.syncAll({
+        displayName: ($('#playerName').value || '').trim() || user.displayName || 'Trainer',
+        bankroll: getBankroll(),
+        badges: getBadges(),
+        stats: loadStats(),
+        binder,
+        dirtyKeys: new Set(dirtySnap.keys()),
+        deletedKeys: new Set(deletedSnap.keys()),
+        netWorth: totalNetWorth(),
+        luckPct: currentLuckPct(),
+        title: getEquippedTitle(),
+        trophies: getEarnedTrophiesList(),
+        showcase: buildMyShowcasePayload(),
+      });
+
+      // Only clear keys that ACTUALLY committed AND were not modified again while syncing!
+      for (const k of (res?.committedWrites || [])) {
+        if ((S.keyVer.get(k) || 0) === dirtySnap.get(k)) S.dirtyBinder.delete(k);
+      }
+      for (const k of (res?.committedDeletes || [])) {
+        if ((S.keyVer.get(k) || 0) === deletedSnap.get(k)) S.deletedBinder.delete(k);
+      }
+      persistSyncQueue();
+
+      const hasLeftovers = S.dirtyBinder.size > 0 || S.deletedBinder.size > 0 || (res && !res.ok);
+      if (hasLeftovers) {
+        setSyncIndicator('error', `Retrying cloud save (${S.dirtyBinder.size} pending)…`);
+        if (S.syncRetryTimer) clearTimeout(S.syncRetryTimer);
+        S.syncRetryTimer = setTimeout(() => {
+          S.syncRetryTimer = null;
+          S.syncRetryMs = Math.min(30000, Math.round(S.syncRetryMs * 1.8));
+          flushCloudSyncNow();
+        }, S.syncRetryMs);
+      } else {
+        S.syncRetryMs = 3000;
+        setSyncIndicator('synced');
+      }
+    } catch (e) {
+      console.warn('Cloud sync failed (will retry automatically):', e);
+      persistSyncQueue();
+      setSyncIndicator('error', 'Offline or busy — will auto-retry cloud save');
+      if (S.syncRetryTimer) clearTimeout(S.syncRetryTimer);
+      S.syncRetryTimer = setTimeout(() => {
+        S.syncRetryTimer = null;
+        S.syncRetryMs = Math.min(30000, Math.round(S.syncRetryMs * 1.8));
+        flushCloudSyncNow();
+      }, S.syncRetryMs);
+    } finally {
+      S.syncInFlight = false;
+      if (S.syncQueued) {
+        S.syncQueued = false;
+        setTimeout(() => flushCloudSyncNow(), 80);
+      }
     }
   }
 
   function scheduleCloudSync(immediate = false) {
+    if (!S.cloudHydrated) S.localMutatedBeforeHydrate = true;
+    persistSyncQueue();
     if (!window.PokeCloud?.getUser()) return;
     if (S.syncTimer) clearTimeout(S.syncTimer);
-    S.syncTimer = setTimeout(async () => {
+    S.syncTimer = setTimeout(() => {
       S.syncTimer = null;
-      const user = window.PokeCloud?.getUser();
-      if (!user) return;
-      const binder = load('ppb_binder', {});
-      const dirty = new Set(S.dirtyBinder);
-      const deleted = new Set(S.deletedBinder);
-      S.dirtyBinder.clear();
-      S.deletedBinder.clear();
-      try {
-        await window.PokeCloud.syncAll({
-          displayName: ($('#playerName').value || '').trim() || user.displayName || 'Trainer',
-          bankroll: getBankroll(),
-          badges: getBadges(),
-          stats: loadStats(),
-          binder,
-          dirtyKeys: dirty,
-          deletedKeys: deleted,
-          netWorth: totalNetWorth(),
-          luckPct: currentLuckPct(),
-          title: getEquippedTitle(),
-          trophies: getEarnedTrophiesList(),
-          showcase: buildMyShowcasePayload(),
-        });
-      } catch (e) {
-        console.warn('Cloud sync failed:', e);
-      }
-    }, immediate ? 100 : 1200);
+      flushCloudSyncNow();
+    }, immediate ? 80 : 600);
   }
 
   // ---------------- set loading, Chaos Draft & Top 5 Chases ----------------
@@ -3644,17 +3889,17 @@
       const key = p.card.id + (p.reverse ? '-rev' : '');
       const e = binder[key] || {
         id: key, cardId: p.card.id, name: p.card.name, number: p.card.number,
-        set: p.card.setName || fallbackSetName, img: p.card.images?.small, large: p.card.images?.large,
-        rarity: p.card.rarity, reverse: p.reverse, variant: p.variant, source: p.source,
-        breakdown: p.breakdown, tcgUrl: p.card.tcgUrl, updatedAt: p.card.updatedAt,
+        set: p.card.setName || fallbackSetName, img: p.card.images?.small,
+        large: p.card.images?.large !== p.card.images?.small ? p.card.images?.large : undefined,
+        rarity: p.card.rarity, reverse: p.reverse, variant: p.variant,
+        tcgUrl: p.card.tcgUrl,
         price: p.price, basePrice: p.price, grade: 0, qty: 0, tier: p.tier,
       };
       e.qty++; e.last = now;
       if (!e.grade) { e.price = p.price; e.basePrice = p.price; }
       if (p.card.tcgUrl) e.tcgUrl = p.card.tcgUrl;
       binder[key] = e;
-      S.dirtyBinder.add(key);
-      S.deletedBinder.delete(key);
+      markBinderDirty(key);
     }
     save('ppb_binder', binder);
     // Keep personal Biggest Pull updated across all modes (Battle, Box, Hunt, Daily Pack)
@@ -3676,6 +3921,7 @@
     updateBinderBadge();
     recordNetWorthPoint();
     checkGlobalAchievements();
+    scheduleCloudSync();
   }
 
   function sellCard(key) {
@@ -3686,8 +3932,8 @@
     const payout = effectiveSellPrice(e);
     addBankroll(payout);
     SFX.cash();
-    if (e.qty > 1) { e.qty--; S.dirtyBinder.add(key); }
-    else { delete binder[key]; S.dirtyBinder.delete(key); S.deletedBinder.add(key); }
+    if (e.qty > 1) { e.qty--; e.last = Date.now(); markBinderDirty(key); }
+    else { delete binder[key]; markBinderDeleted(key); }
     save('ppb_binder', binder);
     updateBinderBadge();
     renderBinder();
@@ -3698,13 +3944,15 @@
   function sellDuplicates() {
     const binder = load('ppb_binder', {});
     let earned = 0, soldCount = 0;
+    const now = Date.now();
     for (const [k, e] of Object.entries(binder)) {
       if ((e.qty || 1) > 1) {
         const extra = e.qty - 1;
         earned += extra * effectiveSellPrice(e);
         soldCount += extra;
         e.qty = 1;
-        S.dirtyBinder.add(k);
+        e.last = now;
+        markBinderDirty(k);
       }
     }
     if (!soldCount) { showToast('No duplicate cards to sell!', 'info'); return; }
@@ -3713,6 +3961,7 @@
     addBankroll(earned);
     SFX.cash();
     renderBinder();
+    scheduleCloudSync();
     showToast(`Sold ${soldCount} duplicate card${soldCount > 1 ? 's' : ''} for ${money(earned)}!`, 'win');
   }
 
@@ -4521,7 +4770,10 @@
     const selMode = S.binderSelectMode;
     secWrap.innerHTML = visibleSets.map((st) => {
       const pct = st.totalInSet ? Math.min(100, Math.round((st.uniqueIds / st.totalInSet) * 100)) : 0;
-      const cardsHtml = st.visible.map((e) => {
+      const cap = st.unified ? (S.binderLimit || 80) : Math.max(250, S.binderLimit || 80);
+      const shownList = st.visible.length > cap ? st.visible.slice(0, cap) : st.visible;
+      const hiddenCount = st.visible.length - shownList.length;
+      const cardsHtml = shownList.map((e) => {
         cardLookup.set(e.id, e);
         if (e.missing) {
           const canBuy = brNow >= e.price;
@@ -4584,6 +4836,10 @@
           }).join('')}</div>`
         : '';
 
+      const moreBtnHtml = hiddenCount > 0
+        ? `<div style="text-align:center;margin-top:12px"><button type="button" class="btn small" data-binder-more="80">Load More Cards (${hiddenCount} more)</button></div>`
+        : '';
+
       return `<div class="binder-set-sec">
         <div class="binder-set-head">
           <div class="bset-left">
@@ -4591,8 +4847,8 @@
             <div>
               <div class="bset-title">${esc(st.name)}</div>
               <div class="bset-meta">${st.unified
-                ? `${st.visible.length} unique entries across ${setList.length} set${setList.length === 1 ? '' : 's'} (tap any set tab above or choose "Sort: Set #" to group by set)`
-                : `${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${st.visible.length} shown`}</div>
+                ? `Showing ${shownList.length} of ${st.visible.length} unique entries across ${setList.length} set${setList.length === 1 ? '' : 's'} (tap 📚 Shelf or any set tab to browse by set)`
+                : `${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${shownList.length} shown`}</div>
               ${milestonesHtml}
             </div>
           </div>
@@ -4602,8 +4858,16 @@
           </div>
         </div>
         <div class="binder-grid">${cardsHtml}</div>
+        ${moreBtnHtml}
       </div>`;
     }).join('');
+
+    secWrap.querySelectorAll('button[data-binder-more]').forEach((btn) => {
+      btn.onclick = () => {
+        S.binderLimit = (S.binderLimit || 80) + Number(btn.dataset.binderMore || 80);
+        renderBinder();
+      };
+    });
 
     secWrap.querySelectorAll('button[data-ms-set]').forEach((btn) => {
       btn.onclick = (ev) => {
@@ -7730,14 +7994,39 @@
     $('#clearBinder').addEventListener('click', () => {
       if (confirm('Empty your binder?')) {
         const keys = Object.keys(load('ppb_binder', {}));
+        S.dirtyBinder.clear();
+        S.deletedBinder.clear();
+        persistSyncQueue();
         save('ppb_binder', {});
         updateBinderBadge();
         window.PokeCloud?.clearCloudBinder(keys);
         renderBinder();
-        scheduleCloudSync();
+        scheduleCloudSync(true);
       }
     });
-    $('#resetStats').addEventListener('click', () => { if (confirm('Reset all stats?')) { localStorage.removeItem('ppb_stats'); renderStats(); scheduleCloudSync(); } });
+    $('#resetStats').addEventListener('click', () => { if (confirm('Reset all stats?')) { removeSaved('ppb_stats'); renderStats(); scheduleCloudSync(true); } });
+
+    // Flush any pending cloud saves immediately if user switches tabs, locks phone, or regains internet
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && (S.dirtyBinder.size || S.deletedBinder.size || S.syncTimer)) {
+        if (S.syncTimer) { clearTimeout(S.syncTimer); S.syncTimer = null; }
+        persistSyncQueue();
+        flushCloudSyncNow();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      persistSyncQueue();
+      if (S.dirtyBinder.size || S.deletedBinder.size || S.syncTimer) {
+        if (S.syncTimer) { clearTimeout(S.syncTimer); S.syncTimer = null; }
+        flushCloudSyncNow();
+      }
+    });
+    window.addEventListener('online', () => {
+      if (S.dirtyBinder.size || S.deletedBinder.size) {
+        S.syncRetryMs = 3000;
+        flushCloudSyncNow();
+      }
+    });
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
