@@ -1985,6 +1985,186 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
+/* ---------- 📣 Live Global "Big Hit" News Ticker ---------- */
+.hit-ticker {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 14px; padding: 7px 12px;
+  border-radius: 13px;
+  background: linear-gradient(90deg, rgba(255,95,180,.13), rgba(255,203,5,.11) 50%, rgba(110,168,255,.12));
+  border: 1px solid rgba(255,203,5,.38);
+  box-shadow: 0 6px 20px rgba(0,0,0,.22);
+  overflow: hidden;
+}
+.hit-ticker-badge {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 900; letter-spacing: .5px; text-transform: uppercase;
+  padding: 4px 9px; border-radius: 999px;
+  background: rgba(255,66,98,.24); color: #ff8ea2; border: 1px solid rgba(255,92,120,.55);
+}
+.hit-ticker-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #ff4d6d;
+  box-shadow: 0 0 8px #ff4d6d; animation: pulseDot 1.2s infinite;
+}
+.hit-ticker-track {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.hit-ticker-track::-webkit-scrollbar { display: none; }
+.hit-chip {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px;
+  background: rgba(14,19,38,.86); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 10px; padding: 4px 9px 4px 5px; color: var(--txt);
+  font-size: 12px; cursor: pointer; transition: border-color .15s, transform .15s;
+}
+.hit-chip:hover { border-color: var(--yellow); transform: translateY(-1px); }
+.hit-chip.is-mega { border-color: rgba(255,203,5,.65); background: linear-gradient(90deg, rgba(255,203,5,.16), rgba(14,19,38,.9)); }
+.hit-chip img { width: 20px; height: 28px; border-radius: 3px; object-fit: cover; flex-shrink: 0; }
+.hit-chip .hc-who { font-weight: 800; color: #bfe0ff; }
+.hit-chip .hc-price { font-weight: 900; color: var(--win); }
+
+/* ---------- 📦 Sealed Collector Vault (Hold & Invest or Rip Later) ---------- */
+.sealed-head-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px; margin-bottom: 14px;
+  background: linear-gradient(135deg, rgba(50,220,134,.11), rgba(110,168,255,.10));
+  border: 1px solid rgba(110,168,255,.32);
+}
+.sealed-market-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 12px;
+  margin-bottom: 18px;
+}
+.sealed-mkt-card {
+  background: var(--bg2); border: 1.5px solid var(--panel-b); border-radius: 14px;
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  transition: border-color .15s, transform .15s;
+}
+.sealed-mkt-card.hot { border-color: rgba(50,220,134,.55); box-shadow: 0 0 18px rgba(50,220,134,.14); }
+.sealed-mkt-card.dip { border-color: rgba(110,168,255,.55); }
+.sealed-mkt-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sealed-mkt-logo { height: 28px; max-width: 120px; object-fit: contain; }
+.mkt-pct {
+  font-size: 11px; font-weight: 900; padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+}
+.mkt-pct.up { background: rgba(50,220,134,.18); color: #67f5ac; border: 1px solid rgba(50,220,134,.45); }
+.mkt-pct.down { background: rgba(255,92,108,.18); color: #ff94a0; border: 1px solid rgba(255,92,108,.45); }
+.sealed-mkt-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.sealed-mkt-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 7px 6px; border-radius: 10px; border: 1px solid var(--panel-b);
+  background: rgba(14,19,38,.78); color: var(--txt); cursor: pointer; font-weight: 700; font-size: 12px;
+  transition: border-color .15s, background .15s;
+}
+.sealed-mkt-btn:hover { border-color: var(--yellow); background: rgba(255,203,5,.12); }
+.sealed-mkt-btn b { font-size: 13.5px; color: var(--yellow); }
+
+.sealed-custom-bar {
+  display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--panel-b);
+  margin-bottom: 18px;
+}
+.sealed-shelf-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 12px;
+}
+.sealed-item-card {
+  background: linear-gradient(180deg, rgba(255,255,255,.04), var(--bg2));
+  border: 1.5px solid var(--panel-b); border-radius: 14px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sealed-item-card.is-box { border-color: rgba(255,203,5,.45); }
+.sealed-item-head { display: flex; align-items: center; gap: 10px; }
+.sealed-item-ico {
+  width: 44px; height: 54px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  font-size: 22px; flex-shrink: 0;
+  background: linear-gradient(135deg, #273469, #151c3a); border: 1.5px solid rgba(255,203,5,.45);
+}
+.sealed-item-pl {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 7px 10px; border-radius: 9px; background: rgba(9,12,24,.7); font-size: 12.5px;
+}
+.sealed-item-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: auto; }
+
+/* ---------- 🏅 Master Set Completion Trophies & Milestone Pills ---------- */
+.ms-milestones {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px;
+}
+.ms-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+  background: rgba(14,19,38,.72); border: 1px solid var(--panel-b); color: var(--muted);
+}
+.ms-pill.claimed {
+  background: rgba(50,220,134,.16); border-color: rgba(50,220,134,.5); color: #7ef2b6;
+}
+.ms-claim-btn {
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  font-size: 11.5px; font-weight: 900; padding: 4px 10px; border-radius: 999px;
+  background: linear-gradient(90deg, #ffcb05, #ff922b); color: #151004; border: 1px solid #fff0a8;
+  box-shadow: 0 0 14px rgba(255,203,5,.45); animation: pulseDot 1.3s ease-in-out infinite;
+}
+.ms-claim-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.trophy-shelf {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;
+}
+.trophy-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 800;
+  background: linear-gradient(135deg, rgba(255,203,5,.16), rgba(255,146,43,.10));
+  border: 1px solid rgba(255,203,5,.48); color: #ffe787;
+}
+
+/* ---------- 🏆 Public Trainer Profile & 3D Display Case Modal ---------- */
+.profile-card { max-width: 860px; width: min(94vw, 860px); }
+.profile-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 14px; border-radius: 15px; margin-bottom: 14px;
+  background: linear-gradient(135deg, rgba(110,168,255,.14), rgba(255,203,5,.10) 55%, rgba(255,95,180,.10));
+  border: 1px solid rgba(255,203,5,.32);
+}
+.profile-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.profile-av {
+  width: 54px; height: 54px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+  border: 2px solid var(--yellow); background: var(--bg2);
+  display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 900;
+}
+.profile-stats-row {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px;
+}
+.profile-stat {
+  background: var(--bg2); border: 1px solid var(--panel-b); border-radius: 12px;
+  padding: 9px 10px; text-align: center;
+}
+.profile-stat .k { font-size: 11px; color: var(--muted); display: block; }
+.profile-stat b { font-size: 16px; }
+.profile-case-wrap {
+  padding: 14px; border-radius: 16px; margin-bottom: 14px;
+  background: radial-gradient(circle at 50% 0%, rgba(126,249,255,.12), rgba(10,14,28,.92) 70%);
+  border: 1.5px solid rgba(140,210,255,.32);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 12px 28px rgba(0,0,0,.36);
+}
+.profile-showcase-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px;
+}
+.profile-slot {
+  background: rgba(16,22,44,.75); border: 1px solid rgba(255,255,255,.10); border-radius: 13px;
+  padding: 10px 8px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  cursor: pointer; transition: border-color .15s, transform .15s;
+}
+.profile-slot:hover { border-color: var(--yellow); transform: translateY(-2px); }
+.profile-slot .real-slab { width: 100% !important; max-width: 190px; }
+.profile-slot-raw {
+  width: 100%; max-width: 168px; aspect-ratio: 63 / 88; border-radius: 10px; overflow: hidden;
+  position: relative;
+}
+.profile-slot-raw img:not(.rev-stamp-logo) { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-slot-meta { width: 100%; text-align: center; font-size: 11.5px; }
+.profile-slot-meta .ps-name { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-slot-meta .ps-price { font-weight: 900; color: var(--win); }
+.profile-badges-row, .profile-trophies-row {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;
+}
+.lb-row.lb-clickable { cursor: pointer; transition: border-color .15s, transform .15s; }
+.lb-row.lb-clickable:hover { border-color: var(--yellow); transform: translateY(-1px); }
+
 .foot { text-align: center; padding: 20px; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: var(--yellow); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -2073,6 +2253,9 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   .party-row { grid-template-columns: 34px 1fr auto; }
   .pr-best { grid-column: 2 / -1; }
   .showcase-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .profile-stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-showcase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sealed-market-grid, .sealed-shelf-grid { grid-template-columns: 1fr; }
   .lobby-players, .ante-grid, .result-grid, .grader-grid { grid-template-columns: 1fr; }
   .hit-banner { font-size: 24px; width: 92vw; padding: 12px 18px; }
   .binder-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }

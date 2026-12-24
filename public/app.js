@@ -69,9 +69,12 @@
   };
   const fallbackImgMap = new Map();
   const img = (u) => {
-    if (!u) return '';
-    if (KNOWN_IMG_FIX[u]) return KNOWN_IMG_FIX[u];
-    return u.replace('https://images.pokemontcg.io/', '/img/');
+    if (!u || typeof u !== 'string') return '';
+    const trimmed = u.trim();
+    if (KNOWN_IMG_FIX[trimmed]) return KNOWN_IMG_FIX[trimmed];
+    if (/^\/(img|foils)\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(trimmed)) return trimmed;
+    if (!/^https?:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(trimmed)) return '';
+    return trimmed.replace('https://images.pokemontcg.io/', '/img/');
   };
   function registerCardFallbacks(cards) {
     if (!Array.isArray(cards)) return;
@@ -297,6 +300,7 @@
       const tm = $('#ftTimer');
       if (tm) tm.textContent = `Rotates in ${mm}:${ss}`;
     }
+    tickSealedMarketTimer();
   }
 
   // ---------------- Collector Achievements & Equippable Leaderboard Titles ----------------
@@ -346,7 +350,7 @@
   function checkGlobalAchievements() {
     const binder = load('ppb_binder', {});
     const entries = Object.values(binder);
-    const nw = getBankroll() + binderValue();
+    const nw = totalNetWorth();
     if (entries.length >= 50) unlockAchievement('binder_50');
     if (nw >= 1000) unlockAchievement('whale_1k');
     if (entries.some((e) => e.grade >= 10)) unlockAchievement('slab_10');
@@ -390,10 +394,730 @@
     const b = Object.values(load('ppb_binder', {}));
     return b.reduce((a, e) => a + (e.price || 0) * (e.qty || 1), 0);
   }
+  function getSealedVault() {
+    const arr = load('ppb_sealed_vault', []);
+    return Array.isArray(arr) ? arr : [];
+  }
+  function saveSealedVault(arr) {
+    save('ppb_sealed_vault', Array.isArray(arr) ? arr : []);
+  }
+  function sealedVaultValue() {
+    return getSealedVault().reduce((sum, item) => {
+      const q = P.sealedMarketQuote(item.setId, item.basePrice);
+      return sum + (q?.currentPrice || item.paid || 0);
+    }, 0);
+  }
+  function totalNetWorth() {
+    return getBankroll() + binderValue() + sealedVaultValue();
+  }
   function currentLuckPct() {
     const st = loadStats();
     if (!st.expectedValue || st.expectedValue <= 0) return 0;
     return ((st.pulledValue / st.expectedValue) - 1) * 100;
+  }
+  function currentTrainerName() {
+    return ($('#playerName')?.value || '').trim() || window.PokeCloud?.getUser()?.displayName || 'Trainer';
+  }
+
+  // ---------------- 🏅 Master Set Completion Trophies & Cash Payouts ----------------
+  function getMasterSetClaims() {
+    const c = load('ppb_master_sets', {});
+    return (c && typeof c === 'object') ? c : {};
+  }
+  function getEarnedTrophiesList() {
+    const claims = getMasterSetClaims();
+    const bySet = new Map();
+    for (const k of Object.keys(claims)) {
+      const idx = k.lastIndexOf(':');
+      if (idx <= 0) continue;
+      const setName = k.slice(0, idx);
+      const pct = Number(k.slice(idx + 1)) || 0;
+      if (!bySet.has(setName) || pct > bySet.get(setName)) bySet.set(setName, pct);
+    }
+    return [...bySet.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 12)
+      .map(([setName, pct]) => {
+        const m = (P.MASTER_SET_MILESTONES || []).find((x) => x.pct === pct) || { emoji: '🏅' };
+        return `${m.emoji} ${setName} (${pct}%)`.slice(0, 60);
+      });
+  }
+  function claimMasterMilestone(setName, pct) {
+    const m = (P.MASTER_SET_MILESTONES || []).find((x) => x.pct === Number(pct));
+    if (!m || !setName) return;
+    const claims = getMasterSetClaims();
+    const key = `${setName}:${m.pct}`;
+    if (claims[key]) return;
+    const meta = S.sets.find((s) => s.name === setName);
+    const totalInSet = meta?.total || 0;
+    if (!totalInSet) return;
+    const binder = load('ppb_binder', {});
+    const uniqueIds = new Set(
+      Object.values(binder)
+        .filter((e) => (e.set || '') === setName)
+        .map((e) => e.cardId || e.id.split('-')[0])
+    ).size;
+    const curPct = Math.min(100, Math.round((uniqueIds / totalInSet) * 100));
+    if (curPct < m.pct) {
+      showToast(`Reach ${m.pct}% of ${setName} first (currently ${curPct}%).`, 'info');
+      return;
+    }
+    claims[key] = Date.now();
+    save('ppb_master_sets', claims);
+    addBankroll(m.reward);
+    SFX.cash();
+    burstConfetti(m.pct >= 75 ? 120 : 75);
+    recordNetWorthPoint();
+    checkGlobalAchievements();
+    scheduleCloudSync(true);
+    showToast(`${m.emoji} ${setName} ${m.tier} Set Trophy (${m.pct}%) claimed! +${money(m.reward)}`, 'win');
+    if ($('#view-binder')?.classList.contains('active')) renderBinder();
+    if ($('#view-stats')?.classList.contains('active')) renderStats();
+  }
+  function renderMasterTrophiesStats() {
+    const grid = $('#masterTrophiesGrid');
+    if (!grid) return;
+    const list = getEarnedTrophiesList();
+    if (!list.length) {
+      grid.innerHTML = '<div class="muted small">No Master Set Trophies claimed yet — collect 25%, 50%, 75%, or 100% of any set in your <b>Binder</b> to claim up to <b>+$925</b> per set!</div>';
+      return;
+    }
+    grid.innerHTML = list.map((t) => `<span class="trophy-pill">${esc(t)}</span>`).join('');
+  }
+
+  // ---------------- 📣 Live Global "Big Hit" News Ticker (SSE) ----------------
+  let globalHits = [];
+  let hitFeedES = null;
+  function broadcastGlobalHit({ name, set, rarity, tier, price, img: imgUrl, large, badge, godPack, grader, grade, disp, blackLabel, pristine, tagScore }) {
+    if (!name) return;
+    const payload = {
+      trainer: currentTrainerName(),
+      name: String(name).slice(0, 90),
+      set: String(set || '').slice(0, 80),
+      rarity: String(rarity || '').slice(0, 60),
+      tier: tier || 'special',
+      price: +(Number(price) || 0).toFixed(2),
+      img: String(imgUrl || '').slice(0, 400),
+      large: String(large || imgUrl || '').slice(0, 400),
+      badge: String(badge || '').slice(0, 32),
+      godPack: !!godPack,
+      grader: String(grader || '').slice(0, 12),
+      grade: Number(grade) || 0,
+      disp: String(disp || '').slice(0, 12),
+      blackLabel: !!blackLabel,
+      pristine: !!pristine,
+      tagScore: Number(tagScore) || 0,
+    };
+    fetch('/api/hitfeed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }
+  function renderGlobalHitTicker() {
+    const wrap = $('#globalHitTicker');
+    if (!wrap) return;
+    wrap.classList.remove('hidden');
+    if (!globalHits.length) {
+      wrap.innerHTML = `
+        <span class="hit-ticker-badge"><span class="hit-ticker-dot"></span>LIVE HITS</span>
+        <div class="hit-ticker-track"><span class="muted small">Pull a <b>$50+ Grail</b>, <b>✨ God Pack</b>, or <b>Gem 10 Slab</b> to broadcast live to all online trainers!</span></div>`;
+      return;
+    }
+    wrap.innerHTML = `
+      <span class="hit-ticker-badge"><span class="hit-ticker-dot"></span>LIVE HITS</span>
+      <div class="hit-ticker-track">
+        ${globalHits.slice(0, 20).map((h, i) => {
+          const isMega = h.godPack || h.blackLabel || h.pristine || h.price >= 150;
+          const bTag = h.badge ? ` · ${esc(h.badge)}` : (h.godPack ? ' · ✨ GOD PACK' : '');
+          return `<button type="button" class="hit-chip ${isMega ? 'is-mega' : ''}" data-gh-idx="${i}" title="Tap to inspect ${esc(h.name)}">
+            ${h.img ? `<img src="${img(h.img)}" alt="">` : ''}
+            <span class="hc-who">${esc(h.trainer)}</span>
+            <span>pulled <b>${esc(h.name)}</b>${bTag}</span>
+            <span class="hc-price">${money(h.price)}</span>
+          </button>`;
+        }).join('')}
+      </div>`;
+    wrap.querySelectorAll('[data-gh-idx]').forEach((btn) => {
+      btn.onclick = () => {
+        const h = globalHits[Number(btn.dataset.ghIdx)];
+        if (!h) return;
+        const isSlab = (Number(h.grade) || 0) > 0 && h.grader;
+        const sm = isSlab ? slabMeta(h) : null;
+        openZoomCard({
+          imgUrl: h.large || h.img,
+          name: h.name,
+          rarity: h.rarity || '',
+          variant: sm ? sm.fullLabel : (h.badge || (h.godPack ? '✨ God Pack Pull' : '')),
+          price: h.price,
+          setName: h.set || '',
+          source: `Live Hit by ${h.trainer}`,
+          grade: h.grade || 0,
+          slabLabel: sm?.fullLabel || '',
+          slabObj: sm ? { ...sm, tagScore: h.tagScore || null } : null,
+        });
+      };
+    });
+  }
+  function connectGlobalHitFeed() {
+    renderGlobalHitTicker();
+    if (hitFeedES) { try { hitFeedES.close(); } catch {} hitFeedES = null; }
+    try {
+      const es = new EventSource('/api/hitfeed/events');
+      hitFeedES = es;
+      es.addEventListener('init', (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (Array.isArray(data.hits)) {
+            globalHits = data.hits.slice(0, 30);
+            renderGlobalHitTicker();
+          }
+        } catch {}
+      });
+      es.addEventListener('hit', (ev) => {
+        try {
+          const item = JSON.parse(ev.data);
+          if (!item || !item.id) return;
+          globalHits = [item, ...globalHits.filter((x) => x.id !== item.id)].slice(0, 30);
+          renderGlobalHitTicker();
+        } catch {}
+      });
+      es.onerror = () => {};
+    } catch {}
+  }
+
+  // ---------------- 🏆 Public Trainer Profile & 3D Display Case ----------------
+  let activeProfileUid = '';
+  function buildMyShowcasePayload() {
+    const binder = load('ppb_binder', {});
+    const pinned = getShowcaseIds().map((id) => binder[id]).filter(Boolean);
+    const chosen = [...pinned];
+    const usedIds = new Set(chosen.map((c) => c.id));
+    if (chosen.length < 6) {
+      const top = Object.values(binder)
+        .filter((e) => e && !usedIds.has(e.id))
+        .sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0) || (Number(b.grade) || 0) - (Number(a.grade) || 0));
+      for (const e of top) {
+        if (chosen.length >= 6) break;
+        chosen.push(e);
+      }
+    }
+    return chosen.slice(0, 6).map((e) => ({
+      name: e.name || 'Card',
+      set: e.set || '',
+      number: e.number || '',
+      rarity: e.rarity || '',
+      variant: e.variant || '',
+      tier: e.tier || P.tierOf(e.rarity) || 'rare',
+      reverse: !!e.reverse,
+      price: +(Number(e.price) || 0).toFixed(2),
+      grade: Number(e.grade) || 0,
+      grader: e.grader || (e.grade ? 'PSA' : ''),
+      disp: e.disp || (e.grade ? String(e.grade) : ''),
+      pristine: !!e.pristine,
+      blackLabel: !!e.blackLabel,
+      tagScore: Number(e.tagScore) || 0,
+      img: e.img || '',
+      large: e.large || e.img || '',
+    }));
+  }
+  function buildLocalProfileData() {
+    const user = window.PokeCloud?.getUser();
+    const st = loadStats();
+    return {
+      uid: user?.uid || 'local',
+      displayName: currentTrainerName(),
+      photoURL: user?.photoURL || '',
+      title: getEquippedTitle(),
+      badges: getBadges(),
+      trophies: getEarnedTrophiesList(),
+      showcase: buildMyShowcasePayload(),
+      netWorth: totalNetWorth(),
+      wins: st.wins || 0,
+      battles: st.battles || 0,
+      bestStreak: st.bestStreak || 0,
+      luckPct: currentLuckPct(),
+      bestPullName: st.bestPull?.name || '',
+      bestPullPrice: st.bestPull?.price || 0,
+      bestPullImg: st.bestPull?.img || '',
+      bestPullSet: st.bestPull?.set || '',
+      isLocal: true,
+    };
+  }
+  function openPublicProfile(prof) {
+    const modal = $('#profileModal');
+    const body = $('#profileContent');
+    if (!modal || !body || !prof) return;
+    const me = window.PokeCloud?.getUser();
+    const isMe = !prof.uid || prof.uid === 'local' || (me && prof.uid === me.uid);
+    const data = isMe ? { ...prof, ...buildLocalProfileData() } : prof;
+    activeProfileUid = (data.uid && data.uid !== 'local') ? data.uid : (me?.uid || '');
+
+    const copyBtn = $('#profileCopyLinkBtn');
+    if (copyBtn) {
+      copyBtn.textContent = activeProfileUid ? '🔗 Copy Profile Link' : '☁️ Sign In to Share';
+    }
+    const nameStr = data.displayName || 'Trainer';
+    const avHtml = data.photoURL
+      ? `<img class="profile-av" src="${esc(data.photoURL)}" alt="${esc(nameStr)}">`
+      : `<div class="profile-av">${esc(nameStr.slice(0, 1).toUpperCase())}</div>`;
+    const titleHtml = data.title ? `<span class="lb-title-pill">${esc(data.title)}</span>` : '';
+    const luck = Number(data.luckPct) || 0;
+    const showcase = Array.isArray(data.showcase) ? data.showcase.slice(0, 6) : [];
+    const badges = Array.isArray(data.badges) ? data.badges : [];
+    const trophies = Array.isArray(data.trophies) ? data.trophies : [];
+
+    const badgeLookup = new Map([
+      ...(P.LADDER || []).map((g) => [g.id, `${g.emoji} ${g.badge}`]),
+      ...(P.CUP_TIERS || []).map((c) => [c.id, `${c.emoji} ${c.badge}`]),
+    ]);
+
+    const slotsHtml = showcase.length
+      ? showcase.map((c, idx) => {
+          const sm = c.grade > 0 ? slabMeta(c) : null;
+          let visual = '';
+          if (sm) {
+            visual = realSlabHTML({
+              imgUrl: c.large || c.img,
+              name: c.name,
+              set: c.set,
+              number: c.number,
+              grader: sm.grader,
+              disp: sm.disp,
+              blackLabel: sm.blackLabel,
+              pristine: sm.pristine,
+              tagScore: c.tagScore || null,
+            });
+          } else {
+            const rawHolo = holoTierClass(c.price, c.tier || P.tierOf(c.rarity), !!c.reverse, c.set);
+            const revS = c.reverse ? resolveRevStyle(c) : null;
+            const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
+            visual = `<div class="profile-slot-raw foil-tilt ${rawHolo || revCls}">
+              ${revS ? revOverlayHTML(revS) : ''}
+              <img src="${esc(img(c.large || c.img))}" alt="${esc(c.name)}">
+            </div>`;
+          }
+          return `<div class="profile-slot" data-prof-slot="${idx}" title="Tap to inspect in 3D">
+            ${visual}
+            <div class="profile-slot-meta">
+              <div class="ps-name">${esc(c.name)}</div>
+              <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sm ? sm.shortLabel : (c.set || ''))}</div>
+              <div class="ps-price">${money(c.price)}</div>
+            </div>
+          </div>`;
+        }).join('')
+      : `<div class="empty" style="grid-column:1/-1;padding:18px">No showcase cards yet — pull cards or pin favorites (★) in your Binder to fill this 6-slot glass display case!</div>`;
+
+    const badgesHtml = badges.length
+      ? badges.map((id) => `<span class="pill" style="background:rgba(110,168,255,.16);border:1px solid rgba(110,168,255,.4);color:#cde2ff">${esc(badgeLookup.get(id) || id)}</span>`).join('')
+      : '<span class="muted small">No Gym Badges or Cup Trophies yet</span>';
+
+    const trophiesHtml = trophies.length
+      ? trophies.map((t) => `<span class="trophy-pill" style="padding:4px 9px;font-size:11.5px">${esc(t)}</span>`).join('')
+      : '<span class="muted small">No Master Set Trophies claimed yet</span>';
+
+    const bestPullHtml = data.bestPullName
+      ? `<div class="profile-hero" id="profileBestPullBtn" style="cursor:pointer;margin-bottom:0;margin-top:12px" title="Tap to inspect #1 Biggest Pull">
+          <div class="profile-id">
+            ${data.bestPullImg ? `<img src="${esc(img(data.bestPullImg))}" style="width:48px;border-radius:6px" alt="">` : ''}
+            <div>
+              <div class="k" style="color:var(--yellow)">⭐ #1 ALL-TIME BIGGEST PULL</div>
+              <div style="font-weight:900;font-size:16px">${esc(data.bestPullName)}</div>
+              <div class="muted small">${esc(data.bestPullSet || 'Pokémon TCG')}</div>
+            </div>
+          </div>
+          <div style="font-size:22px;font-weight:900;color:var(--win)">${money(data.bestPullPrice)}</div>
+        </div>`
+      : '';
+
+    body.innerHTML = `
+      <div class="profile-hero">
+        <div class="profile-id">
+          ${avHtml}
+          <div style="min-width:0">
+            <div style="font-size:19px;font-weight:900;display:flex;align-items:center;flex-wrap:wrap;gap:6px">${esc(nameStr)}${isMe ? ' <span class="muted small">(You)</span>' : ''}${titleHtml}</div>
+            <div class="muted small" style="margin-top:2px">${badges.length} Badges &amp; Cups · ${trophies.length} Set Trophies</div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div class="k">Net Worth</div>
+          <div style="font-size:22px;font-weight:900;color:var(--win)">${money(data.netWorth)}</div>
+        </div>
+      </div>
+
+      <div class="profile-stats-row">
+        <div class="profile-stat"><span class="k">Record</span><b>${data.wins || 0}W / ${data.battles || 0}B</b></div>
+        <div class="profile-stat"><span class="k">Best Streak</span><b>${data.bestStreak || 0}W 🔥</b></div>
+        <div class="profile-stat"><span class="k">Lifetime Luck</span><b style="color:${luck >= 0 ? 'var(--win)' : '#ff7b7b'}">${luck >= 0 ? '+' : ''}${luck.toFixed(1)}%</b></div>
+        <div class="profile-stat"><span class="k">Showcase Value</span><b style="color:var(--yellow)">${money(showcase.reduce((a, c) => a + (Number(c.price) || 0), 0))}</b></div>
+      </div>
+
+      <div class="profile-case-wrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="k" style="color:#bfe4ff">✨ 3D GLASS DISPLAY CASE (${showcase.length} / 6)</span>
+          <span class="muted small">Tap any card or graded slab to inspect &amp; spin in 3D</span>
+        </div>
+        <div class="profile-showcase-grid">${slotsHtml}</div>
+      </div>
+
+      <div style="margin-bottom:10px">
+        <div class="k">🏅 Gym Badges &amp; Cup Trophies</div>
+        <div class="profile-badges-row">${badgesHtml}</div>
+      </div>
+
+      <div>
+        <div class="k">👑 Master Set Trophies</div>
+        <div class="profile-trophies-row">${trophiesHtml}</div>
+      </div>
+
+      ${bestPullHtml}
+    `;
+
+    body.querySelectorAll('[data-prof-slot]').forEach((el) => {
+      el.onclick = () => {
+        const c = showcase[Number(el.dataset.profSlot)];
+        if (!c) return;
+        const sm = c.grade > 0 ? slabMeta(c) : null;
+        openZoomCard({
+          imgUrl: c.large || c.img,
+          name: c.name,
+          number: c.number,
+          rarity: c.rarity,
+          variant: sm ? sm.fullLabel : (c.variant || (c.reverse ? 'Reverse Holo' : '')),
+          price: c.price,
+          setName: c.set,
+          source: `${nameStr}'s Display Case`,
+          grade: c.grade || 0,
+          slabLabel: sm?.fullLabel || '',
+          slabObj: sm ? { ...sm, tagScore: c.tagScore || null } : null,
+        });
+      };
+    });
+    $('#profileBestPullBtn')?.addEventListener('click', () => {
+      openZoomCard({
+        imgUrl: data.bestPullImg,
+        name: data.bestPullName,
+        setName: data.bestPullSet || '',
+        price: data.bestPullPrice || 0,
+        source: `#1 Pull by ${nameStr}`,
+      });
+    });
+
+    modal.classList.remove('hidden');
+  }
+  async function openProfileByUid(uid) {
+    const clean = String(uid || '').trim();
+    if (!clean) return;
+    const me = window.PokeCloud?.getUser();
+    if (me && me.uid === clean) {
+      openPublicProfile(buildLocalProfileData());
+      return;
+    }
+    if (!me) {
+      showToast('Sign in with Google to view other trainers’ Public Display Cases!', 'info');
+      switchTab('leaderboard');
+      return;
+    }
+    try {
+      const prof = await window.PokeCloud.getPublicProfile(clean);
+      if (!prof) {
+        showToast('Trainer profile not found yet.', 'info');
+        return;
+      }
+      openPublicProfile(prof);
+    } catch (e) {
+      showToast('Could not load trainer profile: ' + (e.message || e), 'loss');
+    }
+  }
+
+  // ---------------- 💼 Sealed Collector Vault (Hold & Invest or Crack Open!) ----------------
+  const SEALED_FEATURED_IDS = ['sv3pt5', 'sv8pt5', 'me55', 'sv8', 'sv10', 'swsh7', 'xy12', 'base1', 'base6'];
+  let lastSealedSlot = -1;
+  function sealedBasePrices(set) {
+    const packBase = P.suggestPackCost(set, 5, 0);
+    const boxBase = +(packBase * 36 * 0.85).toFixed(2);
+    return { packBase, boxBase };
+  }
+  function tickSealedMarketTimer() {
+    const q = P.sealedMarketQuote('sv3pt5', 11);
+    const stage = $('#sealedStage');
+    if (!stage || stage.classList.contains('hidden')) {
+      lastSealedSlot = q.slot;
+      return;
+    }
+    const secs = Math.max(0, Math.floor(q.msLeft / 1000));
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+    const cd = $('#sealedTickCountdown');
+    if (cd) cd.textContent = `${mm}:${ss}`;
+    if (lastSealedSlot !== -1 && lastSealedSlot !== q.slot) {
+      lastSealedSlot = q.slot;
+      renderSealedVaultUI();
+      showToast('📈 Sealed Collector Market prices just ticked!', 'info');
+    } else {
+      lastSealedSlot = q.slot;
+    }
+  }
+  function updateSealedCustomQuote() {
+    const sel = $('#sealedSetSelect');
+    const qEl = $('#sealedCustomQuote');
+    const buyPk = $('#sealedBuyPackBtn');
+    const buyBx = $('#sealedBuyBoxBtn');
+    if (!sel || !S.sets.length) return;
+    const set = S.sets.find((s) => s.id === sel.value) || S.sets[0];
+    if (!set) return;
+    const { packBase, boxBase } = sealedBasePrices(set);
+    const pq = P.sealedMarketQuote(set.id, packBase);
+    const bq = P.sealedMarketQuote(set.id, boxBase);
+    const sign = pq.pct >= 0 ? '+' : '';
+    if (qEl) {
+      qEl.innerHTML = `<span class="mkt-pct ${pq.pct >= 0 ? 'up' : 'down'}">${pq.hot ? '🔥 ' : pq.dip ? '💎 DIP ' : ''}${sign}${pq.pct}%</span> vs retail`;
+    }
+    if (buyPk) buyPk.textContent = `Buy Sealed Pack (${money(pq.currentPrice)})`;
+    if (buyBx) buyBx.textContent = `Buy 36-Pk Box (${money(bq.currentPrice)})`;
+  }
+  function renderSealedVaultUI() {
+    const mktGrid = $('#sealedMarketGrid');
+    const shelfGrid = $('#sealedShelfGrid');
+    if (!mktGrid || !shelfGrid) return;
+    const qSample = P.sealedMarketQuote('sv3pt5', 11);
+    lastSealedSlot = qSample.slot;
+    const secs = Math.max(0, Math.floor(qSample.msLeft / 1000));
+    if ($('#sealedTickCountdown')) {
+      $('#sealedTickCountdown').textContent = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+    }
+
+    const featured = SEALED_FEATURED_IDS
+      .map((id) => S.sets.find((s) => s.id === id))
+      .filter(Boolean);
+    const mktSets = featured.length ? featured : S.sets.slice(0, 8);
+    mktGrid.innerHTML = mktSets.map((set) => {
+      const { packBase, boxBase } = sealedBasePrices(set);
+      const pq = P.sealedMarketQuote(set.id, packBase);
+      const bq = P.sealedMarketQuote(set.id, boxBase);
+      const sign = pq.pct >= 0 ? '+' : '';
+      return `<div class="sealed-mkt-card ${pq.hot ? 'hot' : pq.dip ? 'dip' : ''}">
+        <div class="sealed-mkt-top">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            ${set.images?.logo ? `<img class="sealed-mkt-logo" src="${img(set.images.logo)}" alt="${esc(set.name)}">` : `<b>${esc(set.name)}</b>`}
+          </div>
+          <span class="mkt-pct ${pq.pct >= 0 ? 'up' : 'down'}">${pq.hot ? '🔥 ' : pq.dip ? '📉 ' : ''}${sign}${pq.pct}%</span>
+        </div>
+        <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(set.name)} · Base ${money(packBase)}/pk</div>
+        <div class="sealed-mkt-prices">
+          <button type="button" class="sealed-mkt-btn" data-sealed-buy="${esc(set.id)}" data-sealed-kind="pack">
+            <span>Sealed Pack</span>
+            <b>${money(pq.currentPrice)}</b>
+          </button>
+          <button type="button" class="sealed-mkt-btn" data-sealed-buy="${esc(set.id)}" data-sealed-kind="box">
+            <span>36-Pack Box</span>
+            <b>${money(bq.currentPrice)}</b>
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+    mktGrid.querySelectorAll('[data-sealed-buy]').forEach((btn) => {
+      btn.onclick = () => buySealedProduct(btn.dataset.sealedBuy, btn.dataset.sealedKind);
+    });
+    updateSealedCustomQuote();
+
+    const items = getSealedVault();
+    const totalPaid = items.reduce((a, x) => a + (Number(x.paid) || 0), 0);
+    const totalNow = items.reduce((a, x) => a + P.sealedMarketQuote(x.setId, x.basePrice).currentPrice, 0);
+    const totalPL = totalNow - totalPaid;
+    const sumEl = $('#sealedShelfSummary');
+    if (sumEl) {
+      sumEl.innerHTML = items.length
+        ? `(${items.length} held · Market <b style="color:var(--yellow)">${money(totalNow)}</b> · P/L <b style="color:${totalPL >= 0 ? 'var(--win)' : '#ff7b7b'}">${totalPL >= 0 ? '+' : '-'}${money(Math.abs(totalPL))}</b>)`
+        : '(Empty — buy a sealed Pack or Box above to start investing!)';
+    }
+    if (!items.length) {
+      shelfGrid.innerHTML = '<div class="empty" style="grid-column:1/-1">Your Sealed Collector Shelf is empty! Buy packs or 36-pack boxes when prices dip, hold for a hype spike to sell sealed for profit, or crack them open anytime!</div>';
+      return;
+    }
+    shelfGrid.innerHTML = items.map((it) => {
+      const q = P.sealedMarketQuote(it.setId, it.basePrice);
+      const pl = q.currentPrice - it.paid;
+      const plPct = it.paid > 0 ? ((pl / it.paid) * 100) : 0;
+      const isBox = it.kind === 'box';
+      return `<div class="sealed-item-card ${isBox ? 'is-box' : ''}">
+        <div class="sealed-item-head">
+          <div class="sealed-item-ico">${isBox ? '📦' : '🃏'}</div>
+          <div style="min-width:0">
+            <div style="font-weight:900;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(it.setName)}</div>
+            <div class="muted small">${isBox ? 'Sealed 36-Pack Booster Box' : 'Sealed Booster Pack'} · Paid ${money(it.paid)}</div>
+          </div>
+        </div>
+        <div class="sealed-item-pl">
+          <span>Market: <b style="color:var(--yellow)">${money(q.currentPrice)}</b></span>
+          <b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))} (${plPct >= 0 ? '+' : ''}${plPct.toFixed(1)}%)</b>
+        </div>
+        <div class="sealed-item-actions">
+          <button type="button" class="btn green small" data-sealed-sell="${esc(it.uid)}">💰 Sell ${money(q.currentPrice)}</button>
+          <button type="button" class="btn primary small" data-sealed-crack="${esc(it.uid)}">✂️ Crack Open</button>
+        </div>
+      </div>`;
+    }).join('');
+    shelfGrid.querySelectorAll('[data-sealed-sell]').forEach((b) => {
+      b.onclick = () => sellSealedProduct(b.dataset.sealedSell);
+    });
+    shelfGrid.querySelectorAll('[data-sealed-crack]').forEach((b) => {
+      b.onclick = () => crackSealedProduct(b.dataset.sealedCrack);
+    });
+  }
+  function buySealedProduct(setId, kind = 'pack') {
+    const set = S.sets.find((s) => s.id === setId);
+    if (!set) return;
+    const { packBase, boxBase } = sealedBasePrices(set);
+    const basePrice = kind === 'box' ? boxBase : packBase;
+    const quote = P.sealedMarketQuote(set.id, basePrice);
+    if (getBankroll() < quote.currentPrice) {
+      showToast(`Need ${money(quote.currentPrice)} to buy this sealed ${kind === 'box' ? '36-Pack Box' : 'Booster Pack'}!`, 'loss');
+      return;
+    }
+    addBankroll(-quote.currentPrice);
+    const vault = getSealedVault();
+    vault.unshift({
+      uid: `sv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      setId: set.id,
+      setName: set.name,
+      logo: set.images?.logo || '',
+      kind: kind === 'box' ? 'box' : 'pack',
+      basePrice,
+      paid: quote.currentPrice,
+      boughtAt: Date.now(),
+    });
+    saveSealedVault(vault);
+    SFX.cash();
+    recordNetWorthPoint();
+    scheduleCloudSync();
+    showToast(`💼 Added sealed ${set.name} ${kind === 'box' ? '36-Pack Box' : 'Booster Pack'} to your Vault for ${money(quote.currentPrice)}!`, 'win');
+    renderSealedVaultUI();
+  }
+  function sellSealedProduct(uid) {
+    const vault = getSealedVault();
+    const idx = vault.findIndex((x) => x.uid === uid);
+    if (idx === -1) return;
+    const item = vault[idx];
+    const quote = P.sealedMarketQuote(item.setId, item.basePrice);
+    const pl = quote.currentPrice - item.paid;
+    vault.splice(idx, 1);
+    saveSealedVault(vault);
+    addBankroll(quote.currentPrice);
+    SFX.cash();
+    recordNetWorthPoint();
+    checkGlobalAchievements();
+    scheduleCloudSync();
+    showToast(`💰 Sold sealed ${item.setName} ${item.kind === 'box' ? 'Box' : 'Pack'} for ${money(quote.currentPrice)} (${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))} P/L)!`, pl >= 0 ? 'win' : 'info');
+    renderSealedVaultUI();
+  }
+  async function crackSealedProduct(uid) {
+    const vault = getSealedVault();
+    const idx = vault.findIndex((x) => x.uid === uid);
+    if (idx === -1) return;
+    const item = vault[idx];
+    const rev = $('#sealedRevealWrap');
+    if (rev) {
+      rev.classList.remove('hidden');
+      rev.innerHTML = `<div class="empty"><span class="spinner"></span>Tearing open your sealed ${esc(item.setName)} ${item.kind === 'box' ? '36-Pack Box' : 'Booster Pack'}…</div>`;
+    }
+    try {
+      const prep = await getPreparedSet(item.setId);
+      const curVault = getSealedVault();
+      const curIdx = curVault.findIndex((x) => x.uid === uid);
+      if (curIdx === -1) return;
+      curVault.splice(curIdx, 1);
+      saveSealedVault(curVault);
+      renderSealedVaultUI();
+
+      if (item.kind === 'box') {
+        const packs = P.openBoosterBox(prep);
+        const allPulls = packs.flat();
+        const totalVal = allPulls.reduce((a, p) => a + (Number(p.price) || 0), 0);
+        addToBinder(allPulls, item.setName);
+        recordHitFeed(allPulls, item.setName);
+        const st = loadStats();
+        st.packs += 36;
+        st.pulledValue = +(st.pulledValue + totalVal).toFixed(2);
+        st.expectedValue = +(st.expectedValue + prep.ev * 36).toFixed(2);
+        const best = allPulls.slice().sort((a, b) => b.price - a.price)[0];
+        if (best && (!st.bestPull || best.price > st.bestPull.price)) {
+          st.bestPull = { name: best.card.name, price: best.price, set: item.setName, rarity: best.card.rarity, img: best.card.images?.small };
+        }
+        save('ppb_stats', st);
+        SFX.bigHit();
+        burstConfetti(100);
+        recordNetWorthPoint();
+        checkGlobalAchievements();
+        scheduleCloudSync();
+        const top12 = allPulls.slice().sort((a, b) => b.price - a.price).slice(0, 12);
+        const pl = totalVal - item.paid;
+        if (rev) {
+          rev.innerHTML = `<div class="panel" style="border-color:rgba(255,203,5,.5)">
+            <div class="modes-head" style="margin-bottom:10px">
+              <div>
+                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} 36-Pack Box!</h3>
+                <div class="muted small">All 360 cards added to your Binder · Paid ${money(item.paid)} · Pulled <b style="color:var(--win)">${money(totalVal)}</b> (<b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))}</b>)</div>
+              </div>
+              <button type="button" class="btn ghost small" id="sealedCloseRevBtn">Hide</button>
+            </div>
+            <div class="binder-grid">${top12.map((p, i) => `<div class="bcard" data-sv-hit="${i}" style="cursor:pointer">
+              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
+              <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
+            </div>`).join('')}</div>
+          </div>`;
+          $('#sealedCloseRevBtn')?.addEventListener('click', () => rev.classList.add('hidden'));
+          rev.querySelectorAll('[data-sv-hit]').forEach((el) => {
+            el.onclick = () => openZoomPull(top12[Number(el.dataset.svHit)], item.setName);
+          });
+        }
+      } else {
+        const pack = P.openPack(prep);
+        const totalVal = pack.reduce((a, p) => a + (Number(p.price) || 0), 0);
+        const isGod = pack.some((p) => p.godPack);
+        addToBinder(pack, item.setName);
+        recordHitFeed(pack, item.setName);
+        const st = loadStats();
+        st.packs += 1;
+        st.pulledValue = +(st.pulledValue + totalVal).toFixed(2);
+        st.expectedValue = +(st.expectedValue + prep.ev).toFixed(2);
+        const best = pack.slice().sort((a, b) => b.price - a.price)[0];
+        if (best && (!st.bestPull || best.price > st.bestPull.price)) {
+          st.bestPull = { name: best.card.name, price: best.price, set: item.setName, rarity: best.card.rarity, img: best.card.images?.small };
+        }
+        save('ppb_stats', st);
+        recordNetWorthPoint();
+        checkGlobalAchievements();
+        scheduleCloudSync();
+        if (isGod && rev) {
+          mountGodPackSlowRoll(rev, { pulls: pack, setName: item.setName, label: `✨ SEALED VAULT GOD PACK — ${item.setName}`, ticketCost: item.paid });
+          return;
+        }
+        SFX.rip();
+        const pl = totalVal - item.paid;
+        if (rev) {
+          rev.innerHTML = `<div class="panel" style="border-color:rgba(110,168,255,.45)">
+            <div class="modes-head" style="margin-bottom:10px">
+              <div>
+                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} Booster Pack!</h3>
+                <div class="muted small">All ${pack.length} cards added to your Binder · Paid ${money(item.paid)} · Pulled <b style="color:var(--win)">${money(totalVal)}</b> (<b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))}</b>)</div>
+              </div>
+              <button type="button" class="btn ghost small" id="sealedCloseRevBtn">Hide</button>
+            </div>
+            <div class="binder-grid">${pack.map((p, i) => `<div class="bcard" data-sv-hit="${i}" style="cursor:pointer">
+              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
+              <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
+            </div>`).join('')}</div>
+          </div>`;
+          $('#sealedCloseRevBtn')?.addEventListener('click', () => rev.classList.add('hidden'));
+          rev.querySelectorAll('[data-sv-hit]').forEach((el) => {
+            el.onclick = () => openZoomPull(pack[Number(el.dataset.svHit)], item.setName);
+          });
+        }
+      }
+    } catch (e) {
+      if (rev) rev.innerHTML = `<div class="empty">Could not open sealed item: ${esc(e.message)}</div>`;
+    }
   }
 
   // ---------------- synthesized sound effects ----------------
@@ -661,8 +1385,11 @@
           binder,
           dirtyKeys: dirty,
           deletedKeys: deleted,
-          netWorth: getBankroll() + binderValue(),
+          netWorth: totalNetWorth(),
           luckPct: currentLuckPct(),
+          title: getEquippedTitle(),
+          trophies: getEarnedTrophiesList(),
+          showcase: buildMyShowcasePayload(),
         });
       } catch (e) {
         console.warn('Cloud sync failed:', e);
@@ -705,6 +1432,12 @@
         modeSel.innerHTML = optsHtml;
         modeSel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
         S.modes.setId = modeSel.value;
+      }
+      const sealedSel = $('#sealedSetSelect');
+      if (sealedSel) {
+        sealedSel.innerHTML = optsHtml;
+        sealedSel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
+        updateSealedCustomQuote();
       }
       const cupSel = $('#cupSetSelect');
       if (cupSel) {
@@ -993,14 +1726,16 @@
     if (!pulls || !pulls.length) return;
     const feed = load('ppb_hitfeed', []);
     let changed = false;
+    let bestGlobal = null;
     for (const p of pulls) {
-      if (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier) || p.godPack) {
+      const price = +(Number(p.price) || 0).toFixed(2);
+      if (price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier) || p.godPack) {
         feed.unshift({
           t: Date.now(),
           name: p.card.name,
           set: p.card.setName || fallbackSetName || '',
           rarity: p.card.rarity || '',
-          price: +(Number(p.price) || 0).toFixed(2),
+          price,
           img: p.card.images?.small || '',
           large: p.card.images?.large || '',
           tier: p.tier || 'rare',
@@ -1008,13 +1743,30 @@
         });
         changed = true;
       }
+      if ((price >= 50 || p.godPack) && (!bestGlobal || price > bestGlobal.price)) {
+        bestGlobal = { p, price };
+      }
     }
     if (changed) save('ppb_hitfeed', feed.slice(0, 50));
+    if (bestGlobal) {
+      const { p, price } = bestGlobal;
+      broadcastGlobalHit({
+        name: p.card.name,
+        set: p.card.setName || fallbackSetName || '',
+        rarity: p.card.rarity || '',
+        tier: p.tier || 'special',
+        price,
+        img: p.card.images?.small || '',
+        large: p.card.images?.large || p.card.images?.small || '',
+        godPack: !!p.godPack,
+        badge: p.godPack ? '✨ GOD PACK' : '',
+      });
+    }
   }
 
   function recordNetWorthPoint() {
     const hist = load('ppb_nw_hist', []);
-    const nw = +(getBankroll() + binderValue()).toFixed(2);
+    const nw = +totalNetWorth().toFixed(2);
     const last = hist[hist.length - 1];
     if (!last || Math.abs(last.v - nw) >= 0.5) {
       hist.push({ t: Date.now(), v: nw });
@@ -1045,7 +1797,7 @@
     const cardTitle = esc(name || 'Pokémon Card');
     const cardSub = `${esc(set || 'Pokémon TCG')}${number ? ' #' + esc(number) : ''}`;
     const gradeWord = blackLabel ? 'BLACK LABEL' : pristine ? 'PRISTINE' : (d === '10' || d === '9.5') ? 'GEM MT' : d === '9' ? 'MINT' : 'NM-MT';
-    const wellHtml = `<div class="rs-well"><span class="rs-tab tl"></span><span class="rs-tab tr"></span><span class="rs-tab bl"></span><span class="rs-tab br"></span><img src="${img(imgUrl)}" alt="${cardTitle}"></div>`;
+    const wellHtml = `<div class="rs-well"><span class="rs-tab tl"></span><span class="rs-tab tr"></span><span class="rs-tab bl"></span><span class="rs-tab br"></span><img src="${esc(img(imgUrl))}" alt="${cardTitle}"></div>`;
 
     if (g === 'PSA') {
       const cls = `rs-psa${d === '10' ? ' rs-gem' : ''}`;
@@ -2866,6 +3618,24 @@
     S.deletedBinder.delete(slabKey);
     save('ppb_binder', binder);
     scheduleCloudSync();
+    if (result.grade === 10 || result.pristine || result.blackLabel || result.gradedPrice >= 50) {
+      broadcastGlobalHit({
+        name: slab.name,
+        set: slab.set,
+        rarity: slab.rarity,
+        tier: slab.tier || 'special',
+        price: result.gradedPrice,
+        img: slab.img,
+        large: slab.large || slab.img,
+        badge: result.blackLabel ? '🖤 BGS 10 BL' : result.pristine ? '✨ CGC 10 PRISTINE' : `${graderId} ${result.disp}`,
+        grader: graderId,
+        grade: result.grade,
+        disp: result.disp,
+        blackLabel: !!result.blackLabel,
+        pristine: !!result.pristine,
+        tagScore: result.tagScore || 0,
+      });
+    }
 
     const boxCls = graderId === 'BGS' ? 'bgs-gold' : graderId === 'CGC' ? 'cgc-slab' : graderId === 'TAG' ? 'tag-slab' : '';
     $('#gradeTitle').textContent = graderId === 'TAG'
@@ -3189,7 +3959,8 @@
     $('#showMissingBtn').classList.toggle('on', S.binderShowMissing);
     $('#showMissingBtn').textContent = S.binderShowMissing ? 'Hide Missing' : 'Show Missing & Shop';
 
-    $('#binderSummary').textContent = `${count} cards across ${setList.length} set${setList.length === 1 ? '' : 's'} · ${slabsCount} graded slab${slabsCount === 1 ? '' : 's'} · Binder ${money(total)} · Net worth ${money(total + getBankroll())}`;
+    const svVal = sealedVaultValue();
+    $('#binderSummary').textContent = `${count} cards across ${setList.length} set${setList.length === 1 ? '' : 's'} · ${slabsCount} graded slab${slabsCount === 1 ? '' : 's'} · Binder ${money(total)}${svVal > 0 ? ` · Sealed ${money(svVal)}` : ''} · Net worth ${money(totalNetWorth())}`;
     $('#sellDupesBtn').textContent = dupes ? `Sell ${dupes} Dupes` : 'No Dupes';
     $('#sellDupesBtn').disabled = !dupes;
 
@@ -3359,6 +4130,16 @@
         </div>`;
       }).join('');
 
+      const msClaims = getMasterSetClaims();
+      const milestonesHtml = (!st.unified && st.totalInSet > 0)
+        ? `<div class="ms-milestones">${(P.MASTER_SET_MILESTONES || []).map((m) => {
+            const claimed = !!msClaims[`${st.name}:${m.pct}`];
+            if (claimed) return `<span class="ms-pill claimed" title="${esc(st.name)} ${m.tier} Trophy claimed!">✓ ${m.emoji} ${m.pct}%</span>`;
+            if (pct >= m.pct) return `<button type="button" class="ms-claim-btn" data-ms-set="${esc(st.name)}" data-ms-pct="${m.pct}">Claim ${m.emoji} ${m.pct}% (+$${m.reward})</button>`;
+            return `<span class="ms-pill" title="Collect ${m.pct}% of ${esc(st.name)} to claim +$${m.reward}">${m.emoji} ${m.pct}% +$${m.reward}</span>`;
+          }).join('')}</div>`
+        : '';
+
       return `<div class="binder-set-sec">
         <div class="binder-set-head">
           <div class="bset-left">
@@ -3368,6 +4149,7 @@
               <div class="bset-meta">${st.unified
                 ? `${st.visible.length} unique entries across ${setList.length} set${setList.length === 1 ? '' : 's'} (tap any set tab above or choose "Sort: Set #" to group by set)`
                 : `${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${st.visible.length} shown`}</div>
+              ${milestonesHtml}
             </div>
           </div>
           <div class="bset-right">
@@ -3378,6 +4160,13 @@
         <div class="binder-grid">${cardsHtml}</div>
       </div>`;
     }).join('');
+
+    secWrap.querySelectorAll('button[data-ms-set]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        claimMasterMilestone(btn.dataset.msSet, Number(btn.dataset.msPct));
+      };
+    });
 
     if (selMode) {
       secWrap.querySelectorAll('.bcard.selectable').forEach((cardEl) => {
@@ -3555,7 +4344,7 @@
         }
         const bestPullHtml = r.bestPullName
           ? `<div class="lb-best-pull" data-lb-idx="${i}" title="Inspect ${esc(r.bestPullName)}">
-              ${r.bestPullImg ? `<img src="${img(r.bestPullImg)}" alt="${esc(r.bestPullName)}">` : ''}
+              ${r.bestPullImg ? `<img src="${esc(img(r.bestPullImg))}" alt="${esc(r.bestPullName)}">` : ''}
               <div class="lb-best-meta">
                 <div class="lb-best-label">⭐ Biggest Pull</div>
                 <div class="lb-best-name">${esc(r.bestPullName)}</div>
@@ -3563,24 +4352,31 @@
               </div>
             </div>`
           : `<div class="muted small" style="text-align:right">No pulls yet</div>`;
-        const myShowcaseHtml = isMe ? (() => {
-          const bMap = load('ppb_binder', {});
-          const thumbs = getShowcaseIds().map((id) => bMap[id]).filter(Boolean);
-          if (!thumbs.length) return '';
-          return `<div class="lb-showcase" title="Your Trophy Showcase">${thumbs.map((e) => `<img src="${img(e.img)}" alt="${esc(e.name)}">`).join('')}</div>`;
-        })() : '';
-        return `<div class="lb-row ${isMe ? 'me' : ''}">
+        const showcaseThumbs = Array.isArray(r.showcase) && r.showcase.length
+          ? r.showcase.slice(0, 6)
+          : (isMe ? buildMyShowcasePayload() : []);
+        const rowShowcaseHtml = showcaseThumbs.length
+          ? `<div class="lb-showcase" title="Tap row to open 3D Display Case">${showcaseThumbs.map((e) => `<img src="${esc(img(e.img))}" alt="${esc(e.name)}">`).join('')}</div>`
+          : '';
+        return `<div class="lb-row lb-clickable ${isMe ? 'me' : ''}" data-lb-row="${i}" title="Tap to view ${esc(r.displayName || 'Trainer')}'s 3D Display Case">
           <div class="lb-rank">${medals[i] || '#' + (i + 1)}</div>
           <div class="lb-user">
             ${r.photoURL ? `<img src="${esc(r.photoURL)}" alt="">` : ''}
-            <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}${titleBadge}</div><div class="lb-sub">${esc(sub)}</div>${myShowcaseHtml}</div>
+            <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}${titleBadge}</div><div class="lb-sub">${esc(sub)} · <span style="color:var(--yellow)">🏆 View Showcase</span></div>${rowShowcaseHtml}</div>
           </div>
           ${bestPullHtml}
           <div class="lb-val">${valText}</div>
         </div>`;
       }).join('');
-      $('#lbList').querySelectorAll('.lb-best-pull').forEach((el) => {
+      $('#lbList').querySelectorAll('[data-lb-row]').forEach((el) => {
         el.onclick = () => {
+          const r = rows[+el.dataset.lbRow];
+          if (r) openPublicProfile(r);
+        };
+      });
+      $('#lbList').querySelectorAll('.lb-best-pull').forEach((el) => {
+        el.onclick = (ev) => {
+          ev.stopPropagation();
           const r = rows[+el.dataset.lbIdx];
           if (!r || !r.bestPullName) return;
           openZoomCard({
@@ -3604,14 +4400,17 @@
 
   function renderStats() {
     checkGlobalAchievements();
+    renderMasterTrophiesStats();
     renderAchievements();
     const st = loadStats();
     const wr = st.battles ? Math.round((st.wins / st.battles) * 100) + '%' : '—';
     const luck = currentLuckPct();
+    const svVal = sealedVaultValue();
     const stat = (k, v, style = '') => `<div class="stat"><div class="k">${k}</div><div class="v" style="${style}">${v}</div></div>`;
     $('#statsGrid').innerHTML = [
-      stat('Net Worth', money(getBankroll() + binderValue()), 'color:var(--win)'),
+      stat('Net Worth', money(totalNetWorth()), 'color:var(--win)'),
       stat('Bankroll', money(getBankroll())),
+      stat('Sealed Vault', svVal > 0 ? money(svVal) : '$0.00', svVal > 0 ? 'color:var(--yellow)' : ''),
       stat('Badges & Cups', `${getBadges().length} / ${P.LADDER.length + P.CUP_TIERS.length}`),
       stat('Record (W-L-T)', `${st.wins}-${st.losses}-${st.ties}`),
       stat('Win rate', wr),
@@ -3766,12 +4565,14 @@
     const isVault = S.modes.sub === 'vault';
     const isAuction = S.modes.sub === 'auction';
     const isWheel = S.modes.sub === 'wheel';
-    const hideSetUI = isVault || isAuction || isWheel;
+    const isSealed = S.modes.sub === 'sealed';
+    const hideSetUI = isVault || isAuction || isWheel || isSealed;
     $('#boxStage').classList.toggle('hidden', isHunt || hideSetUI);
     $('#huntStage').classList.toggle('hidden', !isHunt);
     $('#vaultStage')?.classList.toggle('hidden', !isVault);
     $('#auctionStage')?.classList.toggle('hidden', !isAuction);
     $('#wheelStage')?.classList.toggle('hidden', !isWheel);
+    $('#sealedStage')?.classList.toggle('hidden', !isSealed);
     $('#huntTargetField').classList.toggle('hidden', !isHunt);
     $('#modeQuickSets')?.classList.toggle('hidden', hideSetUI);
     document.querySelector('.modes-setup')?.classList.toggle('hidden', hideSetUI);
@@ -3781,6 +4582,7 @@
     if (isVault) renderVaultUI();
     else if (isAuction) initAuctionStage();
     else if (isWheel) renderWheelUI();
+    else if (isSealed) renderSealedVaultUI();
     else if (isHunt) { renderHuntUI(); renderModeChases(); }
     else { renderBoxUI(); renderModeChases(); }
   }
@@ -4444,6 +5246,24 @@
     S.dirtyBinder.add(slabKey); S.deletedBinder.delete(slabKey);
     save('ppb_binder', binder);
     recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name);
+    if (gradeRes.grade === 10 || gradeRes.pristine || gradeRes.blackLabel || gradeRes.gradedPrice >= 50) {
+      broadcastGlobalHit({
+        name: card.name,
+        set: set.name,
+        rarity: card.displayRarity || '',
+        tier: card.tier || 'special',
+        price: gradeRes.gradedPrice,
+        img: card.images?.small || '',
+        large: card.images?.large || card.images?.small || '',
+        badge: gradeRes.blackLabel ? '🖤 BGS 10 BL' : gradeRes.pristine ? '✨ CGC 10 PRISTINE' : `${gradeRes.grader} ${gradeRes.disp}`,
+        grader: gradeRes.grader,
+        grade: gradeRes.grade,
+        disp: gradeRes.disp,
+        blackLabel: !!gradeRes.blackLabel,
+        pristine: !!gradeRes.pristine,
+        tagScore: gradeRes.tagScore || 0,
+      });
+    }
     updateBinderBadge();
     recordNetWorthPoint();
     checkGlobalAchievements();
@@ -6278,12 +7098,36 @@
     $('#partyRipBtn')?.addEventListener('click', () => partyRipPacks(1));
     $('#partyRipAllBtn')?.addEventListener('click', () => partyRipPacks(S.party.state?.packs || 5));
 
-    // Live Card Shop Auction House & $15 Spin Wheel wiring
+    // Live Card Shop Auction House, $15 Spin Wheel & Sealed Collector Vault wiring
     $('#auctionNextBtn')?.addEventListener('click', nextAuctionLot);
     document.querySelectorAll('[data-bid-inc]').forEach((btn) => {
       btn.addEventListener('click', () => placeAuctionBid(Number(btn.dataset.bidInc) || 5));
     });
     $('#spinWheelBtn')?.addEventListener('click', spinPokeWheel);
+    $('#sealedSetSelect')?.addEventListener('change', updateSealedCustomQuote);
+    $('#sealedBuyPackBtn')?.addEventListener('click', () => buySealedProduct($('#sealedSetSelect')?.value, 'pack'));
+    $('#sealedBuyBoxBtn')?.addEventListener('click', () => buySealedProduct($('#sealedSetSelect')?.value, 'box'));
+
+    // 🏆 Public Trainer Profile & 3D Display Case Modal wiring
+    $('#myProfileBtn')?.addEventListener('click', () => openPublicProfile(buildLocalProfileData()));
+    $('#lbMyProfileBtn')?.addEventListener('click', () => openPublicProfile(buildLocalProfileData()));
+    $('#profileCloseBtn')?.addEventListener('click', () => $('#profileModal')?.classList.add('hidden'));
+    $('#profileModal')?.addEventListener('click', (e) => { if (e.target === $('#profileModal')) $('#profileModal').classList.add('hidden'); });
+    $('#profileCopyLinkBtn')?.addEventListener('click', async () => {
+      if (!activeProfileUid) {
+        doSignIn();
+        return;
+      }
+      const link = `${location.origin}/?profile=${encodeURIComponent(activeProfileUid)}`;
+      try {
+        await navigator.clipboard.writeText(link);
+        $('#profileCopyLinkBtn').textContent = '✓ Copied Link!';
+        setTimeout(() => { if ($('#profileCopyLinkBtn')) $('#profileCopyLinkBtn').textContent = '🔗 Copy Profile Link'; }, 1800);
+        showToast('🔗 Copied Public Profile Showcase link!', 'win');
+      } catch {
+        prompt('Copy Public Profile link:', link);
+      }
+    });
 
     // Flex Card PNG Modal
     $('#flexCardBtn')?.addEventListener('click', openFlexCardModal);
@@ -6359,6 +7203,7 @@
         $('#dailyModal').classList.add('hidden');
         $('#oddsModal').classList.add('hidden');
         $('#flexModal')?.classList.add('hidden');
+        $('#profileModal')?.classList.add('hidden');
         if (!$('#welcomeModal')?.classList.contains('hidden')) {
           save('ppb_onboarded_v1', 1);
           $('#welcomeModal').classList.add('hidden');
@@ -6394,7 +7239,16 @@
     setupFoilTilt();
     renderFlashTicker();
     setInterval(renderFlashTicker, 1000);
+    connectGlobalHitFeed();
     loadSets();
+
+    // Handle invite & profile links (?room=XXXX, ?trade=XXXX, ?party=XXXX, or ?profile=UID)
+    const params = new URLSearchParams(location.search);
+    const urlCode = params.get('room');
+    const urlTrade = params.get('trade');
+    const urlParty = params.get('party');
+    const urlProfile = params.get('profile');
+    let pendingProfileUid = urlProfile ? urlProfile.trim() : '';
 
     // Wire Firebase Auth listener when cloud.js loads
     const waitCloud = setInterval(() => {
@@ -6403,14 +7257,14 @@
       window.PokeCloud.onAuth((user) => {
         renderAuthUI(user);
         if (user) hydrateFromCloud(user);
+        if (pendingProfileUid) {
+          const targetUid = pendingProfileUid;
+          pendingProfileUid = '';
+          openProfileByUid(targetUid);
+        }
       });
     }, 80);
 
-    // Handle invite links (?room=XXXX, ?trade=XXXX, or ?party=XXXX)
-    const params = new URLSearchParams(location.search);
-    const urlCode = params.get('room');
-    const urlTrade = params.get('trade');
-    const urlParty = params.get('party');
     const savedSession = (() => { try { return JSON.parse(sessionStorage.getItem('ppb_room')); } catch { return null; } })();
     if (urlParty) {
       setBattleSubUI('party');
@@ -6430,7 +7284,7 @@
         $('#setStatus').textContent = `Invited to room ${code}! Enter your name and tap Join Room.`;
         $('#playerName').focus();
       }
-    } else if (!load('ppb_onboarded_v1', 0)) {
+    } else if (!urlProfile && !load('ppb_onboarded_v1', 0)) {
       // First-time player onboarding pop-up
       setTimeout(openWelcome, 350);
     }

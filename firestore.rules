@@ -15,7 +15,7 @@ rules_version = '2';
 //       - battles: int (0..1000000)
 //       - wins: int (0..1000000)
 //       - losses: int (0..1000000)
-//       - ties: int (0..1000000)
+//       - ties: int (0..1000000) — invariant: wins + losses + ties <= battles
 //       - spent: number (0..100000000)
 //       - pulledValue: number (0..100000000)
 //       - wonValue: number (0..100000000)
@@ -25,10 +25,10 @@ rules_version = '2';
 //       - bestStreak: int (0..100000)
 //       - bestPullName: string (0..120 chars)
 //       - bestPullPrice: number (0..1000000)
-//       - bestPullImg: string (0..512 chars, empty or http(s) URL)
+//       - bestPullImg: string (0..512 chars, empty or strict RFC 3986 http(s) URL)
 //       - bestPullSet: string (0..120 chars)
 //       - bestPullRarity: string (0..80 chars)
-//   - updatedAt: timestamp (required)
+//   - updatedAt: timestamp (required, == request.time)
 //
 // Collection: /profiles/{userId}/binder/{cardKey}
 // Document ID: sanitized card key (1..80 chars, [a-zA-Z0-9._-])
@@ -46,39 +46,59 @@ rules_version = '2';
 //   - basePrice: number (required, 0..1000000)
 //   - grade: int (required, 0..10)
 //   - qty: int (required, 1..9999)
-//   - img: string (optional, 0..512 chars, empty or http(s) URL)
-//   - large: string (optional, 0..512 chars, empty or http(s) URL)
-//   - tcgUrl: string (optional, 0..512 chars, empty or http(s) URL)
-//   - updatedAt: timestamp (required)
+//   - img: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
+//   - large: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
+//   - tcgUrl: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
+//   - updatedAt: timestamp (required, == request.time)
 //
 // Collection: /leaderboard/{userId}
 // Document ID: Firebase Auth UID (1..128 chars) — strictly PII-free public stats
 // Fields:
 //   - uid: string (required, immutable, == userId, 1..128 chars)
 //   - displayName: string (required, 1..40 chars)
-//   - photoURL: string (optional, 0..512 chars, empty or http(s) URL)
+//   - photoURL: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
+//   - title: string (optional, 0..48 chars) — equipped achievement title (PII-free)
 //   - netWorth: number (required, 0..100000000)
 //   - bestPullPrice: number (required, 0..1000000)
 //   - bestPullName: string (optional, 0..120 chars)
-//   - bestPullImg: string (optional, 0..512 chars, empty or http(s) URL)
+//   - bestPullImg: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
 //   - bestPullSet: string (optional, 0..120 chars)
 //   - luckPct: number (required, -100..100000)
-//   - wins: int (required, 0..1000000)
+//   - wins: int (required, 0..1000000, <= battles)
 //   - battles: int (required, 0..1000000)
 //   - bestStreak: int (required, 0..100000)
-//   - badgesCount: int (required, 0..12)
-//   - updatedAt: timestamp (required)
+//   - badgesCount: int (required, 0..12, == badges.size() when badges present)
+//   - badges: list<string> (optional, 0..12 unique non-empty strings, each 1..32 chars)
+//   - trophies: list<string> (optional, 0..12 unique non-empty strings, each 1..60 chars) — Master Set completion trophy labels
+//   - showcase: list<map> (optional, 0..6 pinned cards/slabs for Public 3D Display Case), each map:
+//       - name: string (required, 1..120 chars)
+//       - set: string (required, 0..120 chars)
+//       - number: string (optional, 0..32 chars)
+//       - rarity: string (optional, 0..80 chars)
+//       - variant: string (optional, 0..60 chars)
+//       - tier: string (required, enum: common|uncommon|rare|holo|double|ultra|illustration|special)
+//       - reverse: bool (required)
+//       - price: number (required, 0..1000000)
+//       - grade: int (required, 0..10)
+//       - grader: string (optional, enum: ''|'PSA'|'BGS'|'CGC'|'TAG')
+//       - disp: string (optional, 0..12 chars)
+//       - pristine: bool (optional)
+//       - blackLabel: bool (optional)
+//       - tagScore: int (optional, 0..1000)
+//       - img: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
+//       - large: string (optional, 0..512 chars, empty or strict RFC 3986 http(s) URL)
+//   - updatedAt: timestamp (required, == request.time)
 //
 // =============================================================================
 // Access Matrix
 // =============================================================================
 //
-// Path                                | Unauth | Signed-In Non-Owner | Owner
-// ------------------------------------|--------|---------------------|------------------
-// /profiles/{userId}                  | none   | none                | get, create, update, delete (no list)
-// /profiles/{userId}/binder/{cardKey} | none   | none                | get, list, create, update, delete
-// /leaderboard/{userId}               | none   | get, list           | get, list, create, update, delete
-// /{document=**}                      | none   | none                | none (default deny)
+// Path                                | Unauth | Signed-In Non-Owner          | Owner
+// ------------------------------------|--------|------------------------------|------------------
+// /profiles/{userId}                  | none   | none                         | get, create, update, delete (no list)
+// /profiles/{userId}/binder/{cardKey} | none   | none                         | get, list, create, update, delete
+// /leaderboard/{userId}               | none   | get, list (limit <= 50)      | get, list (limit <= 50), create, update, delete
+// /{document=**}                      | none   | none                         | none (default deny)
 //
 // =============================================================================
 
@@ -117,10 +137,19 @@ service cloud.firestore {
       return !(field in data) || isStringInRange(data[field], minLen, maxLen);
     }
 
+    function isValidOptionalBoolField(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalIntField(data, field, minVal, maxVal) {
+      return !(field in data) || isIntInRange(data[field], minVal, maxVal);
+    }
+
     function isValidOptionalUrl(val, maxLen) {
       return val is string &&
-        val.size() <= maxLen &&
-        (val == '' || val.matches('^https://.*') || val.matches('^http://.*'));
+        (val == '' ||
+          (val.size() <= maxLen &&
+            val.matches('^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$')));
     }
 
     function isValidOptionalUrlField(data, field, maxLen) {
@@ -141,7 +170,6 @@ service cloud.firestore {
     function isValidBadges(badges) {
       return badges is list &&
         badges.size() <= 12 &&
-        badges.toSet().size() == badges.size() &&
         isValidBadgeItem(badges, 0) &&
         isValidBadgeItem(badges, 1) &&
         isValidBadgeItem(badges, 2) &&
@@ -153,7 +181,72 @@ service cloud.firestore {
         isValidBadgeItem(badges, 8) &&
         isValidBadgeItem(badges, 9) &&
         isValidBadgeItem(badges, 10) &&
-        isValidBadgeItem(badges, 11);
+        isValidBadgeItem(badges, 11) &&
+        badges.toSet().size() == badges.size();
+    }
+
+    function isValidTrophyItem(trophies, idx) {
+      return trophies.size() <= idx || isStringInRange(trophies[idx], 1, 60);
+    }
+
+    function isValidTrophies(trophies) {
+      return trophies is list &&
+        trophies.size() <= 12 &&
+        isValidTrophyItem(trophies, 0) &&
+        isValidTrophyItem(trophies, 1) &&
+        isValidTrophyItem(trophies, 2) &&
+        isValidTrophyItem(trophies, 3) &&
+        isValidTrophyItem(trophies, 4) &&
+        isValidTrophyItem(trophies, 5) &&
+        isValidTrophyItem(trophies, 6) &&
+        isValidTrophyItem(trophies, 7) &&
+        isValidTrophyItem(trophies, 8) &&
+        isValidTrophyItem(trophies, 9) &&
+        isValidTrophyItem(trophies, 10) &&
+        isValidTrophyItem(trophies, 11) &&
+        trophies.toSet().size() == trophies.size();
+    }
+
+    function isValidShowcaseCard(item) {
+      return item is map &&
+        item.keys().hasAll(['name', 'set', 'tier', 'reverse', 'price', 'grade']) &&
+        item.keys().hasOnly([
+          'name', 'set', 'number', 'rarity', 'variant', 'tier', 'reverse',
+          'price', 'grade', 'grader', 'disp', 'pristine', 'blackLabel',
+          'tagScore', 'img', 'large'
+        ]) &&
+        isStringInRange(item.name, 1, 120) &&
+        isStringInRange(item.set, 0, 120) &&
+        isValidOptionalStringField(item, 'number', 0, 32) &&
+        isValidOptionalStringField(item, 'rarity', 0, 80) &&
+        isValidOptionalStringField(item, 'variant', 0, 60) &&
+        item.tier is string &&
+        item.tier in ['common', 'uncommon', 'rare', 'holo', 'double', 'ultra', 'illustration', 'special'] &&
+        item.reverse is bool &&
+        isNumInRange(item.price, 0, 1000000) &&
+        isIntInRange(item.grade, 0, 10) &&
+        (!('grader' in item) || (item.grader is string && item.grader in ['', 'PSA', 'BGS', 'CGC', 'TAG'])) &&
+        isValidOptionalStringField(item, 'disp', 0, 12) &&
+        isValidOptionalBoolField(item, 'pristine') &&
+        isValidOptionalBoolField(item, 'blackLabel') &&
+        isValidOptionalIntField(item, 'tagScore', 0, 1000) &&
+        isValidOptionalUrlField(item, 'img', 512) &&
+        isValidOptionalUrlField(item, 'large', 512);
+    }
+
+    function isValidShowcaseItem(showcase, idx) {
+      return showcase.size() <= idx || isValidShowcaseCard(showcase[idx]);
+    }
+
+    function isValidShowcase(showcase) {
+      return showcase is list &&
+        showcase.size() <= 6 &&
+        isValidShowcaseItem(showcase, 0) &&
+        isValidShowcaseItem(showcase, 1) &&
+        isValidShowcaseItem(showcase, 2) &&
+        isValidShowcaseItem(showcase, 3) &&
+        isValidShowcaseItem(showcase, 4) &&
+        isValidShowcaseItem(showcase, 5);
     }
 
     // =========================================================================
@@ -178,6 +271,7 @@ service cloud.firestore {
         isIntInRange(s.wins, 0, 1000000) &&
         isIntInRange(s.losses, 0, 1000000) &&
         isIntInRange(s.ties, 0, 1000000) &&
+        s.wins + s.losses + s.ties <= s.battles &&
         isNumInRange(s.spent, 0, 100000000) &&
         isNumInRange(s.pulledValue, 0, 100000000) &&
         isNumInRange(s.wonValue, 0, 100000000) &&
@@ -201,7 +295,8 @@ service cloud.firestore {
         isNumInRange(data.bankroll, 0, 100000000) &&
         (!('badges' in data) || isValidBadges(data.badges)) &&
         isValidProfileStats(data.stats) &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
     }
 
     function isValidBinderCard(data, userId) {
@@ -232,7 +327,8 @@ service cloud.firestore {
         isValidOptionalUrlField(data, 'img', 512) &&
         isValidOptionalUrlField(data, 'large', 512) &&
         isValidOptionalUrlField(data, 'tcgUrl', 512) &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
     }
 
     function isValidLeaderboard(data, userId) {
@@ -241,14 +337,16 @@ service cloud.firestore {
           'wins', 'battles', 'bestStreak', 'badgesCount', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'displayName', 'photoURL', 'netWorth', 'bestPullPrice',
+          'uid', 'displayName', 'photoURL', 'title', 'netWorth', 'bestPullPrice',
           'bestPullName', 'bestPullImg', 'bestPullSet', 'luckPct',
-          'wins', 'battles', 'bestStreak', 'badgesCount', 'updatedAt'
+          'wins', 'battles', 'bestStreak', 'badgesCount',
+          'badges', 'trophies', 'showcase', 'updatedAt'
         ]) &&
         isStringInRange(data.uid, 1, 128) &&
         data.uid == userId &&
         isStringInRange(data.displayName, 1, 40) &&
         isValidOptionalUrlField(data, 'photoURL', 512) &&
+        isValidOptionalStringField(data, 'title', 0, 48) &&
         isNumInRange(data.netWorth, 0, 100000000) &&
         isNumInRange(data.bestPullPrice, 0, 1000000) &&
         isValidOptionalStringField(data, 'bestPullName', 0, 120) &&
@@ -257,9 +355,14 @@ service cloud.firestore {
         isNumInRange(data.luckPct, -100, 100000) &&
         isIntInRange(data.wins, 0, 1000000) &&
         isIntInRange(data.battles, 0, 1000000) &&
+        data.wins <= data.battles &&
         isIntInRange(data.bestStreak, 0, 100000) &&
         isIntInRange(data.badgesCount, 0, 12) &&
-        data.updatedAt is timestamp;
+        (!('badges' in data) || (isValidBadges(data.badges) && data.badgesCount == data.badges.size())) &&
+        (!('trophies' in data) || isValidTrophies(data.trophies)) &&
+        (!('showcase' in data) || isValidShowcase(data.showcase)) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
     }
 
     // =========================================================================
@@ -291,7 +394,10 @@ service cloud.firestore {
     }
 
     match /leaderboard/{userId} {
-      allow get, list: if isAuthenticated();
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() &&
+        request.query.limit is int &&
+        request.query.limit <= 50;
       allow create: if isOwner(userId) &&
         isValidLeaderboard(request.resource.data, userId);
       allow update: if isOwner(userId) &&

@@ -172,16 +172,54 @@ async function loadCloudState() {
   }
 }
 
-async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys, deletedKeys, netWorth, luckPct }) {
+async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys, deletedKeys, netWorth, luckPct, title = '', trophies = [], showcase = [] }) {
   if (!ready || !currentUser) return;
   const uid = currentUser.uid;
   const cleanName = safeStr(displayName || currentUser.displayName || 'Trainer', 40) || 'Trainer';
-  const cleanBadges = Array.isArray(badges) ? [...new Set(badges.map((b) => safeStr(b, 32)))].slice(0, 12) : [];
+  const cleanBadges = Array.isArray(badges) ? [...new Set(badges.map((b) => safeStr(b, 32)).filter(Boolean))].slice(0, 12) : [];
+  const cleanTitle = safeStr(title || '', 48);
+  const cleanTrophies = Array.isArray(trophies) ? [...new Set(trophies.map((t) => safeStr(t, 60)).filter(Boolean))].slice(0, 12) : [];
+  const allowedTiers = new Set(['common', 'uncommon', 'rare', 'holo', 'double', 'ultra', 'illustration', 'special']);
+  const allowedGraders = new Set(['', 'PSA', 'BGS', 'CGC', 'TAG']);
+  const safeUrl = (u) => {
+    const s = safeStr(u || '', 512).trim();
+    return (!s || /^https?:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(s)) ? s : '';
+  };
+  const cleanShowcase = Array.isArray(showcase)
+    ? showcase.slice(0, 6).map((c) => {
+        const tier = allowedTiers.has(c?.tier) ? c.tier : 'rare';
+        const rawGrader = safeStr(c?.grader || '', 12).toUpperCase();
+        const grader = allowedGraders.has(rawGrader) ? rawGrader : '';
+        const out = {
+          name: safeStr(c?.name || 'Card', 120) || 'Card',
+          set: safeStr(c?.set || '', 120),
+          number: safeStr(c?.number || '', 32),
+          rarity: safeStr(c?.rarity || '', 80),
+          variant: safeStr(c?.variant || '', 60),
+          tier,
+          reverse: !!c?.reverse,
+          price: +safeNum(c?.price || 0, 0, 1000000).toFixed(2),
+          grade: Math.floor(safeNum(c?.grade || 0, 0, 10)),
+          grader,
+          disp: safeStr(c?.disp || '', 12),
+          pristine: !!c?.pristine,
+          blackLabel: !!c?.blackLabel,
+          tagScore: Math.floor(safeNum(c?.tagScore || 0, 0, 1000)),
+          img: safeUrl(c?.img || ''),
+          large: safeUrl(c?.large || ''),
+        };
+        return out;
+      })
+    : [];
+  const rawWins = Math.floor(safeNum(stats.wins, 0, 1000000));
+  const rawLosses = Math.floor(safeNum(stats.losses, 0, 1000000));
+  const rawTies = Math.floor(safeNum(stats.ties, 0, 1000000));
+  const rawBattles = Math.max(Math.floor(safeNum(stats.battles, 0, 1000000)), rawWins + rawLosses + rawTies);
   const cleanStats = {
-    battles: Math.floor(safeNum(stats.battles, 0, 1000000)),
-    wins: Math.floor(safeNum(stats.wins, 0, 1000000)),
-    losses: Math.floor(safeNum(stats.losses, 0, 1000000)),
-    ties: Math.floor(safeNum(stats.ties, 0, 1000000)),
+    battles: Math.min(1000000, rawBattles),
+    wins: Math.min(rawWins, rawBattles),
+    losses: Math.min(rawLosses, Math.max(0, rawBattles - rawWins)),
+    ties: Math.min(rawTies, Math.max(0, rawBattles - rawWins - rawLosses)),
     spent: +safeNum(stats.spent, 0, 100000000).toFixed(2),
     pulledValue: +safeNum(stats.pulledValue, 0, 100000000).toFixed(2),
     wonValue: +safeNum(stats.wonValue, 0, 100000000).toFixed(2),
@@ -191,7 +229,7 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
     bestStreak: Math.floor(safeNum(stats.bestStreak, 0, 100000)),
     bestPullName: safeStr(stats.bestPull?.name || '', 120),
     bestPullPrice: +safeNum(stats.bestPull?.price || 0, 0, 1000000).toFixed(2),
-    bestPullImg: safeStr(stats.bestPull?.img || '', 512),
+    bestPullImg: safeUrl(stats.bestPull?.img || ''),
     bestPullSet: safeStr(stats.bestPull?.set || '', 120),
     bestPullRarity: safeStr(stats.bestPull?.rarity || '', 80),
   };
@@ -213,7 +251,11 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
     await setDoc(doc(db, 'leaderboard', uid), {
       uid,
       displayName: cleanName,
-      photoURL: safeStr(currentUser.photoURL || '', 512),
+      photoURL: safeUrl(currentUser.photoURL || ''),
+      title: cleanTitle,
+      badges: cleanBadges,
+      trophies: cleanTrophies,
+      showcase: cleanShowcase,
       netWorth: +safeNum(netWorth, 0, 100000000).toFixed(2),
       bestPullPrice: cleanStats.bestPullPrice,
       bestPullName: cleanStats.bestPullName,
@@ -254,14 +296,14 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
         rarity: safeStr(e.rarity || '', 80),
         variant: safeStr(e.variant || '', 60),
         reverse: !!e.reverse,
-        tier: safeStr(e.tier || 'common', 32),
+        tier: allowedTiers.has(e.tier) ? e.tier : 'common',
         price: +safeNum(e.price, 0, 1000000).toFixed(2),
         basePrice: +safeNum(e.basePrice ?? e.price, 0, 1000000).toFixed(2),
         grade: Math.floor(safeNum(e.grade || 0, 0, 10)),
         qty: Math.floor(safeNum(e.qty || 1, 1, 9999)),
-        img: safeStr(e.img || '', 512),
-        large: safeStr(e.large || '', 512),
-        tcgUrl: safeStr(e.tcgUrl || '', 512),
+        img: safeUrl(e.img || ''),
+        large: safeUrl(e.large || ''),
+        tcgUrl: safeUrl(e.tcgUrl || ''),
         updatedAt: serverTimestamp(),
       });
       ops++;
@@ -292,6 +334,17 @@ async function clearCloudBinder(keys) {
     if (ops > 0) await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `profiles/${uid}/binder`);
+  }
+}
+
+async function getPublicProfile(uid) {
+  if (!ready || !currentUser || !uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'leaderboard', String(uid).slice(0, 128)));
+    return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `leaderboard/${uid}`);
+    return null;
   }
 }
 
@@ -330,5 +383,6 @@ window.PokeCloud = {
   loadCloudState,
   syncAll,
   clearCloudBinder,
+  getPublicProfile,
   watchLeaderboard,
 };

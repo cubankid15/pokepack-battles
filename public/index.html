@@ -54,6 +54,8 @@
   <main>
     <!-- Live 10-Min Card Shop Flash Deal & Hot Buyback Ticker -->
     <div id="flashTicker" class="flash-ticker"></div>
+    <!-- Live Global Big Hit News Ticker (SSE across all players) -->
+    <div id="globalHitTicker" class="hit-ticker hidden" aria-live="polite"></div>
 
     <!-- ================= BATTLE VIEW ================= -->
     <section id="view-battle" class="view active">
@@ -473,11 +475,12 @@
       <div class="panel">
         <div class="modes-head">
           <div>
-            <h1>Card Shop — Boxes, Vault, Auctions &amp; Wheel</h1>
-            <p class="muted">Rip 36-pack Booster Boxes, Chase Hunts, Mystery Slabs, Live Grail Auctions, or spin the $15 PokéWheel!</p>
+            <h1>Card Shop — Boxes, Sealed Vault, Auctions &amp; Wheel</h1>
+            <p class="muted">Rip 36-pack Booster Boxes, Hold &amp; Invest in Sealed Packs/Boxes, Chase Hunts, Mystery Slabs, Live Grail Auctions, or spin the $15 PokéWheel!</p>
           </div>
           <div class="seg" id="subModePick">
             <button data-sm="box" class="on">📦 36-Pack Box</button>
+            <button data-sm="sealed">💼 Sealed Vault</button>
             <button data-sm="hunt">🎯 Chase Hunt</button>
             <button data-sm="vault">🏛️ Mystery Vault</button>
             <button data-sm="auction">🔨 Auction House</button>
@@ -623,6 +626,41 @@
           </div>
           <div id="wheelRevealWrap" class="hidden" style="margin-top:14px"></div>
         </div>
+
+        <!-- 💼 Sealed Collector Vault Stage (Buy, Hold & Invest or Crack Open Later!) -->
+        <div id="sealedStage" class="hidden">
+          <div class="sealed-head-bar">
+            <div>
+              <h2 style="margin:0 0 3px">💼 Sealed Collector Vault — Hold &amp; Invest or Rip Later</h2>
+              <div class="muted small">Buy sealed Booster Packs or 36-Pack Boxes on the dip, watch the live 3-minute market tick (<b>-12% to +35%</b>), then <b>Sell Sealed</b> for profit or <b>Crack Open</b> anytime!</div>
+            </div>
+            <div style="text-align:right">
+              <div class="k">Next Market Tick</div>
+              <b id="sealedTickCountdown" style="font-size:18px;color:var(--yellow)">3:00</b>
+            </div>
+          </div>
+
+          <h3 style="margin:0 0 8px">📈 Live Sealed Market Board</h3>
+          <div id="sealedMarketGrid" class="sealed-market-grid"></div>
+
+          <div class="sealed-custom-bar">
+            <label class="field" style="margin:0;flex:1 1 220px">
+              <span>Buy Sealed From Any Set (130+ Sets)</span>
+              <select id="sealedSetSelect"></select>
+            </label>
+            <div id="sealedCustomQuote" class="muted small" style="padding-bottom:8px"></div>
+            <div class="mode-btns">
+              <button id="sealedBuyPackBtn" class="btn primary small">Buy Sealed Pack</button>
+              <button id="sealedBuyBoxBtn" class="btn green small">Buy 36-Pack Box</button>
+            </div>
+          </div>
+
+          <div class="modes-head" style="margin-bottom:8px">
+            <h3 style="margin:0">🗄️ Your Held Sealed Shelf <span id="sealedShelfSummary" class="muted small" style="font-weight:600;margin-left:6px"></span></h3>
+          </div>
+          <div id="sealedShelfGrid" class="sealed-shelf-grid"></div>
+          <div id="sealedRevealWrap" class="hidden" style="margin-top:14px"></div>
+        </div>
       </div>
     </section>
 
@@ -694,6 +732,7 @@
             </select>
             <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
             <button id="selectModeBtn" class="btn small" title="Select multiple cards to mass-sell at once">☑️ Select to Sell</button>
+            <button id="myProfileBtn" class="btn small" title="Preview your Public Trainer Profile & 3D Display Case">🏆 My Profile</button>
             <button id="flexCardBtn" class="btn small" title="Generate a shareable PNG Flex Card of your Trophy Showcase & Net Worth">📸 Flex PNG</button>
             <button id="sellDupesBtn" class="btn primary small">Sell Dupes</button>
             <button id="clearBinder" class="btn ghost small">Reset</button>
@@ -712,13 +751,16 @@
         <div class="lb-head">
           <div>
             <h1>Global Leaderboard</h1>
-            <p class="muted">Sign in with Google to save your Binder &amp; Bankroll to the cloud and compete on the live rankings.</p>
+            <p class="muted">Tap any trainer to open their <b>3D Display Case &amp; Profile Showcase</b>! Sign in with Google to save &amp; compete live.</p>
           </div>
-          <div class="seg" id="lbMetric">
-            <button data-k="netWorth" class="on">Net Worth</button>
-            <button data-k="bestPullPrice">Biggest Pull</button>
-            <button data-k="luckPct">Luck %</button>
-            <button data-k="wins">Wins</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <button id="lbMyProfileBtn" class="btn small">🏆 My Profile</button>
+            <div class="seg" id="lbMetric">
+              <button data-k="netWorth" class="on">Net Worth</button>
+              <button data-k="bestPullPrice">Biggest Pull</button>
+              <button data-k="luckPct">Luck %</button>
+              <button data-k="wins">Wins</button>
+            </div>
           </div>
         </div>
         <div id="lbGate" class="lb-gate hidden">
@@ -735,6 +777,13 @@
         <h1>Stats, Achievements &amp; Hit Feed</h1>
         <div id="statsGrid" class="stats-grid"></div>
         <div id="netWorthChartWrap" class="box-chart-wrap hidden"></div>
+        <div id="masterTrophiesWrap" style="margin-top:16px">
+          <div class="ach-head">
+            <h2 style="margin:0 0 8px">🏅 Master Set Trophies</h2>
+            <span class="muted small">Claim cash milestones at 25%, 50%, 75%, and 100% in your Set Binders</span>
+          </div>
+          <div id="masterTrophiesGrid" class="trophy-shelf"></div>
+        </div>
         <div class="ach-head">
           <h2 style="margin:18px 0 8px">🎖️ Collector Achievements &amp; Titles</h2>
           <div id="equippedTitleBadge" class="muted small"></div>
@@ -885,6 +934,20 @@
         <button id="welcomeStartBtn" class="btn primary big">⚔️ Let's Rip!</button>
         <button id="welcomeDailyBtn" class="btn">🎁 Claim Free Daily Pack</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 🏆 Public Trainer Profile & 3D Display Case Modal -->
+  <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+    <div class="modal-card profile-card">
+      <div class="daily-modal-head" style="margin-bottom:10px">
+        <h2 id="profileModalTitle" style="margin:0">🏆 Collector Showcase Profile</h2>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button id="profileCopyLinkBtn" class="btn small primary">🔗 Copy Profile Link</button>
+          <button id="profileCloseBtn" class="btn ghost small" aria-label="Close profile">✕</button>
+        </div>
+      </div>
+      <div id="profileContent"></div>
     </div>
   </div>
 

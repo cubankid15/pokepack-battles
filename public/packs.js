@@ -1219,11 +1219,51 @@
     };
   }
 
+  // Master Set Completion Milestones & Cash Rewards
+  const MASTER_SET_MILESTONES = [
+    { pct: 25, tier: 'Bronze', emoji: '🥉', reward: 50 },
+    { pct: 50, tier: 'Silver', emoji: '🥈', reward: 125 },
+    { pct: 75, tier: 'Gold', emoji: '🥇', reward: 250 },
+    { pct: 100, tier: 'Master', emoji: '👑', reward: 500 },
+  ];
+
+  // Deterministic 3-minute Sealed Product Market Ticker (synchronized across all players!)
+  // Fluctuates sealed booster packs & 36-pack boxes realistically between -12% and +35%.
+  function sealedMarketQuote(setId, basePrice, now = Date.now()) {
+    const WINDOW_MS = 3 * 60 * 1000;
+    const slot = Math.floor(now / WINDOW_MS);
+    const idStr = String(setId || 'sv3pt5');
+    let h = 2166136261;
+    for (let i = 0; i < idStr.length; i++) {
+      h ^= idStr.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    // Smooth multi-harmonic wave + slot jitter so prices trend organically like real TCG sealed markets
+    const phase1 = ((h >>> 0) % 628) / 100;
+    const phase2 = (((h >>> 8) & 0xffff) % 628) / 100;
+    const wave = Math.sin(slot * 0.55 + phase1) * 0.14 + Math.cos(slot * 1.15 + phase2) * 0.08 + 0.07;
+    // Occasional hype spike (+12%..+18%) on one rotating set per window!
+    const hypeHash = Math.abs(Math.imul(slot ^ h, 2654435761)) % 100;
+    const spike = hypeHash < 12 ? 0.14 : 0;
+    const pct = Math.max(-0.12, Math.min(0.35, wave + spike));
+    const currentPrice = +(Math.max(1, Number(basePrice || 5) * (1 + pct))).toFixed(2);
+    const endsAt = (slot + 1) * WINDOW_MS;
+    return {
+      slot,
+      pct: +(pct * 100).toFixed(1),
+      currentPrice,
+      hot: pct >= 0.18,
+      dip: pct <= -0.05,
+      msLeft: Math.max(0, endsAt - now),
+    };
+  }
+
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
+    MASTER_SET_MILESTONES,
     tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
-    currentFlashDeal,
+    currentFlashDeal, sealedMarketQuote,
   };
 });

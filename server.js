@@ -387,6 +387,58 @@ function broadcastParty(party) {
   }
 }
 
+// ---- Live Global "Big Hit" News Ticker (in-memory ring buffer + SSE) ----
+const globalHitFeed = [];
+const hitFeedClients = new Set();
+function safeHttpUrl(u) {
+  const s = String(u || '').trim().slice(0, 512);
+  if (!s) return '';
+  if (/^https?:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(s)) return s;
+  if (/^\/(img|foils)\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(s)) return s;
+  return '';
+}
+function pushGlobalHit(raw) {
+  const price = Math.max(0, Math.min(1000000, Number(raw?.price) || 0));
+  const godPack = !!raw?.godPack || raw?.kind === 'godpack';
+  const grade = Math.max(0, Math.min(10, Math.floor(Number(raw?.grade) || 0)));
+  const kind = ['grail', 'godpack', 'slab', 'auction', 'wheel'].includes(raw?.kind)
+    ? raw.kind
+    : (godPack ? 'godpack' : grade > 0 ? 'slab' : 'grail');
+  if (price < 25 && !godPack && grade < 10 && !raw?.blackLabel && !raw?.pristine && kind === 'grail') return null;
+  const nameVal = String(raw?.name || raw?.cardName || 'Mystery Hit').trim().slice(0, 100) || 'Mystery Hit';
+  const setVal = String(raw?.set || raw?.setName || '').trim().slice(0, 80);
+  const hit = {
+    id: Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
+    t: Date.now(),
+    trainer: cleanName(raw?.trainer, 'Trainer').slice(0, 28),
+    name: nameVal,
+    cardName: nameVal,
+    set: setVal,
+    setName: setVal,
+    rarity: String(raw?.rarity || '').trim().slice(0, 60),
+    variant: String(raw?.variant || '').trim().slice(0, 60),
+    badge: String(raw?.badge || '').trim().slice(0, 32),
+    godPack,
+    price: +price.toFixed(2),
+    img: safeHttpUrl(raw?.img),
+    large: safeHttpUrl(raw?.large),
+    kind,
+    grade,
+    grader: ['PSA', 'BGS', 'CGC', 'TAG'].includes(String(raw?.grader || '').toUpperCase()) ? String(raw.grader).toUpperCase() : '',
+    disp: String(raw?.disp || '').trim().slice(0, 10),
+    blackLabel: !!raw?.blackLabel,
+    pristine: !!raw?.pristine,
+    tagScore: raw?.tagScore ? Math.max(0, Math.min(1000, Math.floor(Number(raw.tagScore) || 0))) : null,
+  };
+  globalHitFeed.unshift(hit);
+  if (globalHitFeed.length > 30) globalHitFeed.length = 30;
+  const payload = `event: hit\ndata: ${JSON.stringify(hit)}\n\n`;
+  for (const res of hitFeedClients) {
+    try { res.write(payload); } catch { hitFeedClients.delete(res); }
+  }
+  return hit;
+}
+
 function makeTradeCode() {
   for (let attempt = 0; attempt < 20; attempt++) {
     let c = 'T';
@@ -1099,6 +1151,31 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { party: sanitizePartyFor(party, idx) });
       }
       return send(res, 405, { error: 'method not allowed' });
+    }
+
+    // ---- Live Global "Big Hit" News Ticker (/api/hitfeed) ----
+    if (p === '/api/hitfeed' && req.method === 'GET') {
+      return send(res, 200, { hits: globalHitFeed });
+    }
+    if (p === '/api/hitfeed' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const hit = pushGlobalHit(body);
+      return send(res, 200, { ok: !!hit, hit });
+    }
+    if (p === '/api/hitfeed/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      hitFeedClients.add(res);
+      res.write(`event: init\ndata: ${JSON.stringify({ hits: globalHitFeed })}\n\n`);
+      const hb = setInterval(() => {
+        try { res.write(': ping\n\n'); } catch { clearInterval(hb); hitFeedClients.delete(res); }
+      }, 20000);
+      req.on('close', () => { clearInterval(hb); hitFeedClients.delete(res); });
+      return;
     }
 
     let m = p.match(/^\/api\/cards\/([a-z0-9.\-]+)$/i);
