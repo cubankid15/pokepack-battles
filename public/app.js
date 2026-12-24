@@ -1471,7 +1471,7 @@
     if (idx === -1) return;
     const item = vault[idx];
     const isMultiBox = item.kind === 'box' || item.kind === 'bundle';
-    if (isMultiBox && S.modes.box && S.modes.box.opened < (S.modes.box.totalPacks || 36)) {
+    if (isMultiBox && S.modes.box && !S.modes.box.isFree && S.modes.box.opened < (S.modes.box.totalPacks || 36)) {
       showToast(`Finish ripping your open ${S.modes.box.setName} box in Shop → 36-Pack Box first!`, 'warn');
       switchTab('modes');
       S.modes.sub = 'box';
