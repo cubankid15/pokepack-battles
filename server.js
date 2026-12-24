@@ -80,19 +80,22 @@ async function readCache(name, ttl) {
   return null;
 }
 
-// Companion subsets (Galarian Gallery, Trainer Gallery, Shiny Vault, Classic Collection)
+// Companion subsets (Galarian Gallery, Trainer Gallery, Shiny Vault, Classic Collection, Unown Collection)
 // that are pulled inside their parent set's real-life booster packs!
 const COMPANION_SUBSETS = {
-  swsh12pt5: [{ id: 'swsh12pt5gg', tag: 'Galarian Gallery' }],
-  swsh12: [{ id: 'swsh12tg', tag: 'Trainer Gallery' }],
-  swsh11: [{ id: 'swsh11tg', tag: 'Trainer Gallery' }],
-  swsh10: [{ id: 'swsh10tg', tag: 'Trainer Gallery' }],
-  swsh9: [{ id: 'swsh9tg', tag: 'Trainer Gallery' }],
-  swsh45: [{ id: 'swsh45sv', tag: 'Shiny Vault' }],
-  sm115: [{ id: 'sma', tag: 'Shiny Vault' }],
-  cel25: [{ id: 'cel25c', tag: 'Classic Collection' }],
+  me55: [{ id: 'me55c', tag: 'Classic Collection', fallbackTotal: 30 }],
+  swsh12pt5: [{ id: 'swsh12pt5gg', tag: 'Galarian Gallery', fallbackTotal: 70 }],
+  swsh12: [{ id: 'swsh12tg', tag: 'Trainer Gallery', fallbackTotal: 30 }],
+  swsh11: [{ id: 'swsh11tg', tag: 'Trainer Gallery', fallbackTotal: 30 }],
+  swsh10: [{ id: 'swsh10tg', tag: 'Trainer Gallery', fallbackTotal: 30 }],
+  swsh9: [{ id: 'swsh9tg', tag: 'Trainer Gallery', fallbackTotal: 30 }],
+  swsh45: [{ id: 'swsh45sv', tag: 'Shiny Vault', fallbackTotal: 122 }],
+  sm115: [{ id: 'sma', tag: 'Shiny Vault', fallbackTotal: 94 }],
+  cel25: [{ id: 'cel25c', tag: 'Classic Collection', fallbackTotal: 25 }],
+  ex10: [{ id: 'exu', tag: 'Unown Collection', fallbackTotal: 28 }],
 };
 const TCGDEX_ID_ALIAS = {
+  me55c: '30th-c',
   swsh12pt5gg: 'swsh12.5gg',
   swsh45sv: 'swsh4.5sv',
   cel25c: 'cel25cc',
@@ -104,7 +107,7 @@ function enrichMergedSetTotals(sets) {
   return sets.map((s) => {
     const subs = COMPANION_SUBSETS[s.id];
     if (!subs) return s;
-    const extra = subs.reduce((sum, sub) => sum + (Number(byId.get(sub.id)?.total) || 0), 0);
+    const extra = subs.reduce((sum, sub) => sum + (Number(byId.get(sub.id)?.total) || sub.fallbackTotal || 0), 0);
     if (!extra) return s;
     const baseTotal = Number(s.baseTotal ?? s.total) || 0;
     return { ...s, baseTotal, total: baseTotal + extra };
@@ -274,19 +277,31 @@ async function fetchCardsFromTcgdex(setId) {
   return out.filter(Boolean);
 }
 
+function countPricedCards(cards) {
+  if (!Array.isArray(cards)) return 0;
+  return cards.filter((c) => c?.tcgplayer?.prices || c?.cardmarket?.prices).length;
+}
+
 async function fetchSingleSetCards(setId) {
-  const name = `cards-${setId}.json`;
+  const name = `cards-v2-${setId}.json`;
   const file = path.join(CACHE_DIR, name);
   const cached = await readCache(name, CARDS_TTL_MS);
   if (cached && cached.fresh) return cached.data;
   try {
     return await once('cards-single:' + setId, async () => {
       // Primary: TCGdex (fast, reliable, daily TCGplayer USD + Cardmarket EUR pricing across all eras including 2026 sets)
+      let tcgdexFallback = null;
       try {
         const all = await fetchCardsFromTcgdex(setId);
         if (all.length) {
-          await fsp.writeFile(file, JSON.stringify(all));
-          return all;
+          const priced = countPricedCards(all);
+          if (priced >= Math.max(1, Math.floor(all.length * 0.25))) {
+            await fsp.writeFile(file, JSON.stringify(all));
+            return all;
+          }
+          // e.g. Hidden Fates Shiny Vault (sma) has 0/94 pricing on TCGdex — try pokemontcg.io for real TCGplayer prices!
+          console.warn(`TCGdex ${setId} has low price coverage (${priced}/${all.length}); checking pokemontcg.io for pricing`);
+          tcgdexFallback = all;
         }
       } catch (e) {
         console.warn(`TCGdex fetch for ${setId} failed (${e.message}); falling back to pokemontcg.io`);
@@ -313,9 +328,16 @@ async function fetchSingleSetCards(setId) {
           console.warn(`cards ${setId} pageSize=${pageSize} failed: ${e.message}`);
         }
       }
-      if (lastErr) throw lastErr;
-      await fsp.writeFile(file, JSON.stringify(all));
-      return all;
+      if (lastErr || !all.length) {
+        if (tcgdexFallback) {
+          await fsp.writeFile(file, JSON.stringify(tcgdexFallback));
+          return tcgdexFallback;
+        }
+        throw lastErr || new Error(`No cards found for ${setId}`);
+      }
+      const chosen = (tcgdexFallback && countPricedCards(tcgdexFallback) > countPricedCards(all)) ? tcgdexFallback : all;
+      await fsp.writeFile(file, JSON.stringify(chosen));
+      return chosen;
     });
   } catch (e) {
     if (cached) return cached.data;
@@ -326,7 +348,7 @@ async function fetchSingleSetCards(setId) {
 function tagSubsetCard(card, tag) {
   const rawR = String(card.rarity || '').trim();
   let rarity = rawR;
-  if (!rawR || /^rare holo$|^holo rare$|^rare$/i.test(rawR)) {
+  if (!rawR || /^none$|^rare holo$|^holo rare$|^rare$/i.test(rawR)) {
     rarity = `${tag} Holo`;
   } else if (!new RegExp(tag.split(' ')[0], 'i').test(rawR)) {
     rarity = `${tag} ${rawR}`;
@@ -338,7 +360,7 @@ async function getCards(setId) {
   const subs = COMPANION_SUBSETS[setId];
   if (!subs || !subs.length) return fetchSingleSetCards(setId);
 
-  const mergedName = `cards-merged-v1-${setId}.json`;
+  const mergedName = `cards-merged-v2-${setId}.json`;
   const mergedFile = path.join(CACHE_DIR, mergedName);
   const cached = await readCache(mergedName, CARDS_TTL_MS);
   if (cached && cached.fresh) return cached.data;

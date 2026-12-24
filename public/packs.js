@@ -494,7 +494,7 @@
     if (!r || r === 'common') return 'common';
     if (r === 'uncommon') return 'uncommon';
     if (/rgb rare|futuristic rare|monochrome|special illustration|hyper|secret|rainbow|gold|shiny ultra|shiny gx|black white|mega attack|mega hyper/.test(r)) return 'special';
-    if (/illustration rare|trainer gallery|galarian gallery|shiny vault|shiny rare|rare shiny|shiny holo|amazing|radiant|ace spec|classic/.test(r)) return 'illustration';
+    if (/illustration rare|trainer gallery|galarian gallery|shiny vault|unown collection|shiny rare|rare shiny|shiny holo|amazing|radiant|ace spec|classic/.test(r)) return 'illustration';
     if (/^double rare$|^(rare holo|holo rare|rare) (v|ex|gx)$/.test(r)) return 'double';
     if (/ultra|vmax|vstar|break|prime|legend|lv\.x|star|prism|\bex\b|\bgx\b|full art|rare ace/.test(r)) return 'ultra';
     if (/holo/.test(r)) return 'holo';
