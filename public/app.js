@@ -3221,13 +3221,20 @@
 
     const sort = $('#binderSort').value;
     const q = (S.binderQuery || '').trim().toLowerCase();
+    const numPrice = (e) => Number(e?.price) || 0;
     const sortCards = (arr) => arr.slice().sort(
-      sort === 'name' ? (a, b) => a.name.localeCompare(b.name)
-        : sort === 'number' ? (a, b) => (parseInt(a.number, 10) || 9999) - (parseInt(b.number, 10) || 9999) || a.name.localeCompare(b.name)
-          : sort === 'recent' ? (a, b) => (b.last || 0) - (a.last || 0)
-            : sort === 'graded' ? (a, b) => (b.grade || 0) - (a.grade || 0) || b.price - a.price
-              : (a, b) => b.price - a.price
+      sort === 'name' ? (a, b) => (a.name || '').localeCompare(b.name || '')
+        : sort === 'number' ? (a, b) => (parseInt(a.number, 10) || 9999) - (parseInt(b.number, 10) || 9999) || (a.name || '').localeCompare(b.name || '')
+          : sort === 'recent' ? (a, b) => (Number(b.last) || 0) - (Number(a.last) || 0) || numPrice(b) - numPrice(a)
+            : sort === 'graded' ? (a, b) => (Number(b.grade) || 0) - (Number(a.grade) || 0) || numPrice(b) - numPrice(a)
+              : (a, b) => numPrice(b) - numPrice(a) || (Number(b.grade) || 0) - (Number(a.grade) || 0)
     );
+    const matchesFilter = (e) => {
+      if (S.binderFilter === 'graded' && (!e.grade || e.missing)) return false;
+      if (S.binderFilter === 'raw' && (e.grade || e.missing)) return false;
+      if (q && !`${e.name} ${e.set || ''} ${e.number || ''} ${e.rarity || ''} ${e.variant || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    };
 
     let missingCardsForActive = [];
     const activeSetObj = S.binderSet !== 'all' ? setList.find((s) => s.name === S.binderSet) : null;
@@ -3260,18 +3267,26 @@
       } catch {}
     }
 
-    const visibleSets = (S.binderSet === 'all' ? setList : setList.filter((s) => s.name === S.binderSet))
-      .map((st) => {
-        const base = S.binderShowMissing && st.name === S.binderSet ? [...st.cards, ...missingCardsForActive] : st.cards;
-        const filtered = sortCards(base.filter((e) => {
-          if (S.binderFilter === 'graded' && (!e.grade || e.missing)) return false;
-          if (S.binderFilter === 'raw' && (e.grade || e.missing)) return false;
-          if (q && !`${e.name} ${e.number || ''} ${e.rarity || ''} ${e.variant || ''}`.toLowerCase().includes(q)) return false;
-          return true;
-        }));
-        return { ...st, visible: filtered };
-      })
-      .filter((st) => st.visible.length > 0);
+    // When "All Sets" is selected and sorting by Value / Graded / Recent / Name,
+    // sort ALL cards across every set together so your highest-value grails truly sit at #1!
+    const unifiedAll = S.binderSet === 'all' && sort !== 'number';
+    const sortLabels = { value: 'Highest Value', graded: 'Highest Grade', recent: 'Most Recent', name: 'Name (A–Z)' };
+    let visibleSets;
+    if (unifiedAll) {
+      const flat = sortCards(allCards.filter(matchesFilter));
+      const flatVal = flat.reduce((a, e) => a + numPrice(e) * (e.qty || 1), 0);
+      visibleSets = flat.length
+        ? [{ name: `All Sets — Sorted by ${sortLabels[sort] || 'Value'}`, id: '', logo: '', uniqueIds: flat.length, totalInSet: 0, val: flatVal, unified: true, visible: flat }]
+        : [];
+    } else {
+      visibleSets = (S.binderSet === 'all' ? setList : setList.filter((s) => s.name === S.binderSet))
+        .map((st) => {
+          const base = S.binderShowMissing && st.name === S.binderSet ? [...st.cards, ...missingCardsForActive] : st.cards;
+          const filtered = sortCards(base.filter(matchesFilter));
+          return { ...st, visible: filtered };
+        })
+        .filter((st) => st.visible.length > 0);
+    }
 
     const secWrap = $('#binderSections');
     if (!visibleSets.length) {
@@ -3320,6 +3335,9 @@
         const isSel = selMode && S.binderSelected.has(e.id);
         const isHotBuy = isHotBuybackEntry(e);
         const sellVal = effectiveSellPrice(e);
+        const subMeta = st.unified && e.set
+          ? `${esc(e.set)}${e.rarity ? ' · ' + esc(e.rarity) : ''}${e.reverse ? ' · Rev' : ''}`
+          : `${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}`;
         return `<div class="bcard ${sm?.cardCls || ''} ${outerHoloCls} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
           ${selMode ? `<span class="sel-check">${isSel ? '✓' : ''}</span>` : ''}
           ${sm ? compactSlabHeaderHTML(sm) : ''}
@@ -3331,7 +3349,7 @@
             <img data-src="${img(e.img)}" alt="${esc(e.name)}">
           </div>
           <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
-          <div class="meta"><span class="n">${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
+          <div class="meta"><span class="n" title="${subMeta}">${subMeta}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
           ${!selMode ? `<div class="bcard-actions">
             <button class="btn xs green" data-sell="${esc(e.id)}" title="${isHotBuy ? 'Hot Buyback +25% Bonus active!' : 'Sell 1 copy'}">Sell ${money(sellVal)}${isHotBuy ? ' 🔥' : ''}</button>
             ${!e.grade
@@ -3347,7 +3365,9 @@
             ${st.logo ? `<img class="bset-logo" src="${img(st.logo)}" alt="${esc(st.name)}">` : ''}
             <div>
               <div class="bset-title">${esc(st.name)}</div>
-              <div class="bset-meta">${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${st.visible.length} shown</div>
+              <div class="bset-meta">${st.unified
+                ? `${st.visible.length} unique entries across ${setList.length} set${setList.length === 1 ? '' : 's'} (tap any set tab above or choose "Sort: Set #" to group by set)`
+                : `${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${st.visible.length} shown`}</div>
             </div>
           </div>
           <div class="bset-right">
