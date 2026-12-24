@@ -119,10 +119,13 @@
             <div id="quickSets" class="quick-sets"></div>
           </div>
 
-          <label class="field">
+          <div class="field">
             <span>All Sets (130+ Sets &amp; Chaos Draft)</span>
-            <select id="setSelect" disabled><option>Loading sets…</option></select>
-          </label>
+            <div class="set-select-row">
+              <select id="setSelect" disabled aria-label="Select Pokémon set"><option>Loading sets…</option></select>
+              <button id="browseSetsBattleBtn" type="button" class="btn small" title="Browse & search all 130+ sets visually by Era">📚 Browse</button>
+            </div>
+          </div>
 
           <div class="field-row">
             <div class="field">
@@ -491,10 +494,13 @@
         <div id="modeQuickSets" class="quick-sets mode-quick"></div>
 
         <div class="modes-setup">
-          <label class="field">
+          <div class="field">
             <span>Set</span>
-            <select id="modeSetSelect"></select>
-          </label>
+            <div class="set-select-row">
+              <select id="modeSetSelect" aria-label="Select set for Card Shop"></select>
+              <button id="browseSetsModeBtn" type="button" class="btn small" title="Browse & search all 130+ sets visually by Era">📚 Browse</button>
+            </div>
+          </div>
           <div class="field">
             <span>Stakes</span>
             <div class="seg" id="modeStakesPick">
@@ -739,7 +745,8 @@
           </div>
         </div>
         <div id="showcaseWrap" class="showcase-wrap hidden"></div>
-        <div id="binderSetTabs" class="set-shelf"></div>
+        <div id="binderClaimsBar" class="binder-claims-bar hidden"></div>
+        <div id="binderSetTabs" class="binder-org-bar"></div>
         <div id="massSellBar" class="mass-sell-bar hidden"></div>
         <div id="binderSections" class="binder-sections"></div>
       </div>
@@ -948,6 +955,22 @@
         </div>
       </div>
       <div id="profileContent"></div>
+    </div>
+  </div>
+
+  <!-- 📚 Visual Set Browser Modal (130+ Sets Organized by Era) -->
+  <div id="setBrowserModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="setBrowserTitle">
+    <div class="modal-card set-browser-card">
+      <div class="daily-modal-head" style="margin-bottom:4px">
+        <div>
+          <h2 id="setBrowserTitle" style="margin:0">📚 Browse All 130+ Pokémon Sets</h2>
+          <div class="muted small">Filter by Era or search by name — shows your live Master Set progress &amp; pack price!</div>
+        </div>
+        <button id="setBrowserCloseBtn" class="btn ghost small" aria-label="Close set browser">✕</button>
+      </div>
+      <input id="setBrowserSearch" type="text" class="sb-search" placeholder="🔍 Search sets (e.g. Crown Zenith, 151, Evolving Skies, Base, Hidden Fates…)" autocomplete="off" />
+      <div id="setBrowserEras" class="sb-eras"></div>
+      <div id="setBrowserGrid" class="sb-grid"></div>
     </div>
   </div>
 

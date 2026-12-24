@@ -448,15 +448,22 @@
     if (!m || !setName) return;
     const claims = getMasterSetClaims();
     const key = `${setName}:${m.pct}`;
-    if (claims[key]) return;
-    const meta = S.sets.find((s) => s.name === setName);
+    if (claims[key]) {
+      showToast(`${m.emoji} ${setName} ${m.pct}% reward already claimed!`, 'info');
+      return;
+    }
+    const norm = (s) => String(s || '').trim().toLowerCase();
+    const meta = S.sets.find((s) => s.name === setName) || S.sets.find((s) => norm(s.name) === norm(setName));
     const totalInSet = meta?.total || 0;
-    if (!totalInSet) return;
+    if (!totalInSet) {
+      showToast(`Still loading set totals for ${setName} — try again in a second!`, 'info');
+      return;
+    }
     const binder = load('ppb_binder', {});
     const uniqueIds = new Set(
       Object.values(binder)
-        .filter((e) => (e.set || '') === setName)
-        .map((e) => e.cardId || e.id.split('-')[0])
+        .filter((e) => norm(e.set) === norm(setName))
+        .map((e) => e.cardId || String(e.id || '').split('-')[0])
     ).size;
     const curPct = Math.min(100, Math.round((uniqueIds / totalInSet) * 100));
     if (curPct < m.pct) {
@@ -467,13 +474,117 @@
     save('ppb_master_sets', claims);
     addBankroll(m.reward);
     SFX.cash();
-    burstConfetti(m.pct >= 75 ? 120 : 75);
+    Confetti.burst(m.pct >= 75 ? 120 : 75);
     recordNetWorthPoint();
     checkGlobalAchievements();
     scheduleCloudSync(true);
     showToast(`${m.emoji} ${setName} ${m.tier} Set Trophy (${m.pct}%) claimed! +${money(m.reward)}`, 'win');
     if ($('#view-binder')?.classList.contains('active')) renderBinder();
     if ($('#view-stats')?.classList.contains('active')) renderStats();
+  }
+
+  // ---------------- 📚 Era Organization & Visual Set Browser (130+ Sets) ----------------
+  const ERA_BUCKETS = [
+    { id: 'all', label: 'All Eras' },
+    { id: 'mega', label: '✨ Mega' },
+    { id: 'sv', label: '🔥 Scarlet & Violet' },
+    { id: 'swsh', label: '⚔️ Sword & Shield' },
+    { id: 'sm', label: '☀️ Sun & Moon' },
+    { id: 'xy', label: '🧬 XY' },
+    { id: 'bw', label: '⚡ Black & White' },
+    { id: 'exdp', label: '💎 EX / DP / HGSS' },
+    { id: 'vintage', label: '🏛️ Vintage' },
+  ];
+  function eraBucketOf(series) {
+    const s = String(series || '').toLowerCase();
+    if (/mega/.test(s)) return 'mega';
+    if (/scarlet|violet/.test(s)) return 'sv';
+    if (/sword|shield/.test(s)) return 'swsh';
+    if (/sun|moon/.test(s)) return 'sm';
+    if (/^xy$/.test(s) || /\bxy\b/.test(s)) return 'xy';
+    if (/black|white/.test(s)) return 'bw';
+    if (/ex|diamond|pearl|platinum|heartgold|soulsilver|call of legends/.test(s)) return 'exdp';
+    return 'vintage';
+  }
+
+  let setBrowserTarget = 'battle';
+  let setBrowserEra = 'all';
+  function openSetBrowser(target = 'battle') {
+    setBrowserTarget = target;
+    setBrowserEra = 'all';
+    const inp = $('#setBrowserSearch');
+    if (inp) inp.value = '';
+    renderSetBrowser();
+    $('#setBrowserModal')?.classList.remove('hidden');
+    setTimeout(() => inp?.focus(), 60);
+  }
+  function renderSetBrowser() {
+    const erasEl = $('#setBrowserEras');
+    const gridEl = $('#setBrowserGrid');
+    if (!erasEl || !gridEl) return;
+    const q = ($('#setBrowserSearch')?.value || '').trim().toLowerCase();
+    const curId = setBrowserTarget === 'modes' ? ($('#modeSetSelect')?.value || S.modes.setId) : ($('#setSelect')?.value || S.set?.id);
+
+    // Compute live Binder unique counts per set name for Master Set progress bars
+    const binder = load('ppb_binder', {});
+    const ownedBySet = new Map();
+    for (const e of Object.values(binder)) {
+      const sName = e?.set || '';
+      if (!sName) continue;
+      if (!ownedBySet.has(sName)) ownedBySet.set(sName, new Set());
+      ownedBySet.get(sName).add(e.cardId || String(e.id || '').split('-')[0]);
+    }
+
+    const eraCounts = { all: S.sets.length };
+    for (const s of S.sets) {
+      const b = eraBucketOf(s.series);
+      eraCounts[b] = (eraCounts[b] || 0) + 1;
+    }
+    erasEl.innerHTML = ERA_BUCKETS
+      .filter((eb) => eb.id === 'all' || (eraCounts[eb.id] || 0) > 0)
+      .map((eb) => `<button type="button" class="era-chip ${setBrowserEra === eb.id ? 'on' : ''}" data-sb-era="${eb.id}">${eb.label} (${eraCounts[eb.id] || 0})</button>`)
+      .join('');
+    erasEl.querySelectorAll('[data-sb-era]').forEach((btn) => {
+      btn.onclick = () => { setBrowserEra = btn.dataset.sbEra; renderSetBrowser(); };
+    });
+
+    const filtered = S.sets.filter((s) => {
+      if (setBrowserEra !== 'all' && eraBucketOf(s.series) !== setBrowserEra) return false;
+      if (q && !`${s.name} ${s.series} ${(s.releaseDate || '').slice(0, 4)}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (!filtered.length) {
+      gridEl.innerHTML = '<div class="empty" style="grid-column:1/-1">No sets match your search.</div>';
+      return;
+    }
+    gridEl.innerHTML = filtered.map((s) => {
+      const owned = ownedBySet.get(s.name)?.size || 0;
+      const tot = s.total || 0;
+      const pct = tot ? Math.min(100, Math.round((owned / tot) * 100)) : 0;
+      const pkPrice = P.suggestPackCost(s, 5, 0);
+      return `<button type="button" class="sb-item ${s.id === curId ? 'active' : ''}" data-sb-pick="${esc(s.id)}">
+        <div class="sb-logo-box">${s.images?.logo ? `<img src="${esc(img(s.images.logo))}" alt="${esc(s.name)}" loading="lazy">` : `<b>${esc(s.name)}</b>`}</div>
+        <div class="sb-name" title="${esc(s.name)}">${esc(s.name)}</div>
+        <div class="sb-meta"><span>${esc((s.releaseDate || '').slice(0, 4))} · ${tot} cards</span><b style="color:var(--yellow)">${money(pkPrice)}/pk</b></div>
+        <div class="st-prog" title="${owned}/${tot} (${pct}% Master Set)"><div class="st-prog-fill" style="width:${pct}%"></div></div>
+        <div class="sb-meta"><span>${owned ? `${owned}/${tot} (${pct}%)` : 'Not started'}</span><span>${esc(s.series || '')}</span></div>
+      </button>`;
+    }).join('');
+    gridEl.querySelectorAll('[data-sb-pick]').forEach((btn) => {
+      btn.onclick = () => {
+        const sid = btn.dataset.sbPick;
+        $('#setBrowserModal')?.classList.add('hidden');
+        if (setBrowserTarget === 'modes') {
+          const ms = $('#modeSetSelect');
+          if (ms) ms.value = sid;
+          initModesView();
+        } else {
+          const sel = $('#setSelect');
+          if (sel) sel.value = sid;
+          selectSet(sid);
+        }
+      };
+    });
   }
   function renderMasterTrophiesStats() {
     const grid = $('#masterTrophiesGrid');
@@ -1047,7 +1158,7 @@
         }
         save('ppb_stats', st);
         SFX.bigHit();
-        burstConfetti(100);
+        Confetti.burst(100);
         recordNetWorthPoint();
         checkGlobalAchievements();
         scheduleCloudSync();
@@ -3995,12 +4106,40 @@
       if (!bySet.has(sName)) bySet.set(sName, []);
       bySet.get(sName).push(e);
     }
+    const msClaimsNow = getMasterSetClaims();
     const setList = [...bySet.entries()].map(([name, cards]) => {
       const val = cards.reduce((a, e) => a + e.price * e.qty, 0);
-      const uniqueIdSet = new Set(cards.map((e) => e.cardId || e.id.split('-')[0]));
+      const uniqueIdSet = new Set(cards.map((e) => e.cardId || String(e.id || '').split('-')[0]));
       const meta = S.sets.find((s) => s.name === name);
-      return { name, id: meta?.id || '', cards, val, uniqueIds: uniqueIdSet.size, uniqueIdSet, totalInSet: meta?.total || 0, logo: meta?.images?.logo || '' };
-    }).sort((a, b) => b.val - a.val);
+      const totalInSet = meta?.total || 0;
+      const pct = totalInSet ? Math.min(100, Math.round((uniqueIdSet.size / totalInSet) * 100)) : 0;
+      const unclaimed = totalInSet
+        ? (P.MASTER_SET_MILESTONES || []).filter((m) => pct >= m.pct && !msClaimsNow[`${name}:${m.pct}`])
+        : [];
+      return {
+        name,
+        id: meta?.id || '',
+        series: meta?.series || 'Other',
+        era: eraBucketOf(meta?.series),
+        releaseDate: meta?.releaseDate || '',
+        cards,
+        val,
+        uniqueIds: uniqueIdSet.size,
+        uniqueIdSet,
+        totalInSet,
+        pct,
+        unclaimed,
+        logo: meta?.images?.logo || '',
+      };
+    });
+
+    const setSortMode = S.binderSetSort || 'value';
+    setList.sort((a, b) => {
+      if (setSortMode === 'pct') return (b.pct - a.pct) || (b.val - a.val);
+      if (setSortMode === 'name') return a.name.localeCompare(b.name);
+      if (setSortMode === 'newest') return (b.releaseDate || '').localeCompare(a.releaseDate || '') || (b.val - a.val);
+      return (b.unclaimed.length - a.unclaimed.length) || (b.val - a.val);
+    });
 
     if (S.binderSet !== 'all' && !bySet.has(S.binderSet)) S.binderSet = 'all';
     if (S.binderShowMissing && S.binderSet === 'all' && setList.length) {
@@ -4014,9 +4153,34 @@
     $('#sellDupesBtn').textContent = dupes ? `Sell ${dupes} Dupes` : 'No Dupes';
     $('#sellDupesBtn').disabled = !dupes;
 
+    // 🎁 Top Claimable Master Set Rewards Banner (1-click claim without hunting through sets!)
+    const claimsBar = $('#binderClaimsBar');
+    const allUnclaimed = setList.flatMap((st) => st.unclaimed.map((m) => ({ setName: st.name, m })));
+    if (claimsBar) {
+      if (allUnclaimed.length) {
+        const totalReward = allUnclaimed.reduce((a, x) => a + x.m.reward, 0);
+        claimsBar.classList.remove('hidden');
+        claimsBar.innerHTML = `
+          <div>
+            <b style="color:var(--yellow)">🎁 ${allUnclaimed.length} Master Set Reward${allUnclaimed.length === 1 ? '' : 's'} Ready!</b>
+            <span class="muted small"> (${money(totalReward)} waiting to claim)</span>
+          </div>
+          <div class="binder-claims-btns">
+            ${allUnclaimed.slice(0, 6).map((x) => `<button type="button" class="ms-claim-btn" data-top-ms-set="${esc(x.setName)}" data-top-ms-pct="${x.m.pct}">Claim ${x.m.emoji} ${esc(x.setName)} ${x.m.pct}% (+$${x.m.reward})</button>`).join('')}
+          </div>`;
+        claimsBar.querySelectorAll('[data-top-ms-set]').forEach((btn) => {
+          btn.onclick = () => claimMasterMilestone(btn.dataset.topMsSet, Number(btn.dataset.topMsPct));
+        });
+      } else {
+        claimsBar.classList.add('hidden');
+        claimsBar.innerHTML = '';
+      }
+    }
+
     const shelf = $('#binderSetTabs');
     if (!setList.length) {
       shelf.innerHTML = '';
+      shelf.classList.add('hidden');
       S.binderSelectMode = false; S.binderSelected.clear();
       $('#selectModeBtn')?.classList.remove('on');
       if ($('#selectModeBtn')) $('#selectModeBtn').textContent = '☑️ Select to Sell';
@@ -4024,14 +4188,79 @@
       $('#binderSections').innerHTML = '<div class="empty">Win a pack battle, open a Daily Mystery Pack, or rip a Booster Box to start filling your Set Binders!</div>';
       return;
     }
+    shelf.classList.remove('hidden');
 
-    shelf.innerHTML = `<button class="set-tab ${S.binderSet === 'all' ? 'on' : ''}" data-set="all">All Sets (${setList.length}) <span class="st-val">${money(total)}</span></button>` +
-      setList.map((st) => `
+    // Era filter counts (only show Eras that have owned cards)
+    const eraCounts = { all: setList.length };
+    for (const st of setList) eraCounts[st.era] = (eraCounts[st.era] || 0) + 1;
+    if (!S.binderEra || (S.binderEra !== 'all' && !eraCounts[S.binderEra])) S.binderEra = 'all';
+    const eraFilteredSets = S.binderEra === 'all' ? setList : setList.filter((st) => st.era === S.binderEra);
+
+    // Jump-to-Set grouped <select> by Era
+    const byEraMap = new Map();
+    for (const st of setList) {
+      const lbl = ERA_BUCKETS.find((eb) => eb.id === st.era)?.label || st.series;
+      if (!byEraMap.has(lbl)) byEraMap.set(lbl, []);
+      byEraMap.get(lbl).push(st);
+    }
+    const jumpOpts = `<option value="all" ${S.binderSet === 'all' ? 'selected' : ''}>📚 All Sets (${setList.length}) · ${money(total)}</option>` +
+      [...byEraMap.entries()].map(([eraLbl, list]) =>
+        `<optgroup label="${esc(eraLbl)}">${list.map((st) =>
+          `<option value="${esc(st.name)}" ${S.binderSet === st.name ? 'selected' : ''}>${st.unclaimed.length ? '🎁 ' : ''}${esc(st.name)} · ${st.uniqueIds}${st.totalInSet ? '/' + st.totalInSet + ' (' + st.pct + '%)' : ''} · ${money(st.val)}</option>`
+        ).join('')}</optgroup>`
+      ).join('');
+
+    const eraChipsHtml = ERA_BUCKETS
+      .filter((eb) => eb.id === 'all' || (eraCounts[eb.id] || 0) > 0)
+      .map((eb) => `<button type="button" class="era-chip ${S.binderEra === eb.id ? 'on' : ''}" data-bera="${eb.id}">${eb.label} (${eraCounts[eb.id] || 0})</button>`)
+      .join('');
+
+    const stripHtml = `<button class="set-tab ${S.binderSet === 'all' ? 'on' : ''}" data-set="all">
+        <div class="st-top"><b>All Sets (${setList.length})</b><span class="st-val">${money(total)}</span></div>
+        <div class="muted small">${count} cards total</div>
+      </button>` +
+      eraFilteredSets.map((st) => `
         <button class="set-tab ${S.binderSet === st.name ? 'on' : ''}" data-set="${esc(st.name)}">
-          ${st.logo ? `<img src="${img(st.logo)}" alt="">` : ''}
-          <span>${esc(st.name)} (${st.uniqueIds}${st.totalInSet ? '/' + st.totalInSet : ''})</span>
-          <span class="st-val">${money(st.val)}</span>
+          ${st.unclaimed.length ? `<span class="st-claim-dot" title="Master Set reward ready to claim!">🎁 +$${st.unclaimed.reduce((a, m) => a + m.reward, 0)}</span>` : ''}
+          <div class="st-top">
+            ${st.logo ? `<img src="${esc(img(st.logo))}" alt="">` : ''}
+            <span class="st-val">${money(st.val)}</span>
+          </div>
+          <div style="font-size:12px;font-weight:800;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.name)}</div>
+          <div class="muted small" style="font-size:10.5px">${st.uniqueIds}${st.totalInSet ? `/${st.totalInSet} (${st.pct}%)` : ' cards'}</div>
+          ${st.totalInSet ? `<div class="st-prog"><div class="st-prog-fill" style="width:${st.pct}%"></div></div>` : ''}
         </button>`).join('');
+
+    shelf.innerHTML = `
+      <div class="binder-org-top">
+        <div class="binder-era-chips">${eraChipsHtml}</div>
+        <div class="binder-org-selects">
+          <select id="binderSetJump" aria-label="Jump to any owned set">${jumpOpts}</select>
+          <select id="binderSetSortSel" aria-label="Sort set shelf">
+            <option value="value" ${setSortMode === 'value' ? 'selected' : ''}>Sets: Value</option>
+            <option value="pct" ${setSortMode === 'pct' ? 'selected' : ''}>Sets: % Complete</option>
+            <option value="newest" ${setSortMode === 'newest' ? 'selected' : ''}>Sets: Newest</option>
+            <option value="name" ${setSortMode === 'name' ? 'selected' : ''}>Sets: A–Z</option>
+          </select>
+        </div>
+      </div>
+      <div class="binder-shelf-strip">${stripHtml}</div>`;
+
+    shelf.querySelectorAll('[data-bera]').forEach((btn) => {
+      btn.onclick = () => {
+        S.binderEra = btn.dataset.bera;
+        renderBinder();
+      };
+    });
+    $('#binderSetJump')?.addEventListener('change', (e) => {
+      S.binderSet = e.target.value;
+      if (S.binderSet === 'all') S.binderShowMissing = false;
+      renderBinder();
+    });
+    $('#binderSetSortSel')?.addEventListener('change', (e) => {
+      S.binderSetSort = e.target.value;
+      renderBinder();
+    });
     shelf.querySelectorAll('.set-tab').forEach((btn) => {
       btn.onclick = () => {
         S.binderSet = btn.dataset.set;
@@ -7221,6 +7450,13 @@
     $('#sealedBuyPackBtn')?.addEventListener('click', () => buySealedProduct($('#sealedSetSelect')?.value, 'pack'));
     $('#sealedBuyBoxBtn')?.addEventListener('click', () => buySealedProduct($('#sealedSetSelect')?.value, 'box'));
 
+    // 📚 Visual Set Browser Modal wiring (130+ Sets Organized by Era)
+    $('#browseSetsBattleBtn')?.addEventListener('click', () => openSetBrowser('battle'));
+    $('#browseSetsModeBtn')?.addEventListener('click', () => openSetBrowser('modes'));
+    $('#setBrowserCloseBtn')?.addEventListener('click', () => $('#setBrowserModal')?.classList.add('hidden'));
+    $('#setBrowserModal')?.addEventListener('click', (e) => { if (e.target === $('#setBrowserModal')) $('#setBrowserModal').classList.add('hidden'); });
+    $('#setBrowserSearch')?.addEventListener('input', renderSetBrowser);
+
     // 🏆 Public Trainer Profile & 3D Display Case Modal wiring
     $('#myProfileBtn')?.addEventListener('click', () => openPublicProfile(buildLocalProfileData()));
     $('#lbMyProfileBtn')?.addEventListener('click', () => openPublicProfile(buildLocalProfileData()));
@@ -7235,7 +7471,7 @@
       try {
         await navigator.clipboard.writeText(link);
         $('#profileCopyLinkBtn').textContent = '✓ Copied Link!';
-        setTimeout(() => { if ($('#profileCopyLinkBtn')) $('#profileCopyLinkBtn').textContent = '🔗 Copy Profile Link'; }, 1800);
+        setTimeout(() => { if ($('#profileCopyLinkBtn')) $('#profileCopyLinkBtn').textContent = '🔗 Share Profile'; }, 1800);
         showToast('🔗 Copied Public Profile Showcase link!', 'win');
       } catch {
         prompt('Copy Public Profile link:', link);
@@ -7317,6 +7553,7 @@
         $('#oddsModal').classList.add('hidden');
         $('#flexModal')?.classList.add('hidden');
         $('#profileModal')?.classList.add('hidden');
+        $('#setBrowserModal')?.classList.add('hidden');
         if (!$('#welcomeModal')?.classList.contains('hidden')) {
           save('ppb_onboarded_v1', 1);
           $('#welcomeModal').classList.add('hidden');
