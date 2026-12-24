@@ -2330,18 +2330,22 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   .topbar {
     padding: max(7px, env(safe-area-inset-top)) 10px 7px;
     gap: 6px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(9,12,24,.96);
   }
   .brand { font-size: 15px; gap: 6px; }
   .brand span:not(.ball) { white-space: nowrap; }
   .ball { width: 18px; height: 18px; }
-  .topbar-mid { gap: 5px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
-  .bank-pill { padding: 4px 9px; font-size: 12.5px; }
+  .topbar-mid { gap: 5px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; margin-left: auto; }
+  .bank-pill { padding: 4px 8px; font-size: 12px; }
   .xp-pill { display: none; }
-  .daily-btn { padding: 5px 8px; font-size: 12px; min-height: 34px; }
-  .icon-btn { width: 34px; height: 34px; font-size: 15px; }
+  .daily-btn { padding: 5px 8px; font-size: 11.5px; min-height: 32px; }
+  .icon-btn { width: 32px; height: 32px; font-size: 14px; }
   .tabs {
     position: fixed;
+    top: auto;
     left: 0; right: 0; bottom: 0;
     z-index: 90;
     width: 100%;
