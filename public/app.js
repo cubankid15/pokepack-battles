@@ -44,7 +44,7 @@
     clashSelected: [],
     trade: { code: null, playerId: null, es: null, state: null, appliedCode: '' },
     party: { code: null, playerId: null, es: null, state: null, cfgPacks: 3, cfgStakes: 'free', chargedRound: 0, addedPacks: new Set() },
-    modes: { sub: 'box', stakes: 'bankroll', setId: 'sv3pt5', prep: null, box: null, hunt: null, hunting: false },
+    modes: { sub: 'box', stakes: 'bankroll', setId: 'sv3pt5', prep: null, box: null, activeRip: null, boxStackTimer: null, singleRipCount: 0, hunt: null, hunting: false },
     dirtyBinder: new Set(),
     deletedBinder: new Set(),
     keyVer: new Map(), // cardKey -> local mutation counter so in-flight syncs never drop newer pulls
@@ -1471,8 +1471,9 @@
     if (idx === -1) return;
     const item = vault[idx];
     const isMultiBox = item.kind === 'box' || item.kind === 'bundle';
-    if (isMultiBox && S.modes.box && !S.modes.box.isFree && S.modes.box.opened < (S.modes.box.totalPacks || 36)) {
-      showToast(`Finish ripping your open ${S.modes.box.setName} box in Shop → 36-Pack Box first!`, 'warn');
+    const hasOpenPaidBox = S.modes.box && !S.modes.box.isFree && S.modes.box.opened < (S.modes.box.totalPacks || 36);
+    if (isMultiBox && hasOpenPaidBox) {
+      showToast(`Finish ripping your open ${S.modes.box.setName} box in Shop → Packs & Boxes first!`, 'warn');
       switchTab('modes');
       S.modes.sub = 'box';
       $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
@@ -1480,7 +1481,7 @@
       return;
     }
     const rev = revealTarget || $('#sealedRevealWrap');
-    if (rev && !isMultiBox) {
+    if (rev && !isMultiBox && hasOpenPaidBox) {
       rev.classList.remove('hidden');
       rev.innerHTML = `<div class="empty"><span class="spinner"></span>Tearing open your sealed ${esc(item.setName)} ${sealedKindLabel(item.kind)}…</div>`;
     }
@@ -1506,6 +1507,8 @@
         if ($('#modeSetSelect') && S.sets.some((s) => s.id === item.setId)) {
           $('#modeSetSelect').value = item.setId;
         }
+        clearBoxStackTimer();
+        S.modes.activeRip = null;
         S.modes.box = {
           setId: prep.set.id,
           setName: prep.set.name,
@@ -1523,6 +1526,7 @@
           packVals: [],
           packMap: {},
           lastPack: null,
+          lastPackSlot: -1,
           lastPackNum: 0,
         };
         SFX.rip();
@@ -1531,11 +1535,13 @@
         S.modes.sub = 'box';
         $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
         renderModesUI();
-        showToast(`✂️ Unsealed ${item.setName} ${sealedKindLabel(item.kind)}! Tap any pack in the tray or Open All!`, 'win');
+        showToast(`✂️ Unsealed ${item.setName} ${sealedKindLabel(item.kind)}! Tap any pack in the tray to tear & flip one-by-one!`, 'win');
       } else {
         const pack = P.openPack(prep);
         const totalVal = pack.reduce((a, p) => a + (Number(p.price) || 0), 0);
         const isGod = pack.some((p) => p.godPack);
+        recordQuest('packs', 1);
+        for (const p of pack) { if (p.price >= 10) recordQuest('hit10', 1); }
         addToBinder(pack, item.setName);
         recordHitFeed(pack, item.setName);
         const st = loadStats();
@@ -1550,6 +1556,38 @@
         recordNetWorthPoint();
         checkGlobalAchievements();
         scheduleCloudSync();
+
+        if (!hasOpenPaidBox) {
+          S.modes.prep = prep;
+          S.modes.setId = prep.set.id;
+          if ($('#modeSetSelect') && S.sets.some((s) => s.id === item.setId)) {
+            $('#modeSetSelect').value = item.setId;
+          }
+          if (S.modes.box && S.modes.box.isFree) S.modes.box = null;
+          mountActiveBoxRip({
+            pulls: pack,
+            prep,
+            slotIdx: -1,
+            packNum: 1,
+            totalPacks: 1,
+            fromBox: false,
+            fromSealed: true,
+            isFree: false,
+            costPaid: item.paid,
+            triggeredHot: false,
+            tactile: true,
+            variantIdx: S.modes.singleRipCount++,
+          });
+          preloadPulls(pack);
+          switchTab('modes');
+          S.modes.sub = 'box';
+          $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
+          renderModesUI();
+          showToast(`✂️ Ready to rip your sealed ${item.setName} Booster Pack! Swipe top seal or tap to tear!`, 'win');
+          setTimeout(() => $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+          return;
+        }
+
         if (isGod && rev) {
           mountGodPackSlowRoll(rev, { pulls: pack, setName: item.setName, label: `✨ SEALED VAULT GOD PACK — ${item.setName}`, ticketCost: item.paid });
           return;
@@ -5587,7 +5625,478 @@
     $('#zoomModal').classList.remove('hidden');
   }
 
-  // ---------------- BOOSTER BOX (36 PACKS), CHASE HUNT & MYSTERY VAULT ----------------
+  // ---------------- PACKS & BOOSTER BOXES (1, 6, OR 36 PACKS), CHASE HUNT & MYSTERY VAULT ----------------
+  function clearBoxStackTimer() {
+    if (S.modes.boxStackTimer) { clearTimeout(S.modes.boxStackTimer); S.modes.boxStackTimer = null; }
+  }
+
+  function isRipFullyRevealed(ar) {
+    return !!ar && !!ar.rippedWrapper && ar.flipped instanceof Set && ar.flipped.size >= (ar.pulls?.length || 0);
+  }
+
+  function syncAllStackModeButtons() {
+    const label = S.stackMode ? '🃏 Grid View' : '🃏 Stack Pull';
+    const arenaLabel = S.stackMode ? '🃏 Grid View' : '🃏 Stack';
+    if ($('#stackModeBtn')) {
+      $('#stackModeBtn').classList.toggle('primary', S.stackMode);
+      $('#stackModeBtn').classList.toggle('ghost', !S.stackMode);
+      $('#stackModeBtn').textContent = arenaLabel;
+    }
+    if ($('#boxStackModeBtn')) {
+      $('#boxStackModeBtn').classList.toggle('primary', S.stackMode);
+      $('#boxStackModeBtn').classList.toggle('ghost', !S.stackMode);
+      $('#boxStackModeBtn').textContent = label;
+    }
+  }
+
+  function mountActiveBoxRip({
+    pulls, prep, setObj = null, slotIdx = -1, packNum = 1, totalPacks = 1,
+    fromBox = false, fromSealed = false, isFree = false, costPaid = 0,
+    triggeredHot = false, tactile = true, variantIdx = 0,
+  }) {
+    clearBoxStackTimer();
+    const set = setObj || prep?.set || S.sets.find((s) => s.id === S.modes.setId) || { id: '', name: '' };
+    const logo = img(set.images?.logo);
+    const theme = P.packThemeOf ? P.packThemeOf(set) : 'sv';
+    const arts = (prep && P.packArtsOf) ? P.packArtsOf(prep) : [];
+    const packArt = arts.length ? arts[Math.abs(variantIdx) % arts.length] : null;
+    const flipped = tactile ? new Set() : new Set(pulls.map((_, i) => i));
+    S.modes.activeRip = {
+      uid: 'rip_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      pulls,
+      setId: set.id,
+      setName: set.name,
+      logo,
+      theme,
+      packArt,
+      variantIdx,
+      slotIdx,
+      packNum,
+      totalPacks,
+      fromBox,
+      fromSealed,
+      isFree,
+      costPaid,
+      triggeredHot,
+      rippedWrapper: !tactile,
+      flipped,
+      stackCursor: tactile ? 0 : pulls.length,
+    };
+  }
+
+  function syncBoxStackClasses() {
+    const container = $('#boxLastCards');
+    const ar = S.modes.activeRip;
+    if (!container) return;
+    const cards = [...container.querySelectorAll('.card')];
+    const oldHud = container.querySelector('.stack-hud');
+    if (!cards.length || !ar || !ar.rippedWrapper) {
+      if (oldHud) oldHud.remove();
+      container.classList.remove('stack-mode');
+      return;
+    }
+    if (!S.stackMode || ar.stackCursor >= cards.length || isRipFullyRevealed(ar) && ar.stackCursor >= cards.length) {
+      if (oldHud) oldHud.remove();
+      container.classList.remove('stack-mode');
+      cards.forEach((c) => c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far', 'stack-final-suspense'));
+      return;
+    }
+    container.classList.add('stack-mode');
+    const cur = Math.max(0, Math.min(cards.length - 1, ar.stackCursor));
+    const isLast = cur === cards.length - 1;
+    const topCard = cards[cur];
+    const topFlipped = topCard?.classList.contains('flipped');
+    cards.forEach((c, i) => {
+      c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far', 'stack-final-suspense');
+      if (i < cur) c.classList.add('stack-done');
+      else if (i === cur) {
+        c.classList.add('stack-top');
+        if (isLast && !topFlipped) c.classList.add('stack-final-suspense');
+      } else if (i === cur + 1) c.classList.add('stack-next');
+      else if (i === cur + 2) c.classList.add('stack-back');
+      else c.classList.add('stack-far');
+    });
+    let hud = oldHud;
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.className = 'stack-hud';
+      container.prepend(hud);
+    }
+    if (isLast && !topFlipped) {
+      hud.innerHTML = `<span class="sh-final">★ FINAL CARD (${cards.length}/${cards.length}) · Slide to peel or tap to reveal!</span>`;
+    } else if (topFlipped) {
+      hud.innerHTML = `<span>Card ${cur + 1} / ${cards.length} · <b>Tap or swipe card off →</b></span>`;
+    } else {
+      hud.innerHTML = `<span>Card ${cur + 1} / ${cards.length} · Tap or swipe to pull!</span>`;
+    }
+  }
+
+  function advanceBoxStackCard(expectedIdx = null) {
+    clearBoxStackTimer();
+    const ar = S.modes.activeRip;
+    const container = $('#boxLastCards');
+    if (!ar || !container) return;
+    const cards = [...container.querySelectorAll('.card')];
+    if (!cards.length) return;
+    if (expectedIdx != null && ar.stackCursor !== expectedIdx) return;
+    ar.stackCursor = Math.min(cards.length, ar.stackCursor + 1);
+    syncBoxStackClasses();
+  }
+
+  function tearBoxPackWrapper() {
+    const ar = S.modes.activeRip;
+    if (!ar || ar.rippedWrapper) return;
+    clearBoxStackTimer();
+    ar.rippedWrapper = true;
+    ar.stackCursor = 0;
+    SFX.rip();
+    vibrate(25);
+    if (ar.pulls[0]?.godPack) {
+      if (!ar.isFree) unlockAchievement('god_pack');
+      showHitBanner('✨ GOD PACK!! ✨', { card: { name: 'Every single card is a HIT!' }, tier: 'special', price: ar.pulls.reduce((a, p) => a + p.price, 0) });
+      triggerDramaReveal();
+    } else if (ar.triggeredHot) {
+      showHitBanner('🔥 HOT PACK!!', { card: { name: 'Pity Meter Full — Guaranteed Ultra+ Hit!' }, tier: 'ultra', price: ar.pulls[ar.pulls.length - 1]?.price || 0 });
+    }
+    renderBoxRipStage();
+  }
+
+  function boxFlipCard(i, skipDelay = false) {
+    const ar = S.modes.activeRip;
+    if (!ar || !ar.rippedWrapper || !ar.pulls || ar.flipped.has(i) || i < 0 || i >= ar.pulls.length) return;
+    ar.flipped.add(i);
+    const yp = ar.pulls[i];
+    applyCardRevealDOM(document.querySelector(`#boxLastCards .card[data-i="${i}"]`), yp, i);
+
+    if (S.stackMode) {
+      clearBoxStackTimer();
+      ar.stackCursor = i;
+      syncBoxStackClasses();
+      const isLast = i === ar.pulls.length - 1;
+      const isHit = yp.price >= 3 || ['holo', 'double', 'ultra', 'illustration', 'special'].includes(yp.tier);
+      if (skipDelay) {
+        ar.stackCursor = i + 1;
+        setTimeout(syncBoxStackClasses, 180);
+      } else if (isLast) {
+        S.modes.boxStackTimer = setTimeout(() => advanceBoxStackCard(i), isHit ? 1450 : 900);
+      } else if (!isHit) {
+        S.modes.boxStackTimer = setTimeout(() => advanceBoxStackCard(i), 580);
+      } else if ($('#boxLastHint')) {
+        $('#boxLastHint').textContent = '✨ Nice pull! Tilt or tap 🔍 to inspect, then tap or swipe card off →';
+      }
+    }
+
+    SFX.flip();
+    if (yp.price >= 50 || yp.tier === 'special') {
+      showHitBanner('🔥 MASSIVE HIT!!', yp);
+      triggerDramaReveal();
+    } else {
+      SFX.hit(yp.tier, yp.price);
+      if (isBigHit(yp)) {
+        showHitBanner('You pulled', yp);
+        if (yp.price >= BIG_HIT_USD) { Confetti.burst(85); Confetti.shake(); }
+      }
+    }
+
+    updateBoxRipHeader();
+    if (ar.fromBox && isRipFullyRevealed(ar)) {
+      renderBoxUI({ preserveRipDOM: true });
+    }
+  }
+
+  function boxFlipNext() {
+    const ar = S.modes.activeRip;
+    if (!ar) return;
+    if (!ar.rippedWrapper) { tearBoxPackWrapper(); return; }
+    if (S.stackMode) {
+      const topEl = $('#boxLastCards .card.stack-top');
+      if (topEl && topEl.classList.contains('flipped')) {
+        advanceBoxStackCard(Number(topEl.dataset.i));
+        return;
+      }
+    }
+    const nextIdx = ar.pulls.findIndex((_, i) => !ar.flipped.has(i));
+    if (nextIdx !== -1) boxFlipCard(nextIdx);
+  }
+
+  let boxFlipBusy = false;
+  async function boxFlipRemaining() {
+    const ar = S.modes.activeRip;
+    if (!ar || boxFlipBusy) return;
+    if (!ar.rippedWrapper) tearBoxPackWrapper();
+    const rem = ar.pulls.map((_, i) => i).filter((i) => !ar.flipped.has(i));
+    if (!rem.length) return;
+    clearBoxStackTimer();
+    boxFlipBusy = true;
+    for (let k = 0; k < rem.length; k++) {
+      if (S.modes.activeRip !== ar) break;
+      const idx = rem[k];
+      if (idx === ar.pulls.length - 1 && rem.length > 1) await sleep(220);
+      boxFlipCard(idx, true);
+      if (k < rem.length - 1) await sleep(60);
+    }
+    if (S.modes.activeRip === ar) {
+      ar.stackCursor = ar.pulls.length;
+      syncBoxStackClasses();
+      updateBoxRipHeader();
+      if (ar.fromBox) renderBoxUI({ preserveRipDOM: true });
+    }
+    boxFlipBusy = false;
+  }
+
+  function updateBoxRipHeader() {
+    const ar = S.modes.activeRip;
+    const wrap = $('#boxLastWrap');
+    if (!wrap || !ar || !ar.pulls?.length) {
+      wrap?.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    const b = S.modes.box;
+    const totalCards = ar.pulls.length;
+    const flippedCnt = ar.flipped.size;
+    const done = ar.rippedWrapper && flippedCnt >= totalCards;
+    const revealedVal = ar.pulls.reduce((sum, p, idx) => sum + (ar.flipped.has(idx) ? p.price : 0), 0);
+    const packLabel = ar.fromBox
+      ? `Pack #${ar.packNum} / ${ar.totalPacks}`
+      : `${ar.fromSealed ? '💼 Unsealed ' : ''}${ar.setName} Booster Pack`;
+
+    if ($('#boxLastTitle')) {
+      $('#boxLastTitle').textContent = !ar.rippedWrapper
+        ? `✂️ ${packLabel} — Sealed Wrapper`
+        : done
+          ? `${packLabel} Pulls`
+          : `🃏 Ripping ${packLabel}`;
+    }
+    if ($('#boxLastVal')) {
+      if (!ar.rippedWrapper) {
+        $('#boxLastVal').textContent = ar.isFree ? 'Free Practice' : (!ar.fromBox && ar.costPaid ? `Paid ${money(ar.costPaid)}` : '');
+      } else if (!done) {
+        $('#boxLastVal').textContent = `Revealed: ${money(revealedVal)}`;
+      } else {
+        const plTxt = (!ar.fromBox && !ar.isFree && ar.costPaid > 0)
+          ? ` (${revealedVal - ar.costPaid >= 0 ? '+' : '-'}${money(Math.abs(revealedVal - ar.costPaid))})`
+          : '';
+        $('#boxLastVal').textContent = `${money(revealedVal)}${plTxt}`;
+      }
+    }
+    if ($('#boxLastProgress')) {
+      $('#boxLastProgress').textContent = !ar.rippedWrapper
+        ? '10 Cards Sealed'
+        : done
+          ? `${ar.isFree ? 'Practice rip' : '✓ Saved to Binder'}`
+          : `${flippedCnt} / ${totalCards} flipped`;
+    }
+
+    $('#boxRipWrapperBtn')?.classList.toggle('hidden', ar.rippedWrapper);
+    $('#boxFlipNextBtn')?.classList.toggle('hidden', !ar.rippedWrapper || done);
+    $('#boxFlipAllBtn')?.classList.toggle('hidden', !ar.rippedWrapper || done);
+    $('#boxStackModeBtn')?.classList.toggle('hidden', done);
+    syncAllStackModeButtons();
+
+    const nextBtn = $('#boxNextPackBtn');
+    if (nextBtn) {
+      if (ar.fromBox && b) {
+        const left = (b.totalPacks || 36) - b.opened;
+        nextBtn.classList.toggle('hidden', !ar.rippedWrapper || left <= 0);
+        if (left > 0) nextBtn.textContent = `▶ Next Pack (${left} Left)`;
+      } else {
+        const prep = S.modes.prep;
+        const isFreeMode = S.modes.stakes === 'free';
+        const singleCost = prep ? (isFreeMode ? 0 : effectivePackCost(prep)) : 0;
+        nextBtn.classList.toggle('hidden', !done || !prep);
+        nextBtn.textContent = isFreeMode ? '🃏 Rip Another Pack (Free)' : `🃏 Rip Another Pack (${money(singleCost)})`;
+      }
+    }
+
+    if ($('#boxLastHint')) {
+      if (!ar.rippedWrapper) {
+        $('#boxLastHint').textContent = 'Drag across the top foil seal (or tap the pack) to tear it open!';
+      } else if (!done) {
+        $('#boxLastHint').textContent = S.stackMode
+          ? 'Tap or swipe each card off the stack one-by-one — final card is the ★ HIT!'
+          : 'Tap or swipe across cards to flip! Slide ★ FINAL HIT to slow-peel, or tap 🔍 to inspect.';
+      } else {
+        const newCnt = ar.pulls.filter((p) => p.isNew).length;
+        $('#boxLastHint').textContent = `Pack complete!${newCnt ? ` ✨ ${newCnt} NEW card${newCnt === 1 ? '' : 's'} discovered!` : ''} Tap 🔍 on any card to inspect or grade in Binder.`;
+      }
+    }
+  }
+
+  function renderBoxRipStage(preserveIfMounted = false) {
+    const ar = S.modes.activeRip;
+    const lane = $('#boxLastCards');
+    const wrap = $('#boxLastWrap');
+    if (!wrap || !lane || !ar || !ar.pulls?.length) {
+      wrap?.classList.add('hidden');
+      return;
+    }
+    updateBoxRipHeader();
+    const wantKey = `${ar.uid}:${ar.rippedWrapper ? 'cards' : 'wrapper'}`;
+    if (preserveIfMounted && lane.dataset.mountKey === wantKey) {
+      syncBoxStackClasses();
+      return;
+    }
+    lane.dataset.mountKey = wantKey;
+    if (!ar.rippedWrapper) {
+      lane.classList.remove('stack-mode');
+      lane.classList.add('has-wrapper');
+      lane.innerHTML = packWrapperHTML(ar.logo, true, null, ar.theme, ar.packArt, ar.setId, ar.variantIdx);
+    } else {
+      lane.classList.remove('has-wrapper');
+      lane.innerHTML = ar.pulls.map((p, i) => cardHTML({ ...p, flipped: ar.flipped.has(i) }, i)).join('');
+      syncBoxStackClasses();
+    }
+  }
+
+  function setupBoxRipGestures() {
+    const lane = $('#boxLastCards');
+    if (!lane) return;
+    let swipeFlipping = false;
+    let tearState = null;
+    let peekCard = null;
+    let stackDrag = null;
+
+    const startFinalPeel = (cardEl, idx, e) => {
+      const rect = cardEl.getBoundingClientRect();
+      peekCard = {
+        el: cardEl, idx,
+        startY: e.clientY, startX: e.clientX,
+        h: Math.max(140, rect.height),
+        pct: 0, moved: 0,
+      };
+    };
+
+    lane.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.inspect-btn')) return;
+      const packEl = e.target.closest('.pack.rippable');
+      if (packEl) {
+        e.preventDefault();
+        const rect = packEl.getBoundingClientRect();
+        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0 };
+        return;
+      }
+      if (S.stackMode && lane.classList.contains('stack-mode')) {
+        const topEl = e.target.closest('.card.stack-top');
+        if (!topEl) return;
+        e.preventDefault();
+        const idx = Number(topEl.dataset.i);
+        if (!Number.isInteger(idx)) return;
+        const wasFlipped = topEl.classList.contains('flipped');
+        if (!wasFlipped && topEl.classList.contains('rare-slot')) {
+          startFinalPeel(topEl, idx, e);
+          return;
+        }
+        topEl.classList.add('dragging');
+        stackDrag = { el: topEl, idx, startX: e.clientX, dx: 0, wasFlipped };
+        return;
+      }
+      const cardEl = e.target.closest('.card:not(.flipped)');
+      if (!cardEl) return;
+      e.preventDefault();
+      const idx = Number(cardEl.dataset.i);
+      if (!Number.isInteger(idx)) return;
+      if (cardEl.classList.contains('rare-slot')) {
+        startFinalPeel(cardEl, idx, e);
+        return;
+      }
+      swipeFlipping = true;
+      boxFlipCard(idx);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (tearState && !tearState.torn) {
+        const dx = Math.abs(e.clientX - tearState.startX);
+        tearState.moved = Math.max(tearState.moved, dx);
+        const pct = Math.min(100, (dx / (tearState.width * 0.65)) * 100);
+        const bar = tearState.packEl.querySelector('.tear-progress');
+        if (bar) bar.style.width = pct + '%';
+        if (pct >= 80) {
+          tearState.torn = true;
+          tearState.packEl.classList.add('torn');
+          tearBoxPackWrapper();
+        }
+        return;
+      }
+      if (peekCard) {
+        const dist = Math.max(e.clientY - peekCard.startY, Math.abs(e.clientX - peekCard.startX) * 0.85, 0);
+        peekCard.moved = Math.max(peekCard.moved, dist);
+        const pct = Math.min(100, (dist / (peekCard.h * 0.72)) * 100);
+        peekCard.pct = pct;
+        if (pct > 3) {
+          peekCard.el.classList.add('peeling-slow');
+          peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
+        }
+        if (pct >= 72) {
+          const pc = peekCard;
+          peekCard = null;
+          pc.el.classList.remove('peeling-slow');
+          pc.el.style.removeProperty('--peel');
+          boxFlipCard(pc.idx);
+        }
+        return;
+      }
+      if (stackDrag) {
+        const dx = e.clientX - stackDrag.startX;
+        stackDrag.dx = dx;
+        stackDrag.el.style.transform = `translateX(${dx}px) rotate(${(dx * 0.065).toFixed(1)}deg) scale(1.05)`;
+        return;
+      }
+      if (swipeFlipping) {
+        const target = document.elementFromPoint(e.clientX, e.clientY);
+        const cardEl = target?.closest?.('#boxLastCards .card:not(.flipped)');
+        if (cardEl) boxFlipCard(Number(cardEl.dataset.i));
+      }
+    });
+
+    const onEnd = () => {
+      if (tearState) {
+        const ts = tearState;
+        tearState = null;
+        if (!ts.torn) {
+          if (ts.moved < 18) {
+            ts.packEl.classList.add('torn');
+            tearBoxPackWrapper();
+          } else {
+            const bar = ts.packEl.querySelector('.tear-progress');
+            if (bar) bar.style.width = '0%';
+          }
+        }
+      }
+      if (stackDrag) {
+        const sd = stackDrag;
+        stackDrag = null;
+        sd.el.classList.remove('dragging');
+        sd.el.style.transform = '';
+        if (sd.wasFlipped) advanceBoxStackCard(sd.idx);
+        else boxFlipCard(sd.idx);
+      }
+      if (peekCard) {
+        const pc = peekCard;
+        peekCard = null;
+        pc.el.classList.remove('peeling-slow', 'peeking');
+        pc.el.style.removeProperty('--peel');
+        if (pc.moved < 14 || pc.pct >= 26) boxFlipCard(pc.idx);
+      }
+      swipeFlipping = false;
+    };
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', () => {
+      if (peekCard) { peekCard.el.classList.remove('peeling-slow', 'peeking'); peekCard.el.style.removeProperty('--peel'); peekCard = null; }
+      if (stackDrag) { stackDrag.el.classList.remove('dragging'); stackDrag.el.style.transform = ''; stackDrag = null; }
+      tearState = null;
+      swipeFlipping = false;
+    });
+
+    lane.addEventListener('click', (e) => {
+      const btn = e.target.closest('.inspect-btn');
+      if (!btn) return;
+      const ar = S.modes.activeRip;
+      const pull = ar?.pulls?.[Number(btn.dataset.inspect)];
+      if (pull) openZoomPull(pull, ar.setName);
+    });
+  }
+
   async function initModesView() {
     if (!S.sets.length) return;
     const setId = $('#modeSetSelect').value || S.modes.setId || S.sets[0].id;
@@ -5603,6 +6112,10 @@
         if (S.modes.box.isFree || S.modes.box.opened >= tot) {
           S.modes.box = null;
         }
+      }
+      if (!S.modes.box && S.modes.activeRip && S.modes.activeRip.setId !== setId) {
+        clearBoxStackTimer();
+        S.modes.activeRip = null;
       }
       const hSel = $('#huntTargetSelect');
       const chases = prep.topChases.slice(0, 10);
@@ -5655,10 +6168,12 @@
     return +(effectivePackCost(prep) * 6 * 0.92).toFixed(2);
   }
 
-  function renderBoxUI() {
+  function renderBoxUI(opts = {}) {
     const prep = S.modes.prep; if (!prep) return;
     const b = S.modes.box;
+    const ar = S.modes.activeRip;
     const isFreeMode = S.modes.stakes === 'free';
+    const singleCost = isFreeMode ? 0 : effectivePackCost(prep);
     const boxCost = isFreeMode ? 0 : boxPriceFor(prep);
     const bundleCost = isFreeMode ? 0 : bundlePriceFor(prep);
     const loose36 = +(effectivePackCost(prep) * 36).toFixed(2);
@@ -5678,12 +6193,12 @@
       const boxVisual = boosterBoxArtHTML(activeSetName, logoImg, packImg, activeSetId, activeKind, true);
       const badgeLine = b
         ? `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">${b.fromSealed ? '💼 UNSEALED FROM VAULT · ' : ''}📦 ${totalPacks}-PACK ${activeKind === 'bundle' ? 'BOOSTER BUNDLE' : 'BOOSTER BOX'}</span>`
-        : `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">📦 SEALED 36-PACK BOOSTER BOX · 360 CARDS</span>${isFlash ? ' <span class="pill" style="background:rgba(53,208,127,.2);border:1px solid rgba(53,208,127,.5);color:var(--win)">⚡ 25% FLASH DEAL</span>' : ''}`;
+        : `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">🃏 1 PACK · 🎁 6-PK BUNDLE · 📦 36-PK BOX</span>${isFlash ? ' <span class="pill" style="background:rgba(53,208,127,.2);border:1px solid rgba(53,208,127,.5);color:var(--win)">⚡ 25% FLASH DEAL</span>' : ''}`;
       const subDesc = b
-        ? `Opened <b>${b.opened} / ${totalPacks}</b> packs · Tap any sealed pack in the box tray below to rip it, or rip in batches!`
+        ? `Opened <b>${b.opened} / ${totalPacks}</b> packs · Tap any sealed pack in the tray to tear &amp; flip cards one-by-one, or instant-rip batches!`
         : isFreeMode
-          ? `Practice ripping a full <b>36-pack Booster Box</b> (or 6-pack Bundle) for free — pulls are not added to Binder.`
-          : `Official <b>36-Pack Booster Box</b> at <b>15% bulk discount</b> (<b>${money(boxCost)}</b> vs ${money(loose36)} loose · EV ~${money(prep.ev * 36)}), or grab a <b>6-Pack Booster Bundle</b> at <b>8% off</b> (<b>${money(bundleCost)}</b>).`;
+          ? `Practice ripping <b>1 Single Pack</b>, a <b>6-Pack Bundle</b>, or a <b>36-Pack Booster Box</b> for free — tear the foil wrapper &amp; flip cards one-by-one!`
+          : `Rip <b>1 Pack</b> (<b>${money(singleCost)}</b> · EV ~${money(prep.ev)}), a <b>6-Pack Bundle</b> at <b>8% off</b> (<b>${money(bundleCost)}</b>), or a <b>36-Pack Booster Box</b> at <b>15% off</b> (<b>${money(boxCost)}</b> vs ${money(loose36)} loose).`;
       heroWrap.innerHTML = `
         <div class="box-hero-visual">${boxVisual}</div>
         <div class="box-hero-info">
@@ -5691,44 +6206,69 @@
             ${logoImg ? `<img src="${esc(img(logoImg))}" alt="${esc(activeSetName)}" style="height:26px;max-width:130px;object-fit:contain">` : ''}
             ${badgeLine}
           </div>
-          <div style="font-weight:900;font-size:16px;margin-bottom:2px">${esc(activeSetName)} — ${b ? (activeKind === 'bundle' ? '6-Pack Booster Bundle' : '36-Pack Booster Box') : '36-Pack Booster Box & 6-Pack Bundle'}</div>
+          <div style="font-weight:900;font-size:16px;margin-bottom:2px">${esc(activeSetName)} — ${b ? (activeKind === 'bundle' ? '6-Pack Booster Bundle' : '36-Pack Booster Box') : 'Single Packs, Bundles & 36-Pack Booster Box'}</div>
           <div class="muted small">${subDesc}</div>
         </div>`;
     }
 
     if (!b) {
-      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> · 36-Pack Box: <b>${isFreeMode ? 'Free Practice' : money(boxCost)}</b> (15% off) · 6-Pack Bundle: <b>${isFreeMode ? 'Free' : money(bundleCost)}</b> (8% off)`;
-      $('#buyBoxBtn').classList.remove('hidden');
-      $('#buyBoxBtn').textContent = isFreeMode ? '📦 Open 36-Pack Box (Practice)' : `📦 Buy 36-Pack Box (${money(boxCost)})`;
+      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> · 1 Pack: <b>${isFreeMode ? 'Free' : money(singleCost)}</b> · 6-Pk Bundle: <b>${isFreeMode ? 'Free' : money(bundleCost)}</b> (8% off) · 36-Pk Box: <b>${isFreeMode ? 'Free' : money(boxCost)}</b> (15% off)`;
+      if ($('#buySinglePackBtn')) {
+        $('#buySinglePackBtn').classList.remove('hidden');
+        $('#buySinglePackBtn').textContent = isFreeMode ? '🃏 Rip 1 Pack (Practice)' : `🃏 Rip 1 Pack (${money(singleCost)})`;
+      }
       $('#buyBundleBtn')?.classList.remove('hidden');
       if ($('#buyBundleBtn')) {
         $('#buyBundleBtn').textContent = isFreeMode ? '🎁 6-Pack Bundle (Practice)' : `🎁 6-Pack Bundle (${money(bundleCost)})`;
       }
+      $('#buyBoxBtn').classList.remove('hidden');
+      $('#buyBoxBtn').textContent = isFreeMode ? '📦 36-Pack Box (Practice)' : `📦 36-Pack Box (${money(boxCost)})`;
       $('#boxRip1Btn').classList.add('hidden');
       $('#boxRip6Btn').classList.add('hidden');
       $('#boxRipAllBtn').classList.add('hidden');
       trayWrap?.classList.add('hidden');
       $('#boxStats').classList.add('hidden');
       $('#boxChartWrap').classList.add('hidden');
-      $('#boxLastWrap').classList.add('hidden');
       $('#boxHitsWrap').classList.add('hidden');
+      if (ar && !ar.fromBox && ar.pulls?.length) {
+        renderBoxRipStage(!!opts.preserveRipDOM);
+      } else {
+        $('#boxLastWrap').classList.add('hidden');
+      }
       return;
     }
 
     const left = totalPacks - b.opened;
-    const pl = b.totalVal - b.costPaid;
-    $('#boxSummary').innerHTML = `<b>${esc(b.setName)}</b> ${activeKind === 'bundle' ? 'Bundle' : '36-Pack Box'} · <b>${b.opened} / ${totalPacks}</b> packs opened (${left} left)`;
-    $('#buyBoxBtn').classList.toggle('hidden', left > 0);
-    $('#buyBoxBtn').textContent = isFreeMode ? '📦 New 36-Pack Box (Practice)' : `📦 New 36-Pack Box (${money(boxCost)})`;
+    // Hide unflipped cards of active tactile box pack from stats/tray/chart/hits so there are zero spoilers while peeling!
+    const hideActiveSpoilers = !!(ar && ar.fromBox && !isRipFullyRevealed(ar));
+    const unrevealedVal = hideActiveSpoilers
+      ? ar.pulls.reduce((sum, p, i) => sum + (ar.flipped.has(i) ? 0 : p.price), 0)
+      : 0;
+    const shownTotalVal = Math.max(0, +(b.totalVal - unrevealedVal).toFixed(2));
+    const pl = shownTotalVal - b.costPaid;
+    const unflippedSet = hideActiveSpoilers
+      ? new Set(ar.pulls.filter((_, i) => !ar.flipped.has(i)))
+      : null;
+    const shownHits = unflippedSet ? b.hits.filter((p) => !unflippedSet.has(p)) : b.hits;
+
+    $('#boxSummary').innerHTML = `<b>${esc(b.setName)}</b> ${activeKind === 'bundle' ? 'Bundle' : '36-Pack Box'} · <b>${b.opened} / ${totalPacks}</b> packs claimed (${left} sealed left)`;
+    $('#buySinglePackBtn')?.classList.toggle('hidden', left > 0);
+    if ($('#buySinglePackBtn') && left <= 0) {
+      $('#buySinglePackBtn').textContent = isFreeMode ? '🃏 Rip 1 Pack (Practice)' : `🃏 Rip 1 Pack (${money(singleCost)})`;
+    }
     $('#buyBundleBtn')?.classList.toggle('hidden', left > 0);
     if ($('#buyBundleBtn') && left <= 0) {
       $('#buyBundleBtn').textContent = isFreeMode ? '🎁 New 6-Pack Bundle' : `🎁 New 6-Pack Bundle (${money(bundleCost)})`;
     }
+    $('#buyBoxBtn').classList.toggle('hidden', left > 0);
+    $('#buyBoxBtn').textContent = isFreeMode ? '📦 New 36-Pack Box (Practice)' : `📦 New 36-Pack Box (${money(boxCost)})`;
+
     $('#boxRip1Btn').classList.toggle('hidden', left <= 0);
-    $('#boxRip6Btn').classList.toggle('hidden', left <= 0 || totalPacks <= 6);
-    $('#boxRip6Btn').textContent = `Rip ${Math.min(6, left)} Packs`;
+    $('#boxRip1Btn').textContent = `✂️ Rip Next Pack (${left} Left)`;
+    $('#boxRip6Btn').classList.toggle('hidden', left <= 1 || totalPacks <= 6);
+    $('#boxRip6Btn').textContent = `⚡ Instant Rip ${Math.min(6, left)}`;
     $('#boxRipAllBtn').classList.toggle('hidden', left <= 0);
-    $('#boxRipAllBtn').textContent = `Open All ${left} Left`;
+    $('#boxRipAllBtn').textContent = left === 1 ? '⚡ Instant Open Last' : `⚡ Open All ${left} Left`;
 
     // Interactive Visual 36-Pack / 6-Pack Box Tray
     if (trayWrap) {
@@ -5738,19 +6278,26 @@
       const slotsHTML = Array.from({ length: totalPacks }, (_, idx) => {
         const isOpened = openedSet.has(idx);
         if (isOpened) {
+          const isBeingRipped = hideActiveSpoilers && ar.slotIdx === idx;
+          if (isBeingRipped) {
+            return `<button type="button" class="box-slot opened selected" data-box-inspect="${idx}" title="Pack #${idx + 1} · Currently ripping below!">
+              <span class="bs-num">#${idx + 1}</span>
+              <b class="bs-val" style="color:var(--yellow)">RIP…</b>
+            </button>`;
+          }
           const info = pMap[idx] || b.packVals?.find((v) => v.slotIdx === idx || v.idx === idx + 1) || { val: 0, topTier: 'common' };
           const tierCls = info.topTier === 'special' ? 't-special'
             : info.topTier === 'illustration' ? 't-illus'
               : info.topTier === 'ultra' ? 't-ultra'
                 : info.val >= (b.unitCost || 5) ? 't-win' : '';
-          const isSelected = b.lastPackSlot === idx;
+          const isSelected = (ar && ar.fromBox ? ar.slotIdx === idx : b.lastPackSlot === idx);
           return `<button type="button" class="box-slot opened ${tierCls} ${isSelected ? 'selected' : ''}" data-box-inspect="${idx}" title="Pack #${idx + 1} · Pulled ${money(info.val)} (tap to view cards)">
             <span class="bs-num">#${idx + 1}</span>
             <b class="bs-val">${money(info.val)}</b>
           </button>`;
         }
         const art = P.realPackArtUrl ? P.realPackArtUrl(b.setId, idx) : '';
-        return `<button type="button" class="box-slot sealed" data-box-rip="${idx}" title="Tap to rip Pack #${idx + 1}!">
+        return `<button type="button" class="box-slot sealed" data-box-rip="${idx}" title="Tap to pull Pack #${idx + 1} &amp; rip one-by-one!">
           ${art ? `<img src="${esc(img(art))}" alt="Pack ${idx + 1}" loading="lazy" onerror="this.remove()">` : ''}
           <span class="bs-seal"></span>
           <span class="bs-num">#${idx + 1}</span>
@@ -5759,7 +6306,7 @@
       trayWrap.innerHTML = `
         <div class="box-tray-head">
           <span class="k" style="color:var(--yellow)">📦 ${activeKind === 'bundle' ? '6-PACK BOOSTER BUNDLE TRAY' : '36-PACK BOOSTER BOX TRAY'} (${left} SEALED · ${b.opened} RIPPED)</span>
-          <span class="muted small">${left > 0 ? '👆 Tap any sealed pack to rip it, or tap an opened slot to view its 10 cards' : '✓ Box complete! Tap any slot below to review its 10 cards'}</span>
+          <span class="muted small">${left > 0 ? '👆 Tap any sealed pack to tear &amp; flip it one-by-one, or tap an opened slot to inspect its 10 cards' : '✓ All packs opened! Tap any slot below to review its 10 cards'}</span>
         </div>
         <div class="box-tray-grid ${totalPacks === 6 ? 'is-bundle' : ''}">${slotsHTML}</div>`;
       trayWrap.querySelectorAll('[data-box-rip]').forEach((btn) => {
@@ -5768,15 +6315,53 @@
       trayWrap.querySelectorAll('[data-box-inspect]').forEach((btn) => {
         btn.onclick = () => {
           const slotIdx = Number(btn.dataset.boxInspect);
+          if (ar && ar.fromBox && ar.slotIdx === slotIdx && !isRipFullyRevealed(ar)) {
+            $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            return;
+          }
           const pk = b.packs?.[slotIdx];
           if (!pk) return;
           b.lastPack = pk;
           b.lastPackSlot = slotIdx;
           b.lastPackNum = slotIdx + 1;
+          mountActiveBoxRip({
+            pulls: pk,
+            prep: S.modes.prep?.set?.id === b.setId ? S.modes.prep : null,
+            setObj: activeSetObj,
+            slotIdx,
+            packNum: slotIdx + 1,
+            totalPacks,
+            fromBox: true,
+            fromSealed: !!b.fromSealed,
+            isFree: !!b.isFree,
+            tactile: false,
+            variantIdx: slotIdx,
+          });
           renderBoxUI();
           $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         };
       });
+    }
+
+    if (ar && ar.fromBox && ar.pulls?.length) {
+      renderBoxRipStage(!!opts.preserveRipDOM);
+    } else if (b.lastPack?.length) {
+      mountActiveBoxRip({
+        pulls: b.lastPack,
+        prep: S.modes.prep?.set?.id === b.setId ? S.modes.prep : null,
+        setObj: activeSetObj,
+        slotIdx: b.lastPackSlot ?? 0,
+        packNum: b.lastPackNum || b.opened,
+        totalPacks,
+        fromBox: true,
+        fromSealed: !!b.fromSealed,
+        isFree: !!b.isFree,
+        tactile: false,
+        variantIdx: Math.max(0, b.lastPackSlot ?? 0),
+      });
+      renderBoxRipStage(false);
+    } else {
+      $('#boxLastWrap').classList.add('hidden');
     }
 
     $('#boxStats').classList.remove('hidden');
@@ -5784,32 +6369,20 @@
     $('#boxStats').innerHTML = [
       stat('Packs Opened', `${b.opened} / ${totalPacks}`),
       stat(activeKind === 'bundle' ? 'Bundle Cost' : 'Box Cost', b.costPaid ? money(b.costPaid) : 'Free'),
-      stat('Total Pull Value', money(b.totalVal), 'color:var(--win)'),
+      stat('Revealed Value', money(shownTotalVal), 'color:var(--win)'),
       stat(activeKind === 'bundle' ? 'Bundle P/L' : 'Box P/L', (pl >= 0 ? '+' : '-') + money(Math.abs(pl)), `color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}`),
-      stat('Big Hits ($5+ / Ultra+)', b.hits.length),
+      stat('Big Hits ($5+ / Ultra+)', shownHits.length),
     ].join('');
 
-    renderBoxChart(b);
+    renderBoxChart(b, hideActiveSpoilers ? ar.slotIdx : -1);
 
-    if (b.lastPack?.length) {
-      $('#boxLastWrap').classList.remove('hidden');
-      const dispNum = b.lastPackNum || b.opened;
-      $('#boxLastTitle').textContent = `Pack #${dispNum} Pulls (${money(b.lastPack.reduce((a, p) => a + p.price, 0))})`;
-      $('#boxLastCards').innerHTML = b.lastPack.map((p, i) => cardHTML({ ...p, flipped: true }, i)).join('');
-      $('#boxLastCards').querySelectorAll('.inspect-btn').forEach((btn) => {
-        btn.onclick = () => { const p = b.lastPack[+btn.dataset.inspect]; if (p) openZoomPull(p, b.setName); };
-      });
-    } else {
-      $('#boxLastWrap').classList.add('hidden');
-    }
-
-    if (b.hits.length) {
+    if (shownHits.length) {
       $('#boxHitsWrap').classList.remove('hidden');
       const h2 = $('#boxHitsWrap h2');
       if (h2) h2.textContent = b.isFree
         ? `Top Hits (${b.opened} / ${totalPacks} packs — Free Play practice, not added to Binder)`
         : `Top Hits (${b.opened} / ${totalPacks} packs — all ${b.opened * 10} cards added to your Binder)`;
-      const top = b.hits.slice().sort((a, z) => z.price - a.price).slice(0, 24);
+      const top = shownHits.slice().sort((a, z) => z.price - a.price).slice(0, 24);
       $('#boxHitsGrid').innerHTML = top.map((p, i) => {
         const hc = holoTierClass(p.price, p.tier, p.reverse, b.setName);
         return `
@@ -5827,11 +6400,11 @@
     }
   }
 
-  function renderBoxChart(b) {
+  function renderBoxChart(b, hiddenSlotIdx = -1) {
     const wrap = $('#boxChartWrap');
     if (!wrap) return;
     const totalPacks = b.totalPacks || 36;
-    const vals = b.packVals || [];
+    const vals = (b.packVals || []).filter((v) => v.slotIdx !== hiddenSlotIdx);
     if (!vals.length) { wrap.classList.add('hidden'); return; }
     wrap.classList.remove('hidden');
     const unitCost = b.unitCost || (b.costPaid ? b.costPaid / totalPacks : 5);
@@ -5844,7 +6417,7 @@
     const pMap = b.packMap || {};
     const bars = Array.from({ length: totalPacks }, (_, i) => {
       const x = 10 + i * barW;
-      const entry = pMap[i] || vals[i];
+      const entry = i === hiddenSlotIdx ? null : (pMap[i] || null);
       if (!entry) {
         return `<rect x="${(x + 2).toFixed(1)}" y="${(H - padB - 3).toFixed(1)}" width="${Math.max(4, barW - 4).toFixed(1)}" height="3" rx="1.5" fill="rgba(255,255,255,0.08)"/>`;
       }
@@ -5859,7 +6432,7 @@
     const best = vals.reduce((a, v) => (v.val > a.val ? v : a), vals[0]);
     wrap.innerHTML = `
       <div class="box-chart-head">
-        <span class="k">📈 Pack-by-Pack Value Graph (${vals.length} / ${totalPacks} Ripped)</span>
+        <span class="k">📈 Pack-by-Pack Value Graph (${vals.length} / ${totalPacks} Revealed)</span>
         <span class="muted small">Best pack: <b style="color:var(--win)">#${best.idx} (${money(best.val)})</b> · Dashed line = ${money(unitCost)} pack cost</span>
       </div>
       <svg class="box-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
@@ -5869,6 +6442,65 @@
         <text x="${W / 2 - 18}" y="${H - 4}" fill="#98a4cc" font-size="10">Pack ${Math.round(totalPacks / 2)}</text>
         <text x="${W - 52}" y="${H - 4}" fill="#98a4cc" font-size="10">Pack ${totalPacks}</text>
       </svg>`;
+  }
+
+  function startSinglePack() {
+    const prep = S.modes.prep; if (!prep) return;
+    if (S.modes.box) {
+      const tot = S.modes.box.totalPacks || 36;
+      if (S.modes.box.opened < tot) {
+        ripBoxPacks(1, { tactile: true });
+        return;
+      }
+      S.modes.box = null;
+    }
+    const isFree = S.modes.stakes === 'free';
+    const costPaid = isFree ? 0 : effectivePackCost(prep);
+    if (costPaid > getBankroll()) {
+      showToast(`This ${prep.set.name} pack costs ${money(costPaid)} and you have ${money(getBankroll())}. Sell Binder cards or switch to Free Play!`, 'warn');
+      return;
+    }
+    if (costPaid > 0) addBankroll(-costPaid);
+    const { pulls, triggeredHot } = openPackWithPity(prep, isFree);
+    if (!isFree) {
+      recordQuest('packs', 1);
+      for (const p of pulls) { if (p.price >= 10) recordQuest('hit10', 1); }
+      addToBinder(pulls, prep.set.name);
+      recordHitFeed(pulls, prep.set.name);
+      const st = loadStats();
+      const addedVal = pulls.reduce((s, p) => s + (Number(p.price) || 0), 0);
+      st.packs = (st.packs || 0) + 1;
+      st.pulledValue = +((st.pulledValue || 0) + addedVal).toFixed(2);
+      st.expectedValue = +((st.expectedValue || 0) + prep.ev).toFixed(2);
+      const bestAll = pulls.slice().sort((x, y) => y.price - x.price)[0];
+      if (bestAll && (!st.bestPull || bestAll.price > st.bestPull.price)) {
+        st.bestPull = { name: bestAll.card.name, price: bestAll.price, set: prep.set.name, rarity: bestAll.card.rarity, img: bestAll.card.images?.small };
+      }
+      save('ppb_stats', st);
+      addCollectorXP(15, 'Single Pack Rip');
+      recordNetWorthPoint();
+      checkGlobalAchievements();
+      scheduleCloudSync();
+    } else {
+      markNewPulls(pulls);
+    }
+    mountActiveBoxRip({
+      pulls,
+      prep,
+      slotIdx: -1,
+      packNum: 1,
+      totalPacks: 1,
+      fromBox: false,
+      fromSealed: false,
+      isFree,
+      costPaid,
+      triggeredHot,
+      tactile: true,
+      variantIdx: S.modes.singleRipCount++,
+    });
+    preloadPulls(pulls);
+    renderBoxUI();
+    $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function startBoosterBox(kind = 'box') {
@@ -5882,14 +6514,19 @@
     const isFree = S.modes.stakes === 'free';
     const costPaid = isFree ? 0 : (normKind === 'bundle' ? bundlePriceFor(prep) : boxPriceFor(prep));
     if (costPaid > getBankroll()) {
+      const singleP = effectivePackCost(prep);
       const altHint = normKind === 'box' && bundlePriceFor(prep) <= getBankroll()
-        ? ` Try the 6-Pack Booster Bundle (${money(bundlePriceFor(prep))}) or switch to Free Play!`
-        : ' Sell Binder cards or switch to Free Play!';
+        ? ` Try the 6-Pack Booster Bundle (${money(bundlePriceFor(prep))}) or 1 Pack (${money(singleP)})!`
+        : singleP <= getBankroll()
+          ? ` Try ripping 1 Single Pack (${money(singleP)}) or switch to Free Play!`
+          : ' Sell Binder cards or switch to Free Play!';
       showToast(`This ${sealedKindLabel(normKind)} costs ${money(costPaid)} and you have ${money(getBankroll())}.${altHint}`, 'warn');
       return;
     }
     if (costPaid > 0) addBankroll(-costPaid);
     SFX.rip();
+    clearBoxStackTimer();
+    S.modes.activeRip = null;
     const packs = normKind === 'bundle'
       ? Array.from({ length: 6 }, () => P.openPack(prep))
       : P.openBoosterBox(prep);
@@ -5915,7 +6552,7 @@
     renderBoxUI();
   }
 
-  function ripBoxSlotList(slotIndices) {
+  function ripBoxSlotList(slotIndices, opts = {}) {
     const b = S.modes.box;
     const totalPacks = b?.totalPacks || 36;
     if (!b || !slotIndices.length || b.opened >= totalPacks) return;
@@ -5923,19 +6560,23 @@
       b.openedIndices = new Set(Array.from({ length: b.opened }, (_, idx) => idx));
     }
     if (!b.packMap) b.packMap = {};
+    const useTactile = opts.tactile !== undefined ? !!opts.tactile : slotIndices.length === 1;
     const added = [];
     let bestNew = null;
     let rippedCount = 0;
+    let lastHot = false;
     const tierOrder = { common: 0, uncommon: 1, rare: 2, holo: 3, double: 4, ultra: 5, illustration: 6, special: 7 };
 
     for (const slotIdx of slotIndices) {
       if (b.openedIndices.has(slotIdx) || slotIdx < 0 || slotIdx >= totalPacks) continue;
       let pk = b.packs[slotIdx];
+      lastHot = false;
       if (!b.isFree) {
         if (getPity() >= PITY_MAX && S.modes.prep && S.modes.prep.set.id === b.setId) {
           setPity(0);
           pk = P.openPack(S.modes.prep, { hotPack: true });
           b.packs[slotIdx] = pk;
+          lastHot = true;
           showToast('🔥 HOT PACK TRIGGERED in Booster Box! Guaranteed Ultra+ Hit!', 'win');
         } else {
           const hasHit = pk.some((c) => ['ultra', 'illustration', 'special'].includes(c.tier) || c.price >= 10 || c.godPack);
@@ -5983,30 +6624,55 @@
         st.bestPull = { name: bestAll.card.name, price: bestAll.price, set: b.setName, rarity: bestAll.card.rarity, img: bestAll.card.images?.small };
       }
       save('ppb_stats', st);
+      addCollectorXP(rippedCount * 12, 'Booster Box Rip');
       recordNetWorthPoint();
       checkGlobalAchievements();
       scheduleCloudSync();
     } else {
       markNewPulls(added);
     }
-    SFX.rip();
-    if (bestNew && (bestNew.tier === 'special' || bestNew.price >= 50)) {
-      showHitBanner('🔥 BOX MONSTER HIT!', bestNew);
-      triggerDramaReveal();
-    } else if (bestNew && bestNew.price >= BIG_HIT_USD) {
-      showHitBanner('Box Hit!', bestNew);
-      Confetti.burst(95); Confetti.shake(); SFX.hit(bestNew.tier, bestNew.price);
-    } else if (bestNew) {
-      SFX.hit(bestNew.tier, bestNew.price);
+
+    const activeSetObj = S.sets.find((s) => s.id === b.setId) || S.modes.prep?.set;
+    mountActiveBoxRip({
+      pulls: b.lastPack,
+      prep: S.modes.prep?.set?.id === b.setId ? S.modes.prep : null,
+      setObj: activeSetObj,
+      slotIdx: b.lastPackSlot,
+      packNum: b.lastPackNum,
+      totalPacks,
+      fromBox: true,
+      fromSealed: !!b.fromSealed,
+      isFree: !!b.isFree,
+      triggeredHot: rippedCount === 1 && lastHot,
+      tactile: useTactile && rippedCount === 1,
+      variantIdx: Math.max(0, b.lastPackSlot),
+    });
+
+    if (useTactile && rippedCount === 1) {
+      preloadPulls(b.lastPack);
+    } else {
+      SFX.rip();
+      if (bestNew && (bestNew.tier === 'special' || bestNew.price >= 50)) {
+        showHitBanner('🔥 BOX MONSTER HIT!', bestNew);
+        triggerDramaReveal();
+      } else if (bestNew && bestNew.price >= BIG_HIT_USD) {
+        showHitBanner('Box Hit!', bestNew);
+        Confetti.burst(95); Confetti.shake(); SFX.hit(bestNew.tier, bestNew.price);
+      } else if (bestNew) {
+        SFX.hit(bestNew.tier, bestNew.price);
+      }
     }
     renderBoxUI();
+    if (useTactile && rippedCount === 1) {
+      $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   function ripSpecificBoxPack(slotIdx) {
-    ripBoxSlotList([slotIdx]);
+    ripBoxSlotList([slotIdx], { tactile: true });
   }
 
-  function ripBoxPacks(n) {
+  function ripBoxPacks(n, opts = {}) {
     const b = S.modes.box;
     const totalPacks = b?.totalPacks || 36;
     if (!b || b.opened >= totalPacks) return;
@@ -6018,7 +6684,7 @@
       if (!b.openedIndices.has(i)) remaining.push(i);
       if (remaining.length >= n) break;
     }
-    ripBoxSlotList(remaining);
+    ripBoxSlotList(remaining, opts);
   }
 
   // --- Chase Hunt ---
@@ -8363,16 +9029,35 @@
     seg('#lbMetric', 'k', (k) => { S.lbMetric = k; renderLeaderboardView(); });
     $('#speedField').style.opacity = '.55';
 
-    // Booster Box & Chase Hunt wiring
+    // Packs, Bundles, Booster Box & Chase Hunt wiring
     seg('#subModePick', 'sm', (sm) => { S.modes.sub = sm; S.modes.hunting = false; renderModesUI(); });
     seg('#modeStakesPick', 'mk', (mk) => { S.modes.stakes = mk; renderModesUI(); });
     $('#modeSetSelect').addEventListener('change', initModesView);
     $('#huntTargetSelect').addEventListener('change', resetHuntState);
+    $('#buySinglePackBtn')?.addEventListener('click', startSinglePack);
     $('#buyBoxBtn').addEventListener('click', () => startBoosterBox('box'));
     $('#buyBundleBtn')?.addEventListener('click', () => startBoosterBox('bundle'));
-    $('#boxRip1Btn').addEventListener('click', () => ripBoxPacks(1));
-    $('#boxRip6Btn').addEventListener('click', () => ripBoxPacks(6));
-    $('#boxRipAllBtn').addEventListener('click', () => ripBoxPacks(36));
+    $('#boxRip1Btn').addEventListener('click', () => ripBoxPacks(1, { tactile: true }));
+    $('#boxRip6Btn').addEventListener('click', () => ripBoxPacks(6, { tactile: false }));
+    $('#boxRipAllBtn').addEventListener('click', () => ripBoxPacks(36, { tactile: false }));
+    $('#boxRipWrapperBtn')?.addEventListener('click', tearBoxPackWrapper);
+    $('#boxFlipNextBtn')?.addEventListener('click', boxFlipNext);
+    $('#boxFlipAllBtn')?.addEventListener('click', boxFlipRemaining);
+    $('#boxStackModeBtn')?.addEventListener('click', () => {
+      S.stackMode = !S.stackMode;
+      syncAllStackModeButtons();
+      syncStackClasses();
+      syncBoxStackClasses();
+      updateBoxRipHeader();
+    });
+    $('#boxNextPackBtn')?.addEventListener('click', () => {
+      const ar = S.modes.activeRip;
+      if (ar?.fromBox && S.modes.box && S.modes.box.opened < (S.modes.box.totalPacks || 36)) {
+        ripBoxPacks(1, { tactile: true });
+      } else {
+        startSinglePack();
+      }
+    });
     $('#huntRip1Btn').addEventListener('click', () => ripHuntPacks(1));
     $('#huntRip5Btn').addEventListener('click', () => ripHuntPacks(5));
     $('#huntRip10Btn').addEventListener('click', () => ripHuntPacks(10));
@@ -8451,10 +9136,9 @@
     $('#quitBtn').addEventListener('click', () => { if (!S.busy) backToSetup(); });
     $('#stackModeBtn')?.addEventListener('click', () => {
       S.stackMode = !S.stackMode;
-      $('#stackModeBtn').classList.toggle('primary', S.stackMode);
-      $('#stackModeBtn').classList.toggle('ghost', !S.stackMode);
-      $('#stackModeBtn').textContent = S.stackMode ? '🃏 Grid View' : '🃏 Stack';
+      syncAllStackModeButtons();
       syncStackClasses();
+      syncBoxStackClasses();
     });
 
     // Battle Sub-Modes (Pack Battle / Price Guess / 3v3 Binder Clash / Live Trade Center / Family Party)
@@ -8637,10 +9321,15 @@
           $('#welcomeModal').classList.add('hidden');
         }
       }
-      if ((e.key === ' ' || e.key === 'Enter') && !$('#arena').classList.contains('hidden') && $('#resultModal').classList.contains('hidden') && !['BUTTON', 'INPUT'].includes(document.activeElement.tagName)) {
-        e.preventDefault();
-        if (!$('#flipNextBtn').classList.contains('hidden') && !$('#flipNextBtn').disabled) $('#flipNextBtn').click();
-        else if (!$('#ripBtn').classList.contains('hidden') && !$('#ripBtn').disabled) $('#ripBtn').click();
+      if ((e.key === ' ' || e.key === 'Enter') && !['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+        if (!$('#arena').classList.contains('hidden') && $('#resultModal').classList.contains('hidden')) {
+          e.preventDefault();
+          if (!$('#flipNextBtn').classList.contains('hidden') && !$('#flipNextBtn').disabled) $('#flipNextBtn').click();
+          else if (!$('#ripBtn').classList.contains('hidden') && !$('#ripBtn').disabled) $('#ripBtn').click();
+        } else if ($('#view-modes')?.classList.contains('active') && S.modes.sub === 'box' && S.modes.activeRip && !isRipFullyRevealed(S.modes.activeRip)) {
+          e.preventDefault();
+          boxFlipNext();
+        }
       }
     });
 
@@ -8686,6 +9375,8 @@
 
     applyCosmetics();
     setupGestures();
+    setupBoxRipGestures();
+    syncAllStackModeButtons();
     setupFoilTilt();
     renderFlashTicker();
     setInterval(renderFlashTicker, 1000);

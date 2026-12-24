@@ -3510,6 +3510,63 @@ body.in-arena #liveBar { display: none !important; }
   outline-offset: -2px;
 }
 
-
-
-
+/* Tactile Shop Pack-Rip Stage (1 Pack, 6-Pack Bundle & 36-Pack Box) */
+.box-rip-stage {
+  margin: 12px 0 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 0%, rgba(255,203,5,.11) 0%, rgba(16,23,46,.95) 58%, rgba(10,14,30,.98) 100%);
+  border: 1.5px solid rgba(255,203,5,.38);
+  box-shadow: 0 12px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08);
+  overflow-x: clip;
+}
+.box-rip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.box-rip-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.box-rip-title-wrap h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.box-rip-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.box-rip-stage #boxLastHint {
+  margin-bottom: 10px;
+}
+#boxLastCards.has-wrapper {
+  justify-content: center;
+  align-items: center;
+  padding: 12px 0 8px;
+  min-height: 290px;
+}
+#boxLastCards.has-wrapper .pack.rippable {
+  width: min(210px, 64vw);
+  height: calc(min(210px, 64vw) * 1.42);
+}
+@media (max-width: 520px) {
+  .box-rip-stage {
+    padding: 11px 10px;
+  }
+  .box-rip-title-wrap h2 {
+    font-size: 14.5px;
+  }
+  .box-rip-actions .btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}

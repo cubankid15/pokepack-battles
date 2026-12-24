@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8.7" />
+  <link rel="stylesheet" href="style.css?v=8.8" />
 </head>
 <body>
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
@@ -492,11 +492,11 @@
       <div class="panel">
         <div class="modes-head">
           <div>
-            <h1>Card Shop — Boxes, Sealed Vault, Auctions &amp; Wheel</h1>
-            <p class="muted">Rip 36-pack Booster Boxes, Hold &amp; Invest in Sealed Packs/Boxes, Chase Hunts, Mystery Slabs, Live Grail Auctions, or spin the $15 PokéWheel!</p>
+            <h1>Card Shop — Packs, Boxes, Sealed Vault, Auctions &amp; Wheel</h1>
+            <p class="muted">Rip Single Packs, 6-Pack Bundles &amp; 36-Pack Booster Boxes one-by-one, Hold &amp; Flip Sealed Product, Chase Hunts, Mystery Slabs, Auctions, or spin the $15 PokéWheel!</p>
           </div>
           <div class="shop-mode-grid" id="subModePick">
-            <button data-sm="box" class="shop-mode-card on"><span class="sm-ico">📦</span><span class="sm-txt"><b>36-Pack Box</b><small>Full box rip</small></span></button>
+            <button data-sm="box" class="shop-mode-card on"><span class="sm-ico">📦</span><span class="sm-txt"><b>Packs &amp; Boxes</b><small>1, 6, or 36-pk</small></span></button>
             <button data-sm="sealed" class="shop-mode-card"><span class="sm-ico">💼</span><span class="sm-txt"><b>Sealed Vault <span id="shopSealedBadge" class="mini-count hidden">0</span></b><small>Hold &amp; flip</small></span></button>
             <button data-sm="tradeup" class="shop-mode-card"><span class="sm-ico">🔥</span><span class="sm-txt"><b>Trade-Up</b><small>3–5 → 1 hit</small></span></button>
             <button data-sm="weekly" class="shop-mode-card"><span class="sm-ico">🗓️</span><span class="sm-txt"><b>Weekly</b><small>Pack-Off</small></span></button>
@@ -547,26 +547,41 @@
           <div id="modeChasesGrid" class="chases-grid"></div>
         </div>
 
-        <!-- Booster Box Stage -->
+        <!-- Packs & Booster Box Stage -->
         <div id="boxStage">
           <div id="boxHeroWrap" class="box-hero-card"></div>
           <div class="mode-bar" id="boxBar">
-            <div id="boxSummary" class="muted">Select a set and open a 36-pack Booster Box!</div>
+            <div id="boxSummary" class="muted">Select a set and rip 1 Pack, a 6-Pack Bundle, or a 36-Pack Booster Box!</div>
             <div class="mode-btns">
-              <button id="buyBoxBtn" class="btn primary">Open 36-Pack Box</button>
-              <button id="buyBundleBtn" class="btn small">Open 6-Pack Bundle (8% Off)</button>
-              <button id="boxRip1Btn" class="btn primary hidden">Rip 1 Pack</button>
-              <button id="boxRip6Btn" class="btn hidden">Rip 6 Packs</button>
-              <button id="boxRipAllBtn" class="btn green hidden">Open All Left</button>
+              <button id="buySinglePackBtn" class="btn primary">🃏 Rip 1 Pack</button>
+              <button id="buyBundleBtn" class="btn small">🎁 6-Pack Bundle (8% Off)</button>
+              <button id="buyBoxBtn" class="btn small">📦 36-Pack Box (15% Off)</button>
+              <button id="boxRip1Btn" class="btn primary hidden">✂️ Rip Next Pack</button>
+              <button id="boxRip6Btn" class="btn small hidden">⚡ Instant Rip 6</button>
+              <button id="boxRipAllBtn" class="btn green small hidden">⚡ Open All Left</button>
             </div>
           </div>
           <div id="boxTrayWrap" class="box-tray-wrap hidden"></div>
+          <div id="boxLastWrap" class="box-rip-stage hidden">
+            <div class="box-rip-head">
+              <div class="box-rip-title-wrap">
+                <h2 id="boxLastTitle">Pack Pulls</h2>
+                <span id="boxLastVal" class="pack-val"></span>
+                <span id="boxLastProgress" class="muted small"></span>
+              </div>
+              <div class="box-rip-actions">
+                <button id="boxRipWrapperBtn" type="button" class="btn primary small hidden">✂️ Rip Pack!</button>
+                <button id="boxFlipNextBtn" type="button" class="btn small hidden">Flip Next</button>
+                <button id="boxFlipAllBtn" type="button" class="btn small hidden">Flip All</button>
+                <button id="boxStackModeBtn" type="button" class="btn small primary" title="Toggle TCG Pocket single-stack card pull vs 10-card grid">🃏 Grid View</button>
+                <button id="boxNextPackBtn" type="button" class="btn green small hidden">▶ Next Pack</button>
+              </div>
+            </div>
+            <div id="boxLastHint" class="hint small"></div>
+            <div id="boxLastCards" class="cards interactive"></div>
+          </div>
           <div id="boxStats" class="stats-grid hidden"></div>
           <div id="boxChartWrap" class="box-chart-wrap hidden"></div>
-          <div id="boxLastWrap" class="hidden">
-            <h2 id="boxLastTitle">Latest Pack</h2>
-            <div id="boxLastCards" class="cards"></div>
-          </div>
           <div id="boxHitsWrap" class="hidden">
             <h2>Top Box Hits (All 360 cards added to your Binder)</h2>
             <div id="boxHitsGrid" class="binder-grid"></div>
@@ -1081,8 +1096,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=8.7"></script>
-  <script type="module" src="cloud.js?v=8.7"></script>
-  <script src="app.js?v=8.7"></script>
+  <script src="packs.js?v=8.8"></script>
+  <script type="module" src="cloud.js?v=8.8"></script>
+  <script src="app.js?v=8.8"></script>
 </body>
 </html>

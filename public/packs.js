@@ -1324,26 +1324,100 @@
     cel25: [TCGP(248577)],
     swsh7: [TCGP(244337), TCGP(242438)],
     swsh6: [TCGP(236257)],
+    swsh5: [TCGP(229276)],
     swsh45: [TCGP(232636)],
     swsh4: [TCGP(221312)],
+    swsh35: [TCGP(218789)],
     swsh3: [TCGP(216852), TCGP(257320)],
-    // Sun & Moon + XY + EX
+    swsh2: [TCGP(210562)],
+    swsh1: [TCGP(206028)],
+    // Sun & Moon Era (2017–2019)
     sm12: [TCGP(199263)],
     sm115: [TCGP(198634)],
     sm11: [TCGP(191883)],
     sm10: [TCGP(185718)],
     sm9: [TCGP(181699)],
+    sm8: [TCGP(175510)],
+    sm75: [TCGP(173392)],
+    sm7: [TCGP(170274)],
+    sm6: [TCGP(164297)],
+    sm5: [TCGP(155662)],
+    sm4: [TCGP(146996)],
     sm35: [TCGP(155880)],
+    sm3: [TCGP(133774)],
+    sm2: [TCGP(129889)],
+    sm1: [TCGP(129385)],
+    // XY Era & Generations (2014–2016)
     xy12: [TCGP(129907), TCGP(272648)],
+    xy11: [TCGP(130013)],
+    xy10: [TCGP(168114)],
+    g1: [TCGP(187238)],
+    xy9: [TCGP(111279)],
+    xy8: [TCGP(107666)],
+    xy7: [TCGP(100490)],
+    xy6: [TCGP(129906)],
+    xy5: [TCGP(97751)],
+    xy4: [TCGP(94622)],
+    xy3: [TCGP(92169)],
+    xy2: [TCGP(91595)],
     xy1: [TCGP(91602)],
+    // Black & White Era (2011–2013)
+    bw11: [TCGP(98581)],
+    bw10: [TCGP(98573)],
+    bw9: [TCGP(98517)],
+    bw8: [TCGP(98526)],
+    bw7: [TCGP(98554)],
+    bw6: [TCGP(98541)],
+    bw5: [TCGP(98521)],
+    bw4: [TCGP(98538)],
+    bw3: [TCGP(98570)],
+    bw2: [TCGP(98549)],
+    bw1: [TCGP(98553)],
+    // HeartGold & SoulSilver, Platinum & Diamond & Pearl Era (2007–2011)
+    col1: [TCGP(98515)],
+    hgss4: [TCGP(98534)],
+    hgss3: [TCGP(98586)],
+    hgss2: [TCGP(98582)],
+    hgss1: [TCGP(98530)],
+    pl4: [TCGP(98594)],
+    pl3: [TCGP(98574)],
+    pl2: [TCGP(98542)],
+    pl1: [TCGP(98591)],
+    dp7: [TCGP(98589)],
+    dp6: [TCGP(98537)],
+    dp5: [TCGP(98585)],
+    dp4: [TCGP(98545)],
+    dp3: [TCGP(98569)],
+    dp2: [TCGP(98561)],
+    dp1: [TCGP(98525)],
+    // EX Series (2003–2007)
+    ex16: [TCGP(98529)],
+    ex15: [TCGP(98533)],
+    ex14: [TCGP(98566)],
+    ex13: [TCGP(98522)],
+    ex12: [TCGP(98557)],
+    ex11: [TCGP(98944)],
+    ex10: [TCGP(98577)],
+    ex9: [TCGP(98546)],
+    ex8: [TCGP(98562)],
     ex7: [TCGP(98578)],
-    // Wizards of the Coast Vintage (1999–2002)
+    ex6: [TCGP(98946)],
+    ex5: [TCGP(98595)],
+    ex4: [TCGP(98550)],
+    ex3: [TCGP(98519)],
+    ex2: [TCGP(98565)],
+    ex1: [TCGP(98558)],
+    // Wizards of the Coast e-Card & Vintage (1999–2003)
+    ecard3: [TCGP(138153)], // Skyridge
+    ecard2: [TCGP(138152)], // Aquapolis
+    ecard1: [TCGP(138151)], // Expedition Base Set
     base6: [TCGP(138150)],
     neo4: [TCGP(138147)],
     neo3: [TCGP(138146)],
     neo2: [TCGP(138143)],
     neo1: [TCGP(138142)],
-    gym2: [TCGP(138139)],
+    gym2: [TCGP(138139), TCGP(138140)],
+    gym1: [TCGP(138138)],
     base5: [TCGP(138135), TCGP(138136)],
     base4: [TCGP(138149)],
     base3: [TCGP(138134), TCGP(138133)],
@@ -1387,7 +1461,10 @@
     sm12: TCGP(199261),     // Cosmic Eclipse Booster Box
     xy12: TCGP(123446),     // XY Evolutions Booster Box
     base6: TCGP(691155),    // Legendary Collection Booster Box
+    neo4: TCGP(563755),     // Neo Destiny Booster Box
     neo1: TCGP(193335),     // Neo Genesis Booster Box
+    gym2: TCGP(285314),     // Gym Challenge Booster Box
+    gym1: TCGP(208708),     // Gym Heroes Booster Box
     base5: TCGP(209437),    // Team Rocket Booster Box
     base3: TCGP(107600),    // Fossil Booster Box
     base2: TCGP(107598),    // Jungle Booster Box
