@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=8.1" />
 </head>
 <body>
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
@@ -21,19 +21,27 @@
     </div>
 
     <div class="topbar-mid">
-      <div class="bank-pill" title="Virtual bankroll">
-        <span>💵</span>
-        <b id="bankrollVal">$100.00</b>
-        <span id="streakPill" class="pill hidden" style="background:rgba(255,145,50,.22);color:#ffbe6b;border:1px solid rgba(255,145,50,.55);font-size:11px;padding:1px 7px;margin-left:3px" title="Active real-stakes Pack Battle win streak bonus">🔥 2×</span>
-        <button id="stipendBtn" class="stipend-btn hidden" title="PokéMart Shift: Free $25 bailout when broke with an empty binder (1/hr)">💼 +$25</button>
+      <div class="topbar-hud">
+        <div class="topbar-hud-left">
+          <div class="bank-pill" title="Virtual bankroll">
+            <span>💵</span>
+            <b id="bankrollVal">$100.00</b>
+            <span id="streakPill" class="pill hidden" style="background:rgba(255,145,50,.22);color:#ffbe6b;border:1px solid rgba(255,145,50,.55);font-size:11px;padding:1px 7px;margin-left:3px" title="Active real-stakes Pack Battle win streak bonus">🔥 2×</span>
+            <button id="stipendBtn" class="stipend-btn hidden" title="PokéMart Shift: Free $25 bailout when broke with an empty binder (1/hr)">💼 +$25</button>
+          </div>
+          <button id="xpHeaderBadge" class="xp-pill" title="Collector Level &amp; Unlockable Playmats / Card Sleeves">Lv.1</button>
+        </div>
+
+        <div class="topbar-hud-right">
+          <button id="dailyBtn" class="daily-btn" title="Free Daily Mystery Pack & Quests">🎁 Daily <span id="dailyDot" class="daily-dot hidden"></span></button>
+          <button id="helpBtn" class="icon-btn" title="How to Play &amp; Game Guide" aria-label="How to Play">❓</button>
+          <button id="soundToggle" class="icon-btn" title="Toggle sound effects" aria-label="Toggle sound effects">🔊</button>
+        </div>
       </div>
-      <button id="xpHeaderBadge" class="xp-pill" title="Collector Level &amp; Unlockable Playmats / Card Sleeves">Lv.1</button>
-      <button id="dailyBtn" class="daily-btn" title="Free Daily Mystery Pack & Quests">🎁 Daily <span id="dailyDot" class="daily-dot hidden"></span></button>
+
       <div id="authArea" class="auth-area">
         <button id="signInBtn" class="btn small">Sign in</button>
       </div>
-      <button id="helpBtn" class="icon-btn" title="How to Play &amp; Game Guide" aria-label="How to Play">❓</button>
-      <button id="soundToggle" class="icon-btn" title="Toggle sound effects" aria-label="Toggle sound effects">🔊</button>
     </div>
 
     <nav class="tabs" role="tablist">
@@ -1052,8 +1060,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js"></script>
-  <script type="module" src="cloud.js"></script>
-  <script src="app.js"></script>
+  <script src="packs.js?v=8.1"></script>
+  <script type="module" src="cloud.js?v=8.1"></script>
+  <script src="app.js?v=8.1"></script>
 </body>
 </html>

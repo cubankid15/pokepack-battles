@@ -1552,7 +1552,7 @@
     const area = $('#authArea');
     if (user) {
       const pic = user.photoURL ? `<img src="${esc(user.photoURL)}" alt="">` : '';
-      area.innerHTML = `<div class="user-chip">${pic}<span>${esc(user.displayName || 'Trainer')}</span><button type="button" id="cloudSyncDot" title="Cloud Profile synced" style="background:none;border:0;padding:0 2px;cursor:pointer;font-size:12px;line-height:1">☁️</button></div><button id="signOutBtn" class="btn ghost xs">Sign out</button>`;
+      area.innerHTML = `<div class="user-chip" title="${esc(user.displayName || 'Trainer')}">${pic}<span>${esc(user.displayName || 'Trainer')}</span><button type="button" id="cloudSyncDot" title="Cloud Profile synced" style="background:none;border:0;padding:0 2px;cursor:pointer;font-size:12px;line-height:1;flex-shrink:0">☁️</button></div><button id="signOutBtn" class="btn ghost xs">Sign out</button>`;
       $('#signOutBtn').onclick = () => window.PokeCloud?.signOut();
       $('#cloudSyncDot').onclick = () => {
         showToast('☁️ Syncing your binder & profile to Cloud…', 'info');
@@ -5079,7 +5079,7 @@
                 <div class="lb-best-set">${esc(r.bestPullSet || 'Pokémon TCG')} · <b>${money(r.bestPullPrice)}</b></div>
               </div>
             </div>`
-          : `<div class="muted small" style="text-align:right">No pulls yet</div>`;
+          : `<div class="lb-best-pull muted small" style="background:none;border:0;padding:0;cursor:default">No pulls yet</div>`;
         const showcaseThumbs = Array.isArray(r.showcase) && r.showcase.length
           ? r.showcase.slice(0, 6)
           : (isMe ? buildMyShowcasePayload() : []);
@@ -5148,7 +5148,7 @@
       stat('Best win streak', st.bestStreak || '—'),
       stat('Packs ripped', st.packs),
       st.bestPull
-        ? `<div class="stat" style="grid-column:span 2;display:flex;gap:12px;align-items:center"><img src="${img(st.bestPull.img)}" style="width:60px;border-radius:4px" alt=""><div><div class="k">Best pull ever</div><div class="v" style="font-size:18px">${esc(st.bestPull.name)}</div><div class="muted small">${esc(st.bestPull.rarity || '')} · ${esc(st.bestPull.set)} · ${money(st.bestPull.price)}</div></div></div>`
+        ? `<div class="stat" style="grid-column:1 / -1;display:flex;gap:12px;align-items:center"><img src="${img(st.bestPull.img)}" style="width:60px;border-radius:4px;flex-shrink:0" alt=""><div style="min-width:0"><div class="k">Best pull ever</div><div class="v" style="font-size:18px">${esc(st.bestPull.name)}</div><div class="muted small">${esc(st.bestPull.rarity || '')} · ${esc(st.bestPull.set)} · ${money(st.bestPull.price)}</div></div></div>`
         : stat('Best pull ever', '—'),
     ].join('');
 
@@ -5850,7 +5850,7 @@
     ).join('');
     const pillsHtml = GOD_QUICK_SETS
       .filter((q) => S.sets.some((s) => s.id === q.id))
-      .map((q) => `<button type="button" class="qset ${q.id === S.vaultGodSetId ? 'on' : ''}" data-god-set="${esc(q.id)}">${q.label}</button>`)
+      .map((q) => `<button type="button" class="qchip ${q.id === S.vaultGodSetId ? 'on' : ''}" data-god-set="${esc(q.id)}">${q.label}</button>`)
       .join('');
 
     const cachedPrep = S.prepCache.get(S.vaultGodSetId);
@@ -7406,7 +7406,7 @@
         const isMe = pl.idx === p.youIndex;
         const bestHtml = pl.best
           ? `<div class="pr-best">${pl.best.img ? `<img src="${img(pl.best.img)}" alt="${esc(pl.best.name)}">` : ''}<span>${esc(pl.best.name)} (${money(pl.best.price)})</span></div>`
-          : `<span class="muted small">${p.status === 'lobby' ? (pl.isHost ? 'Host · Ready' : 'Ready') : 'Waiting to rip…'}</span>`;
+          : `<span class="pr-best muted small">${p.status === 'lobby' ? (pl.isHost ? 'Host · Ready' : 'Ready') : 'Waiting to rip…'}</span>`;
         return `<div class="party-row ${isMe ? 'me' : ''} ${rank === 0 && p.status !== 'lobby' ? 'lead' : ''}">
           <div class="pr-rank">${rank < 3 ? medals[rank] : '#' + (rank + 1)}</div>
           <div class="pr-who">

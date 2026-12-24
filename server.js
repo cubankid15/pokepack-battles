@@ -1410,7 +1410,11 @@ const server = http.createServer(async (req, res) => {
     const file = path.join(PUBLIC_DIR, rel);
     if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { error: 'forbidden' });
     const data = await fsp.readFile(file);
-    return send(res, 200, data, MIME[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+    const ext = path.extname(file).toLowerCase();
+    const cacheCtrl = (ext === '.html' || ext === '.css' || ext === '.js')
+      ? 'no-cache, no-store, must-revalidate'
+      : 'no-cache';
+    return send(res, 200, data, MIME[ext] || 'application/octet-stream', { 'Cache-Control': cacheCtrl });
   } catch (e) {
     const notFound = e.code === 'ENOENT' || /HTTP 404/.test(String(e.message));
     console.error(`[${req.method} ${p}]`, e.message);

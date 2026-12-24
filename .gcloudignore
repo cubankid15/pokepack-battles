@@ -13,3 +13,4 @@ coverage/
 *.d.ts
 *.tsbuildinfo
 cache/img/
+.agents/

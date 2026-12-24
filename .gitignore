@@ -5,3 +5,4 @@ cache/img/
 *.log
 .DS_Store
 Thumbs.db
+.agents/
