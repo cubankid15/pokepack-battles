@@ -4255,7 +4255,90 @@
     renderDailyModal();
   }
 
-  // ---------------- MYSTERY SLAB VAULT & GOD PACK TICKETS ----------------
+  // ---------------- MYSTERY SLAB VAULT & ALL-SET GOD PACK TICKETS ----------------
+  const GOD_QUICK_SETS = [
+    { id: 'me55', label: '🎉 30th' },
+    { id: 'sv8', label: '⚡ Surging' },
+    { id: 'sv8pt5', label: '✨ Prismatic' },
+    { id: 'xy12', label: '🔥 Evolutions' },
+    { id: 'sv3pt5', label: '🔴 151' },
+    { id: 'swsh7', label: '🐉 Evolving Skies' },
+    { id: 'base1', label: '🏛️ Base 1999' },
+    { id: 'base6', label: '🎆 Legendary' },
+  ];
+  let vaultGodToken = 0;
+
+  async function renderVaultGodBox() {
+    const godBox = $('#vaultGodBox');
+    if (!godBox) return;
+    const token = ++vaultGodToken;
+    const sid = S.vaultGodSetId || S.modes.prep?.set?.id || S.set?.id || 'me55';
+    S.vaultGodSetId = S.sets.some((s) => s.id === sid) ? sid : (S.sets[0]?.id || 'sv3pt5');
+
+    // Group all available sets by series (same order as main Set picker!)
+    const bySeries = new Map();
+    for (const s of S.sets) {
+      const k = s.series || 'Other';
+      if (!bySeries.has(k)) bySeries.set(k, []);
+      bySeries.get(k).push(s);
+    }
+    const optsHtml = [...bySeries.entries()].map(([series, list]) =>
+      `<optgroup label="${esc(series)}">${list.map((s) => `<option value="${esc(s.id)}" ${s.id === S.vaultGodSetId ? 'selected' : ''}>${esc(s.name)} (${s.total || s.printedTotal || ''})</option>`).join('')}</optgroup>`
+    ).join('');
+    const pillsHtml = GOD_QUICK_SETS
+      .filter((q) => S.sets.some((s) => s.id === q.id))
+      .map((q) => `<button type="button" class="qset ${q.id === S.vaultGodSetId ? 'on' : ''}" data-god-set="${esc(q.id)}">${q.label}</button>`)
+      .join('');
+
+    const cachedPrep = S.prepCache.get(S.vaultGodSetId);
+    const renderBody = (prep) => {
+      const info = prep ? P.godPackTicketInfo(prep) : null;
+      const br = getBankroll();
+      const canBuy = info && br >= info.cost;
+      const topLine = info?.topChase
+        ? ` · #1 Chase: <b>${esc(info.topChase.card.name)}</b> (<b style="color:var(--win)">${money(info.topChase.price)}</b>)`
+        : '';
+      godBox.innerHTML = `
+        <div class="god-ticket-card">
+          <div class="god-ticket-top">
+            <div>
+              <div style="font-weight:900;font-size:17px">${info ? esc(info.label) : '✨ All-Set God Pack Tickets'} — <span style="color:var(--yellow)">${esc(prep?.set?.name || 'Loading…')}</span></div>
+              <div class="muted small" style="margin-top:2px">${info ? `${esc(info.desc)} Avg EV ~<b>${money(info.godEv)}</b>${topLine}` : '<span class="spinner"></span>Calculating live TCGplayer God Pack ticket price…'}</div>
+            </div>
+            <button id="buyGodTicketBtn" class="btn primary" ${!canBuy ? 'disabled' : ''}>
+              ${!info ? 'Pricing…' : canBuy ? `✨ Rip God Pack (${money(info.cost)})` : `Need ${money(info.cost)}`}
+            </button>
+          </div>
+          <div class="god-ticket-controls">
+            <div class="quick-sets" style="margin:0">${pillsHtml}</div>
+            <select id="vaultGodSetSelect" class="god-set-select" aria-label="Choose any Pokémon set for God Pack Ticket">${optsHtml}</select>
+          </div>
+        </div>`;
+      godBox.querySelectorAll('[data-god-set]').forEach((b) => {
+        b.onclick = () => { S.vaultGodSetId = b.dataset.godSet; renderVaultGodBox(); };
+      });
+      $('#vaultGodSetSelect')?.addEventListener('change', (e) => {
+        S.vaultGodSetId = e.target.value;
+        renderVaultGodBox();
+      });
+      if (info) {
+        $('#buyGodTicketBtn')?.addEventListener('click', () => buyGodPackTicket(S.vaultGodSetId));
+      }
+    };
+
+    renderBody(cachedPrep || null);
+    if (!cachedPrep) {
+      try {
+        const prep = await getPreparedSet(S.vaultGodSetId);
+        if (token !== vaultGodToken) return;
+        renderBody(prep);
+      } catch (e) {
+        if (token !== vaultGodToken) return;
+        godBox.innerHTML = `<div class="muted small">Could not price God Pack Ticket: ${esc(e.message)}</div>`;
+      }
+    }
+  }
+
   function renderVaultUI() {
     const grid = $('#vaultGrid'), godBox = $('#vaultGodBox');
     if (!grid || !godBox) return;
@@ -4283,15 +4366,7 @@
       btn.onclick = () => openVaultSlab(btn.dataset.vaultOpen);
     });
 
-    const godCost = 95;
-    const setName = S.modes.prep?.set?.name || '151';
-    godBox.innerHTML = `
-      <div>
-        <div style="font-weight:900;font-size:16px">✨ God Pack Ticket (${esc(setName)})</div>
-        <div class="muted small">Guarantees a 10-card ALL-HIT God Pack from <b>${esc(setName)}</b> straight into your Binder!</div>
-      </div>
-      <button id="buyGodTicketBtn" class="btn primary" ${br < godCost ? 'disabled' : ''}>Rip God Pack (${money(godCost)})</button>`;
-    $('#buyGodTicketBtn')?.addEventListener('click', () => buyGodPackTicket(godCost));
+    renderVaultGodBox();
   }
 
   async function openVaultSlab(tierId) {
@@ -4308,31 +4383,7 @@
       }
       addBankroll(-tier.cost);
       const { card, set, gradeRes } = P.rollVaultSlab(tierId, preps);
-      const basePrice = card.pN;
-      const dispClean = String(gradeRes.disp).replace('.', '_');
-      const suffix = `${gradeRes.grader.toLowerCase()}${dispClean}${gradeRes.blackLabel ? 'bl' : gradeRes.pristine ? 'p' : ''}${gradeRes.tagScore ? '-' + gradeRes.tagScore : ''}`;
-      const slabKey = `${card.id}-${suffix}`.slice(0, 80);
-      const variantStr = gradeRes.tagScore ? `${gradeRes.label} · ${gradeRes.tagScore}/1000` : gradeRes.label;
-      const binder = load('ppb_binder', {});
-      const slab = binder[slabKey] || {
-        id: slabKey, cardId: card.id, name: card.name, number: card.number, set: set.name,
-        img: card.images?.small, large: card.images?.large, rarity: card.displayRarity,
-        reverse: false, tier: card.tier, tcgUrl: card.tcgUrl, updatedAt: card.updatedAt,
-        grade: gradeRes.grade, disp: gradeRes.disp, grader: gradeRes.grader,
-        blackLabel: !!gradeRes.blackLabel, pristine: !!gradeRes.pristine,
-        tagScore: gradeRes.tagScore || null, cert: gradeRes.cert,
-        subgrades: gradeRes.subgrades || null, gradeLabel: variantStr,
-        variant: variantStr.slice(0, 60), basePrice, price: gradeRes.gradedPrice, qty: 0, last: Date.now(),
-      };
-      slab.qty++; slab.last = Date.now(); slab.price = gradeRes.gradedPrice;
-      binder[slabKey] = slab;
-      S.dirtyBinder.add(slabKey); S.deletedBinder.delete(slabKey);
-      save('ppb_binder', binder);
-      recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name);
-      updateBinderBadge();
-      recordNetWorthPoint();
-      checkGlobalAchievements();
-      scheduleCloudSync();
+      const { variantStr } = addGradedSlabToBinder(card, set, gradeRes);
 
       const profit = gradeRes.gradedPrice - tier.cost;
       if (gradeRes.gradedPrice >= 50 || gradeRes.blackLabel || gradeRes.pristine) triggerDramaReveal();
@@ -4380,29 +4431,41 @@
     return { slab, variantStr };
   }
 
-  async function buyGodPackTicket(cost) {
-    if (getBankroll() < cost) { showToast(`Need ${money(cost)} bankroll!`, 'warn'); return; }
-    const prep = S.modes.prep || (await getPreparedSet('sv3pt5'));
-    addBankroll(-cost);
+  async function buyGodPackTicket(setId) {
+    const prep = await getPreparedSet(setId || S.vaultGodSetId || 'sv3pt5');
+    const info = P.godPackTicketInfo(prep);
+    if (!info) return;
+    if (getBankroll() < info.cost) { showToast(`Need ${money(info.cost)} bankroll for ${prep.set.name} God Pack!`, 'warn'); return; }
+    addBankroll(-info.cost);
     const pulls = P.openPack(prep, { forceGodPack: true });
     addToBinder(pulls, prep.set.name);
     recordQuest('packs', 1);
     unlockAchievement('god_pack');
+    checkGlobalAchievements();
     scheduleCloudSync();
     triggerDramaReveal();
     const totalVal = pulls.reduce((a, p) => a + p.price, 0);
+    const profit = totalVal - info.cost;
     const rev = $('#vaultRevealWrap');
     rev.classList.remove('hidden');
     rev.innerHTML = `
       <div class="panel">
-        <div class="k" style="color:var(--yellow);margin-bottom:8px">✨ GOD PACK TICKET — ${esc(prep.set.name)} · Total ${money(totalVal)}!</div>
-        <div class="daily-pulls">${pulls.map((p, i) => { const hc = holoTierClass(p.price, p.tier); return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-gp="${i}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`; }).join('')}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div class="k" style="color:var(--yellow)">${esc(info.label)} — ${esc(prep.set.name)} · Total ${money(totalVal)}!</div>
+          <span class="grade-delta ${profit >= 0 ? 'up' : 'down'}" style="margin:0">${profit >= 0 ? '+' : '-'}${money(Math.abs(profit))} vs ${money(info.cost)} ticket</span>
+        </div>
+        <div class="daily-pulls">${pulls.map((p, i) => {
+          const hc = holoTierClass(p.price, p.tier, !!p.reverse, prep.set.name);
+          const rs = p.reverse ? resolveRevStyle(p, prep.set.name) : null;
+          const foilCls = hc || (rs ? `rev-foil rev-${esc(rs.id)}` : '');
+          return `<div class="daily-pull-item ${foilCls ? 'foil-tilt ' + foilCls : ''}" data-gp="${i}">${rs ? revOverlayHTML(rs) : ''}<img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
+        }).join('')}</div>
       </div>`;
     rev.querySelectorAll('[data-gp]').forEach((el) => {
       el.onclick = () => openZoomPull(pulls[+el.dataset.gp], prep.set.name);
     });
     renderVaultUI();
-    showToast(`✨ Ripped a ${prep.set.name} GOD PACK worth ${money(totalVal)}!`, 'win');
+    showToast(`✨ Ripped a ${prep.set.name} GOD PACK worth ${money(totalVal)} (${profit >= 0 ? '+' : '-'}${money(Math.abs(profit))})!`, profit >= 0 ? 'win' : 'info');
   }
 
   // ---------------- LIVE CARD SHOP AUCTION HOUSE ----------------

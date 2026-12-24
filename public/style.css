@@ -1830,6 +1830,17 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
 }
 .card.rare-slot.peeling-slow:not(.flipped) .face.back { transition: none; }
 
+/* ---------- All-Set Dynamic God Pack Ticket Card ---------- */
+#vaultGodBox { display: block; }
+.god-ticket-card { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.god-ticket-top { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.god-ticket-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+.god-set-select {
+  min-width: 220px; max-width: 100%; flex: 0 1 260px;
+  background: var(--bg2); color: var(--txt); border: 1.5px solid var(--panel-b);
+  border-radius: 10px; padding: 8px 10px; font-weight: 700; font-size: 13.5px;
+}
+
 .foot { text-align: center; padding: 20px; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: var(--yellow); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -763,22 +763,138 @@
     };
   }
 
+  function godPackSpec(prep) {
+    const L = prep.layout;
+    const setId = String(prep.set?.id || '').toLowerCase();
+    const totalCards = Math.max(4, L.c + L.u + L.rev + L.r);
+    const specials = (prep.pools.special || []).filter((c) => !/rgb rare|monochrome|black white/i.test(c?.rarity || ''));
+    const nonSpecialHits = [...(prep.pools.illustration || []), ...(prep.pools.ultra || [])];
+    const hitPool = [...nonSpecialHits, ...specials];
+    const doubles = prep.pools.double || [];
+    const holos = prep.pools.holo || [];
+    const rares = prep.pools.rare || [];
+
+    // 1) Legendary Collection: All-Fireworks Reverse Holo + Top Holo Rares God Pack!
+    if (setId === 'base6' || /legendary collection/i.test(prep.set?.name || '')) {
+      const allRev = [
+        ...(prep.revPools?.common || []), ...(prep.revPools?.uncommon || []),
+        ...(prep.revPools?.rare || []), ...(prep.revPools?.holo || []),
+      ];
+      const topRev = [...(prep.revPools?.rare || []), ...(prep.revPools?.holo || [])];
+      return {
+        mode: 'fireworks',
+        totalCards,
+        frontCount: totalCards - 2,
+        endCount: 2,
+        frontPool: allRev.length ? allRev : (holos.length ? holos : prep.cards),
+        frontRev: allRev.length > 0,
+        endPool: topRev.length ? topRev : (holos.length ? holos : prep.cards),
+        endRev: topRev.length > 0,
+        label: `🎆 ${totalCards}-Card Fireworks Vintage God Pack`,
+        desc: `Every card is a Legendary Collection Fireworks Reverse Holo — ending with 2 Rare/Holo Fireworks chases!`,
+      };
+    }
+
+    // 2) Modern / Mid-Era sets with Ultra / Illustration / Secret pools (including 4-card mini sets like Celebrations)
+    if (hitPool.length >= 6 || (totalCards <= 5 && hitPool.length >= 3)) {
+      const endCount = totalCards <= 5 ? 1 : 2;
+      const frontCount = Math.max(1, totalCards - endCount);
+      const frontPool = nonSpecialHits.length >= frontCount
+        ? nonSpecialHits
+        : (nonSpecialHits.length + doubles.length >= frontCount ? [...nonSpecialHits, ...doubles] : hitPool);
+      const endPool = specials.length ? specials : hitPool;
+      return {
+        mode: 'modern',
+        totalCards,
+        frontCount,
+        endCount,
+        frontPool,
+        frontRev: false,
+        endPool,
+        endRev: false,
+        label: `✨ ${totalCards}-Card All-Hit God Pack`,
+        desc: `${frontCount} ${nonSpecialHits.length ? 'Illustration / Ultra' : 'Double / Ultra'} Rare hits + ${endCount} guaranteed Special / Secret Rare chase${endCount > 1 ? 's' : ''}!`,
+      };
+    }
+
+    // 3) Vintage / Classic Holo sets (Base, Jungle, Fossil, Team Rocket, Gym, Neo, e-Card)
+    if (holos.length >= 4) {
+      const sortedHolos = holos.slice().sort((a, b) => b.pN - a.pN);
+      const topHolos = sortedHolos.slice(0, Math.max(4, Math.ceil(sortedHolos.length * 0.45)));
+      return {
+        mode: 'vintage',
+        totalCards,
+        frontCount: totalCards - 2,
+        endCount: 2,
+        frontPool: holos,
+        frontRev: false,
+        endPool: topHolos,
+        endRev: false,
+        label: `🏛️ ${totalCards}-Card Vintage All-Holo God Pack`,
+        desc: `All ${totalCards} cards are authentic Vintage Holo Rares — finishing with 2 top-tier Holo chases!`,
+      };
+    }
+
+    // 4) Mini / Specialty sets (e.g. Celebrations 4-card packs or small subsets)
+    const fallbackPool = [...hitPool, ...doubles, ...holos, ...rares];
+    const usePool = fallbackPool.length ? fallbackPool : prep.cards;
+    const endPool = specials.length ? specials : (hitPool.length ? hitPool : usePool);
+    return {
+      mode: 'mini',
+      totalCards,
+      frontCount: Math.max(1, totalCards - 1),
+      endCount: 1,
+      frontPool: usePool,
+      frontRev: false,
+      endPool,
+      endRev: false,
+      label: `✨ ${totalCards}-Card Collector God Pack`,
+      desc: `Every card is a guaranteed hit from ${prep.set?.name || 'this set'}!`,
+    };
+  }
+
+  function godPackTicketInfo(prep) {
+    if (!prep) return null;
+    const spec = godPackSpec(prep);
+    const avgP = (pool, isRev) => {
+      if (!pool || !pool.length) return 1;
+      return pool.reduce((a, c) => a + (isRev ? c.pR : c.pN), 0) / pool.length;
+    };
+    const godEv = +(spec.frontCount * avgP(spec.frontPool, spec.frontRev) + spec.endCount * avgP(spec.endPool, spec.endRev)).toFixed(2);
+    const isVintage = eraOfSet(prep.set) === 'vintage';
+    // Calibrated fair ticket price: scales with era, card values, and God Pack EV (~85% expected value + huge ceiling!)
+    const mult = isVintage ? 1.18 : 1.16;
+    const rawCost = Math.max(25, prep.suggestedCost * 4, godEv * mult);
+    const step = rawCost >= 500 ? 25 : 5;
+    const cost = Math.max(25, Math.round(rawCost / step) * step);
+    return {
+      cost,
+      godEv,
+      totalCards: spec.totalCards,
+      mode: spec.mode,
+      label: spec.label,
+      desc: spec.desc,
+      topChase: prep.topChases?.[0] || null,
+    };
+  }
+
   function openPack(prep, opts = {}) {
     const L = prep.layout;
     const setName = prep.set?.name || '';
     const hitPool = [...(prep.pools.illustration || []), ...(prep.pools.ultra || []), ...(prep.pools.special || [])];
     const totalCards = L.c + L.u + L.rev + L.r;
-    const allowGod = opts.allowGodPack !== false && totalCards >= 4 && hitPool.length >= 6;
-    const isGodPack = allowGod && (opts.forceGodPack || Math.random() < GOD_PACK_CHANCE);
+    const allowNaturalGod = opts.allowGodPack !== false && totalCards >= 4 && (hitPool.length >= 6 || (prep.pools.holo?.length || 0) >= 6);
+    const isGodPack = opts.forceGodPack || (allowNaturalGod && Math.random() < GOD_PACK_CHANCE);
 
     if (isGodPack) {
-      const specials = (prep.pools.special || []).filter((c) => !/rgb rare|monochrome/i.test(c?.rarity || ''));
-      const nonSpecialHits = [...(prep.pools.illustration || []), ...(prep.pools.ultra || [])];
+      const spec = godPackSpec(prep);
       const pulls = [];
-      const frontPool = nonSpecialHits.length ? nonSpecialHits : hitPool;
-      drawDistinct(frontPool, totalCards - 2).forEach((c) => pulls.push(packCard(c, false, false, setName, true)));
-      const endPool = specials.length ? specials : hitPool;
-      drawDistinct(endPool, 2).forEach((c) => pulls.push(packCard(c, false, false, setName, true)));
+      drawDistinct(spec.frontPool, spec.frontCount).forEach((c) => {
+        pulls.push(packCard(c, spec.frontRev, false, setName, true, spec.frontRev ? prep.revStyle : null));
+      });
+      drawDistinct(spec.endPool, spec.endCount).forEach((c) => {
+        pulls.push(packCard(c, spec.endRev, false, setName, true, spec.endRev ? prep.revStyle : null));
+      });
       // Sort ascending by value so every flip escalates to the #1 monster hit on the final card!
       pulls.sort((a, b) => a.price - b.price);
       if (pulls.length) pulls[pulls.length - 1].rareSlot = true;
@@ -1106,7 +1222,7 @@
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, holoStyleOf, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
     currentFlashDeal,
   };
