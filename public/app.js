@@ -655,7 +655,7 @@
 
     const copyBtn = $('#profileCopyLinkBtn');
     if (copyBtn) {
-      copyBtn.textContent = activeProfileUid ? '🔗 Copy Profile Link' : '☁️ Sign In to Share';
+      copyBtn.textContent = activeProfileUid ? '🔗 Share Profile' : '🔗 Sign In to Share';
     }
     const nameStr = data.displayName || 'Trainer';
     const avHtml = data.photoURL

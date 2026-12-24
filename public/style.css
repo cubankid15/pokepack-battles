@@ -2150,7 +2150,22 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   cursor: pointer; transition: border-color .15s, transform .15s;
 }
 .profile-slot:hover { border-color: var(--yellow); transform: translateY(-2px); }
-.profile-slot .real-slab { width: 100% !important; max-width: 190px; }
+.profile-slot .real-slab { width: 100% !important; max-width: 190px; padding: 8px 7px 9px; border-radius: 12px; gap: 6px; }
+.profile-slot .rs-label { border-radius: 5px; }
+.profile-slot .rs-psa-holo-bar { font-size: 6px; padding: 1px 4px; letter-spacing: .5px; }
+.profile-slot .rs-psa-body { padding: 4px 5px; gap: 4px; }
+.profile-slot .rs-psa-mid { display: none; }
+.profile-slot .rs-l-title { font-size: 8px; }
+.profile-slot .rs-l-sub, .profile-slot .rs-l-cert { font-size: 6.5px; }
+.profile-slot .rs-barcode { width: 20px; height: 6px; }
+.profile-slot .rs-grade-txt { font-size: 6.5px; }
+.profile-slot .rs-grade-num { font-size: 16px; }
+.profile-slot .rs-label-bgs, .profile-slot .rs-label-cgc, .profile-slot .rs-label-tag { padding: 4px 5px; }
+.profile-slot .rs-bgs-brand, .profile-slot .rs-cgc-brand, .profile-slot .rs-tag-brand { font-size: 8px; }
+.profile-slot .rs-bgs-num, .profile-slot .rs-cgc-num, .profile-slot .rs-tag-num { font-size: 15px; }
+.profile-slot .rs-subgrades { font-size: 6px; gap: 2px; }
+.profile-slot .rs-tag-pts { font-size: 7px; }
+#profileCopyLinkBtn { white-space: nowrap; flex-shrink: 0; }
 .profile-slot-raw {
   width: 100%; max-width: 168px; aspect-ratio: 63 / 88; border-radius: 10px; overflow: hidden;
   position: relative;
