@@ -1051,19 +1051,20 @@
         recordNetWorthPoint();
         checkGlobalAchievements();
         scheduleCloudSync();
+        const newCnt = allPulls.filter((p) => p.isNew).length;
         const top12 = allPulls.slice().sort((a, b) => b.price - a.price).slice(0, 12);
         const pl = totalVal - item.paid;
         if (rev) {
           rev.innerHTML = `<div class="panel" style="border-color:rgba(255,203,5,.5)">
             <div class="modes-head" style="margin-bottom:10px">
               <div>
-                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} 36-Pack Box!</h3>
+                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} 36-Pack Box!${newCnt ? ` <span class="new-inline-pill">✨ ${newCnt} NEW</span>` : ''}</h3>
                 <div class="muted small">All 360 cards added to your Binder · Paid ${money(item.paid)} · Pulled <b style="color:var(--win)">${money(totalVal)}</b> (<b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))}</b>)</div>
               </div>
               <button type="button" class="btn ghost small" id="sealedCloseRevBtn">Hide</button>
             </div>
             <div class="binder-grid">${top12.map((p, i) => `<div class="bcard" data-sv-hit="${i}" style="cursor:pointer">
-              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
+              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}">${newBadgeHTML(p)}<img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}"></div>
               <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
             </div>`).join('')}</div>
           </div>`;
@@ -1095,18 +1096,19 @@
           return;
         }
         SFX.rip();
+        const newCnt = pack.filter((p) => p.isNew).length;
         const pl = totalVal - item.paid;
         if (rev) {
           rev.innerHTML = `<div class="panel" style="border-color:rgba(110,168,255,.45)">
             <div class="modes-head" style="margin-bottom:10px">
               <div>
-                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} Booster Pack!</h3>
+                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} Booster Pack!${newCnt ? ` <span class="new-inline-pill">✨ ${newCnt} NEW</span>` : ''}</h3>
                 <div class="muted small">All ${pack.length} cards added to your Binder · Paid ${money(item.paid)} · Pulled <b style="color:var(--win)">${money(totalVal)}</b> (<b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))}</b>)</div>
               </div>
               <button type="button" class="btn ghost small" id="sealedCloseRevBtn">Hide</button>
             </div>
             <div class="binder-grid">${pack.map((p, i) => `<div class="bcard" data-sv-hit="${i}" style="cursor:pointer">
-              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"></div>
+              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}">${newBadgeHTML(p)}<img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}"></div>
               <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
             </div>`).join('')}</div>
           </div>`;
@@ -1965,6 +1967,46 @@
     return `<span class="rev rev-${esc(rs.id)}">${esc(rs.tag || 'REVERSE')}</span>${stamp}`;
   }
 
+  function getOwnedCardIdSet() {
+    const binder = load('ppb_binder', {});
+    const owned = new Set();
+    for (const e of Object.values(binder)) {
+      if (!e) continue;
+      const cid = e.cardId || String(e.id || '').split('-')[0];
+      if (cid) owned.add(cid);
+    }
+    return owned;
+  }
+
+  function markNewPulls(pulls, extraSeenSet = null) {
+    if (!Array.isArray(pulls) || !pulls.length) return 0;
+    const owned = getOwnedCardIdSet();
+    let newCount = 0;
+    for (const p of pulls) {
+      const cid = p?.card?.id;
+      if (!cid) continue;
+      if (p.isNew === true) {
+        newCount++;
+        if (extraSeenSet) extraSeenSet.add(cid);
+        owned.add(cid);
+        continue;
+      }
+      if (!owned.has(cid) && (!extraSeenSet || !extraSeenSet.has(cid))) {
+        p.isNew = true;
+        newCount++;
+        owned.add(cid);
+        if (extraSeenSet) extraSeenSet.add(cid);
+      } else if (p.isNew == null) {
+        p.isNew = false;
+      }
+    }
+    return newCount;
+  }
+
+  function newBadgeHTML(p) {
+    return p?.isNew ? '<span class="new-badge" title="New card for your Master Set!">✨ NEW</span>' : '';
+  }
+
   function cardHTML(p, i) {
     const hidden = !!p.hidden;
     const isRare = !!p.rareSlot;
@@ -1983,7 +2025,7 @@
         ${peelUnder}
         <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · SLIDE TO PEEL</span>' : ''}</div>
         <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : revCls}">
-          ${hidden ? '' : `${revOverlayHTML(rs)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
+          ${hidden ? '' : `${revOverlayHTML(rs)}${newBadgeHTML(p)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
         </div>
       </div>
       <div class="tag">${hidden ? '&nbsp;' : `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`}</div>
@@ -1999,7 +2041,9 @@
     const front = el.querySelector('.front');
     const rs = p.reverse ? resolveRevStyle(p) : null;
     if (front && !front.querySelector('img.cimg')) {
-      front.innerHTML = `${revOverlayHTML(rs)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`;
+      front.innerHTML = `${revOverlayHTML(rs)}${newBadgeHTML(p)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`;
+    } else if (front && p.isNew && !front.querySelector('.new-badge')) {
+      front.insertAdjacentHTML('afterbegin', newBadgeHTML(p));
     }
     const tag = el.querySelector('.tag');
     if (tag) tag.innerHTML = `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`;
@@ -2630,6 +2674,8 @@
     const prep = b.roundPreps[b.round];
     const { pulls: you, triggeredHot } = openPackWithPity(prep, b.isFree);
     const cpu = P.openPack(prep);
+    if (!b.seenNewIds) b.seenNewIds = new Set();
+    markNewPulls(you, b.seenNewIds);
     b.curYou = you; b.curCpu = cpu;
     b.flippedYou = new Set(); b.flippedCpu = new Set();
     b.ripped = true; b.roundFinished = false;
@@ -3099,6 +3145,7 @@
       if (!me.ripped && room.status !== 'finished') {
         $('#youCards').innerHTML = packWrapperHTML(logo, true, null, P.packThemeOf(room.set));
       } else {
+        markNewPulls(me.currentPack);
         $('#youCards').innerHTML = me.currentPack.map((p, i) => cardHTML(p, i)).join('');
         preloadPulls(me.currentPack);
         if (me.isGodPack) {
@@ -3107,6 +3154,7 @@
         }
       }
     } else if (me.ripped) {
+      markNewPulls(me.currentPack);
       me.currentPack.forEach((p, i) => {
         if (p.flipped) {
           const el = document.querySelector(`#youCards .card[data-i="${i}"]`);
@@ -3418,6 +3466,7 @@
 
   function addToBinder(pulls, fallbackSetName) {
     if (!pulls.length) return;
+    markNewPulls(pulls);
     const binder = load('ppb_binder', {});
     const now = Date.now();
     let bestHere = null;
@@ -4762,6 +4811,8 @@
       recordQuest('packs', count);
       addToBinder(added, b.setName);
       scheduleCloudSync();
+    } else {
+      markNewPulls(added);
     }
     SFX.rip();
     if (bestNew && (bestNew.tier === 'special' || bestNew.price >= 50)) {
@@ -5036,19 +5087,21 @@
       else { Confetti.burst(80); SFX.hit(best.tier, best.price); }
 
       const pullsEl = $('#dailyPackPulls');
+      const newCnt = pulls.filter((p) => p.isNew).length;
       pullsEl.classList.remove('hidden');
       pullsEl.innerHTML = pulls.map((p, i) => {
         const hc = holoTierClass(p.price, p.tier);
         return `
         <div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-dp="${i}">
-          <img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}">
+          ${newBadgeHTML(p)}
+          <img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}">
           <div class="dp-p">${money(p.price)}</div>
         </div>`;
       }).join('');
       pullsEl.querySelectorAll('[data-dp]').forEach((el) => {
         el.onclick = () => openZoomPull(pulls[+el.dataset.dp], prep.set.name);
       });
-      showToast(`🎁 Daily ${prep.set.name} Pack: ${money(totalVal)} pulled + ${money(bonus)} streak bonus!`, 'win');
+      showToast(`🎁 Daily ${prep.set.name} Pack: ${money(totalVal)} pulled${newCnt ? ` (✨ ${newCnt} NEW!)` : ''} + ${money(bonus)} streak bonus!`, 'win');
       renderDailyModal();
     } catch (e) {
       showToast('Could not open Daily Pack: ' + e.message, 'warn');
@@ -5345,7 +5398,8 @@
       const { cls, rs } = foilMetaFor(p);
       return `<div class="daily-pull-item god-tray-item ${cls ? 'foil-tilt ' + cls : ''}" data-gp="${i}">
         ${rs ? revOverlayHTML(rs) : ''}
-        <img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}">
+        ${newBadgeHTML(p)}
+        <img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}">
         <div class="dp-p">${money(p.price)}</div>
       </div>`;
     };
@@ -5513,7 +5567,8 @@
           </div>
           <div class="god-face front ${cls ? 'foil-tilt ' + cls : ''}">
             ${rs ? revOverlayHTML(rs) : ''}
-            <img class="cimg" src="${img(p.card.images?.large || p.card.images?.small)}" alt="${esc(p.card.name)}">
+            ${newBadgeHTML(p)}
+            <img class="cimg" src="${esc(img(p.card.images?.large || p.card.images?.small))}" alt="${esc(p.card.name)}">
           </div>
         </div>`;
       captionEl.innerHTML = `<span class="muted small">${isFinal ? 'Slow-peel the top edge or tap to reveal the #1 card!' : 'Slide down to slow-peel or tap to flip!'}</span>`;
@@ -5546,7 +5601,7 @@
       fireBurstFX(p, isFinal);
 
       captionEl.innerHTML = `
-        <div class="god-caption-name">${esc(p.card.name)} <span style="color:var(--win)">${money(p.price)}</span></div>
+        <div class="god-caption-name">${esc(p.card.name)} <span style="color:var(--win)">${money(p.price)}</span>${p.isNew ? '<span class="new-inline-pill">✨ NEW!</span>' : ''}</div>
         <div class="muted small">${esc(p.variant || p.card.rarity || '')} · <button type="button" class="btn ghost xs" id="godZoomCurBtn">🔍 Inspect</button></div>`;
       captionEl.querySelector('#godZoomCurBtn')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -5974,12 +6029,13 @@
     try {
       const renderPackPulls = (title, pulls, setName) => {
         const tot = pulls.reduce((a, p) => a + p.price, 0);
+        const newCnt = pulls.filter((p) => p.isNew).length;
         if (!rev) return;
         rev.innerHTML = `<div class="panel">
-          <div class="k" style="color:var(--yellow);margin-bottom:8px">${esc(title)} · Total ${money(tot)}</div>
+          <div class="k" style="color:var(--yellow);margin-bottom:8px">${esc(title)} · Total ${money(tot)}${newCnt ? ` <span class="new-inline-pill">✨ ${newCnt} NEW</span>` : ''}</div>
           <div class="daily-pulls">${pulls.map((p, i) => {
             const hc = holoTierClass(p.price, p.tier);
-            return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-wp="${i}"><img src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
+            return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-wp="${i}">${newBadgeHTML(p)}<img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
           }).join('')}</div>
         </div>`;
         rev.querySelectorAll('[data-wp]').forEach((el) => {

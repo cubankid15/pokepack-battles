@@ -1520,6 +1520,29 @@ select:hover, input[type=text]:hover { border-color: #4959a8; }
   pointer-events: none;
 }
 
+/* ---------- ✨ NEW! Card Badge (unowned Master Set pull indicator) ---------- */
+.new-badge {
+  position: absolute; top: 5px; right: 5px; z-index: 8;
+  font-size: 9px; font-weight: 900; letter-spacing: .45px; line-height: 1;
+  padding: 3px 6px; border-radius: 999px; pointer-events: none;
+  background: linear-gradient(135deg, #00e68a, #19c2ff);
+  color: #041b16; border: 1px solid rgba(255,255,255,.85);
+  box-shadow: 0 2px 10px rgba(0,230,138,.6), 0 0 0 1px rgba(0,0,0,.35);
+  animation: newBadgePop .42s cubic-bezier(.22, 1.4, .36, 1);
+}
+.god-face.front .new-badge { font-size: 11px; padding: 4px 8px; top: 8px; right: 8px; }
+.daily-pull-item { position: relative; }
+.new-inline-pill {
+  display: inline-block; font-size: 10.5px; font-weight: 900; letter-spacing: .4px;
+  padding: 2px 7px; border-radius: 999px; vertical-align: middle; margin-left: 5px;
+  background: linear-gradient(135deg, #00e68a, #19c2ff); color: #041b16;
+  box-shadow: 0 0 10px rgba(0,230,138,.45);
+}
+@keyframes newBadgePop {
+  0% { opacity: 0; transform: scale(.45) translateY(-4px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
 /* ---------- Risk/Reward Volatility Pills & Live Pack Profit Badge ---------- */
 .risk-pill { font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px; }
 .risk-whale { background: rgba(255,203,5,.2); color: #ffe46b; border: 1px solid rgba(255,203,5,.6); }
