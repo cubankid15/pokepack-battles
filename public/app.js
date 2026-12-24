@@ -96,6 +96,7 @@
   const QUICK_SETS = [
     { id: 'sv3pt5', label: '🔥 151' },
     { id: 'sv8pt5', label: '✨ Prismatic' },
+    { id: 'swsh12pt5', label: '👑 Crown Zenith' },
     { id: 'sv8', label: '⚡ Surging Sparks' },
     { id: 'sv10', label: '🚀 Destined Rivals' },
     { id: 'swsh7', label: '🐉 Evolving Skies' },
@@ -5079,6 +5080,7 @@
 
   // ---------------- MYSTERY SLAB VAULT & ALL-SET GOD PACK TICKETS ----------------
   const GOD_QUICK_SETS = [
+    { id: 'swsh12pt5', label: '👑 Crown Zenith' },
     { id: 'me55', label: '🎉 30th' },
     { id: 'sv8', label: '⚡ Surging' },
     { id: 'sv8pt5', label: '✨ Prismatic' },
@@ -5094,7 +5096,7 @@
     const godBox = $('#vaultGodBox');
     if (!godBox) return;
     const token = ++vaultGodToken;
-    const sid = S.vaultGodSetId || S.modes.prep?.set?.id || S.set?.id || 'me55';
+    const sid = S.vaultGodSetId || S.modes.prep?.set?.id || S.set?.id || 'swsh12pt5';
     S.vaultGodSetId = S.sets.some((s) => s.id === sid) ? sid : (S.sets[0]?.id || 'sv3pt5');
 
     // Group all available sets by series (same order as main Set picker!)
@@ -5120,6 +5122,24 @@
       const topLine = info?.topChase
         ? ` · #1 Chase: <b>${esc(info.topChase.card.name)}</b> (<b style="color:var(--win)">${money(info.topChase.price)}</b>)`
         : '';
+      const topHits = info?.topHits || [];
+      const topHitsHtml = topHits.length
+        ? `<div class="god-top-hits-wrap">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="k" style="color:var(--yellow)">🔥 Top Hits Inside This God Pack</span>
+              <span class="muted small">Tap any chase to inspect</span>
+            </div>
+            <div class="god-top-hits-grid">
+              ${topHits.map((h, i) => `
+                <div class="god-hit-card ${i === 0 ? 'rank-1' : ''}" data-god-chase="${i}" title="${esc(h.card.name)} · ${money(h.price)}">
+                  <span class="god-hit-rank">${i === 0 ? '👑 #1' : '#' + (i + 1)}</span>
+                  <img src="${esc(img(h.card.images?.small))}" alt="${esc(h.card.name)}">
+                  <div class="god-hit-name">${esc(h.card.name)}</div>
+                  <div class="god-hit-price">${money(h.price)}</div>
+                </div>`).join('')}
+            </div>
+          </div>`
+        : '';
       godBox.innerHTML = `
         <div class="god-ticket-card">
           <div class="god-ticket-top">
@@ -5135,6 +5155,7 @@
             <div class="quick-sets" style="margin:0">${pillsHtml}</div>
             <select id="vaultGodSetSelect" class="god-set-select" aria-label="Choose any Pokémon set for God Pack Ticket">${optsHtml}</select>
           </div>
+          ${topHitsHtml}
         </div>`;
       godBox.querySelectorAll('[data-god-set]').forEach((b) => {
         b.onclick = () => { S.vaultGodSetId = b.dataset.godSet; renderVaultGodBox(); };
@@ -5142,6 +5163,25 @@
       $('#vaultGodSetSelect')?.addEventListener('change', (e) => {
         S.vaultGodSetId = e.target.value;
         renderVaultGodBox();
+      });
+      godBox.querySelectorAll('[data-god-chase]').forEach((el) => {
+        el.onclick = () => {
+          const h = topHits[Number(el.dataset.godChase)];
+          if (!h) return;
+          openZoomCard({
+            imgUrl: h.card.images?.large || h.card.images?.small,
+            name: h.card.name,
+            number: h.card.number,
+            rarity: h.card.displayRarity || h.card.rarity,
+            variant: h.reverse ? (prep?.revStyle?.label || 'Reverse Holo') : (h.info?.variant || ''),
+            price: h.price,
+            source: h.info?.source || 'Market Price',
+            breakdown: h.info?.breakdown || null,
+            updatedAt: h.card.updatedAt,
+            tcgUrl: h.card.tcgUrl,
+            setName: prep?.set?.name || '',
+          });
+        };
       });
       if (info) {
         $('#buyGodTicketBtn')?.addEventListener('click', () => buyGodPackTicket(S.vaultGodSetId));
@@ -5421,13 +5461,30 @@
       runningTotal = totalVal;
       updateHud();
       const profit = totalVal - ticketCost;
+      const ranked = pulls.map((p, i) => ({ p, i })).sort((a, b) => b.p.price - a.p.price);
+      const top3 = ranked.slice(0, 3);
+      const medals = ['👑 #1', '🥈 #2', '🥉 #3'];
       spotlightEl.innerHTML = `
-        <div class="god-step-pill is-final" style="margin-bottom:8px">🏆 GOD PACK COMPLETE!</div>
+        <div class="god-step-pill is-final" style="margin-bottom:6px">🏆 GOD PACK COMPLETE — TOP HITS!</div>
         <div style="font-family:var(--font-display);font-size:30px;font-weight:900;color:var(--win)">${money(totalVal)}</div>
-        <div class="muted small" style="margin-top:4px;text-align:center">
-          All ${pulls.length} hits added to your Binder! Tap any card below to inspect &amp; tilt its foil.
+        <div class="god-mvp-grid">
+          ${top3.map(({ p, i }, r) => `
+            <div class="god-hit-card ${r === 0 ? 'rank-1' : ''}" data-gp-mvp="${i}" title="Tap to inspect ${esc(p.card.name)}">
+              <span class="god-hit-rank">${medals[r]}</span>
+              <img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}">
+              <div class="god-hit-name">${esc(p.card.name)}</div>
+              <div class="god-hit-price">${money(p.price)}</div>
+            </div>`).join('')}
+        </div>
+        <div class="muted small" style="margin-top:6px;text-align:center">
+          All ${pulls.length} hits added to your Binder (sorted highest value first below) — tap any card to inspect!
         </div>`;
-      spotlightEl.style.minHeight = '126px';
+      spotlightEl.style.minHeight = '160px';
+      spotlightEl.querySelectorAll('[data-gp-mvp]').forEach((el) => {
+        el.onclick = () => openZoomPull(pulls[Number(el.dataset.gpMvp)], setName);
+      });
+      trayEl.innerHTML = '';
+      ranked.forEach(({ i }) => appendToTray(i));
       showToast(
         `✨ ${setName} GOD PACK complete: ${money(totalVal)}${ticketCost > 0 ? ` (${profit >= 0 ? '+' : '-'}${money(Math.abs(profit))})` : ''}!`,
         profit >= 0 || !ticketCost ? 'win' : 'info'

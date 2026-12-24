@@ -80,20 +80,51 @@ async function readCache(name, ttl) {
   return null;
 }
 
+// Companion subsets (Galarian Gallery, Trainer Gallery, Shiny Vault, Classic Collection)
+// that are pulled inside their parent set's real-life booster packs!
+const COMPANION_SUBSETS = {
+  swsh12pt5: [{ id: 'swsh12pt5gg', tag: 'Galarian Gallery' }],
+  swsh12: [{ id: 'swsh12tg', tag: 'Trainer Gallery' }],
+  swsh11: [{ id: 'swsh11tg', tag: 'Trainer Gallery' }],
+  swsh10: [{ id: 'swsh10tg', tag: 'Trainer Gallery' }],
+  swsh9: [{ id: 'swsh9tg', tag: 'Trainer Gallery' }],
+  swsh45: [{ id: 'swsh45sv', tag: 'Shiny Vault' }],
+  sm115: [{ id: 'sma', tag: 'Shiny Vault' }],
+  cel25: [{ id: 'cel25c', tag: 'Classic Collection' }],
+};
+const TCGDEX_ID_ALIAS = {
+  swsh12pt5gg: 'swsh12.5gg',
+  swsh45sv: 'swsh4.5sv',
+  cel25c: 'cel25cc',
+};
+
+function enrichMergedSetTotals(sets) {
+  if (!Array.isArray(sets)) return sets;
+  const byId = new Map(sets.map((s) => [s.id, s]));
+  return sets.map((s) => {
+    const subs = COMPANION_SUBSETS[s.id];
+    if (!subs) return s;
+    const extra = subs.reduce((sum, sub) => sum + (Number(byId.get(sub.id)?.total) || 0), 0);
+    if (!extra) return s;
+    const baseTotal = Number(s.baseTotal ?? s.total) || 0;
+    return { ...s, baseTotal, total: baseTotal + extra };
+  });
+}
+
 // ---------- data ----------
 async function getSets() {
   const name = 'sets.json';
   const file = path.join(CACHE_DIR, name);
   const cached = await readCache(name, SETS_TTL_MS);
-  if (cached && cached.fresh) return cached.data;
+  if (cached && cached.fresh) return enrichMergedSetTotals(cached.data);
   try {
     return await once('sets', async () => {
       const json = await apiJSON('/sets?pageSize=250&orderBy=-releaseDate&select=id,name,series,releaseDate,total,printedTotal,images');
       await fsp.writeFile(file, JSON.stringify(json.data));
-      return json.data;
+      return enrichMergedSetTotals(json.data);
     });
   } catch (e) {
-    if (cached) return cached.data; // stale beats nothing
+    if (cached) return enrichMergedSetTotals(cached.data); // stale beats nothing
     throw e;
   }
 }
@@ -152,6 +183,11 @@ function normalizeTcgdexCard(setId, raw) {
       };
     }
   }
+  if (!productId && Array.isArray(raw.variants_detailed)) {
+    for (const vd of raw.variants_detailed) {
+      if (vd?.thirdParty?.tcgplayer) { productId = vd.thirdParty.tcgplayer; break; }
+    }
+  }
   const cmRaw = raw.pricing?.cardmarket;
   let cardmarket = undefined;
   if (cmRaw && typeof cmRaw === 'object' && (cmRaw.trend || cmRaw.avg)) {
@@ -182,6 +218,7 @@ function normalizeTcgdexCard(setId, raw) {
     : imgBase
       ? { small: `${imgBase}/low.webp`, large: `${imgBase}/high.webp` }
       : { small: `${IMG_HOST}/${setId}/${num}.png`, large: `${IMG_HOST}/${setId}/${num}_hires.png` };
+  const tcgUrl = tcgplayer?.url || (productId ? `https://www.tcgplayer.com/product/${productId}` : '');
   return {
     id: `${setId}-${num}`,
     name: raw.name || 'Unknown',
@@ -190,6 +227,7 @@ function normalizeTcgdexCard(setId, raw) {
     supertype: raw.category === 'Pokemon' ? 'Pokémon' : (raw.category || 'Pokémon'),
     subtypes: raw.stage ? [raw.stage] : [],
     images,
+    ...(tcgUrl ? { tcgUrl } : {}),
     ...(tcgplayer ? { tcgplayer } : {}),
     ...(cardmarket ? { cardmarket } : {}),
   };
@@ -199,9 +237,11 @@ async function fetchCardsFromTcgdex(setId) {
   const [localSets, tdSets] = await Promise.all([getSets(), getTcgdexSets()]);
   const ls = localSets.find((s) => s.id === setId);
   const byId = new Map(tdSets.map((s) => [s.id.toLowerCase(), s]));
+  const aliasId = TCGDEX_ID_ALIAS[setId.toLowerCase()] || '';
   const normId = setId.replace(/pt/g, '.').replace(/^([a-z]+)(\d)(?!\d)/i, '$10$2').toLowerCase();
   const byName = new Map(tdSets.map((s) => [s.name.toLowerCase().replace(/[^a-z0-9]/g, ''), s]));
-  const match = byId.get(setId.toLowerCase())
+  const match = (aliasId && byId.get(aliasId))
+    || byId.get(setId.toLowerCase())
     || byId.get(normId)
     || (ls ? byName.get(ls.name.toLowerCase().replace(/[^a-z0-9]/g, '')) : null);
   if (!match) throw new Error(`Set ${setId} not found on TCGdex`);
@@ -234,13 +274,13 @@ async function fetchCardsFromTcgdex(setId) {
   return out.filter(Boolean);
 }
 
-async function getCards(setId) {
+async function fetchSingleSetCards(setId) {
   const name = `cards-${setId}.json`;
   const file = path.join(CACHE_DIR, name);
   const cached = await readCache(name, CARDS_TTL_MS);
   if (cached && cached.fresh) return cached.data;
   try {
-    return await once('cards:' + setId, async () => {
+    return await once('cards-single:' + setId, async () => {
       // Primary: TCGdex (fast, reliable, daily TCGplayer USD + Cardmarket EUR pricing across all eras including 2026 sets)
       try {
         const all = await fetchCardsFromTcgdex(setId);
@@ -276,6 +316,52 @@ async function getCards(setId) {
       if (lastErr) throw lastErr;
       await fsp.writeFile(file, JSON.stringify(all));
       return all;
+    });
+  } catch (e) {
+    if (cached) return cached.data;
+    throw e;
+  }
+}
+
+function tagSubsetCard(card, tag) {
+  const rawR = String(card.rarity || '').trim();
+  let rarity = rawR;
+  if (!rawR || /^rare holo$|^holo rare$|^rare$/i.test(rawR)) {
+    rarity = `${tag} Holo`;
+  } else if (!new RegExp(tag.split(' ')[0], 'i').test(rawR)) {
+    rarity = `${tag} ${rawR}`;
+  }
+  return { ...card, rarity, subsetTag: tag };
+}
+
+async function getCards(setId) {
+  const subs = COMPANION_SUBSETS[setId];
+  if (!subs || !subs.length) return fetchSingleSetCards(setId);
+
+  const mergedName = `cards-merged-v1-${setId}.json`;
+  const mergedFile = path.join(CACHE_DIR, mergedName);
+  const cached = await readCache(mergedName, CARDS_TTL_MS);
+  if (cached && cached.fresh) return cached.data;
+  try {
+    return await once('cards-merged:' + setId, async () => {
+      const [mainCards, ...subLists] = await Promise.all([
+        fetchSingleSetCards(setId),
+        ...subs.map((sub) => fetchSingleSetCards(sub.id).catch((e) => {
+          console.warn(`Companion subset ${sub.id} for ${setId} failed: ${e.message}`);
+          return [];
+        })),
+      ]);
+      const seen = new Set(mainCards.map((c) => c.id));
+      const merged = [...mainCards];
+      subs.forEach((sub, i) => {
+        for (const c of (subLists[i] || [])) {
+          if (seen.has(c.id)) continue;
+          seen.add(c.id);
+          merged.push(tagSubsetCard(c, sub.tag));
+        }
+      });
+      await fsp.writeFile(mergedFile, JSON.stringify(merged));
+      return merged;
     });
   } catch (e) {
     if (cached) return cached.data;

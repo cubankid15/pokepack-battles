@@ -494,7 +494,7 @@
     if (!r || r === 'common') return 'common';
     if (r === 'uncommon') return 'uncommon';
     if (/rgb rare|futuristic rare|monochrome|special illustration|hyper|secret|rainbow|gold|shiny ultra|shiny gx|black white|mega attack|mega hyper/.test(r)) return 'special';
-    if (/illustration rare|trainer gallery|shiny rare|rare shiny|shiny holo|amazing|radiant|ace spec|classic/.test(r)) return 'illustration';
+    if (/illustration rare|trainer gallery|galarian gallery|shiny vault|shiny rare|rare shiny|shiny holo|amazing|radiant|ace spec|classic/.test(r)) return 'illustration';
     if (/^double rare$|^(rare holo|holo rare|rare) (v|ex|gx)$/.test(r)) return 'double';
     if (/ultra|vmax|vstar|break|prime|legend|lv\.x|star|prism|\bex\b|\bgx\b|full art|rare ace/.test(r)) return 'ultra';
     if (/holo/.test(r)) return 'holo';
@@ -560,7 +560,7 @@
       const tier = tierOf(c.rarity);
       const nInfo = priceNormalInfo(c, tier);
       const rInfo = priceReverseInfo(c, tier, nInfo);
-      const upd = c.tcgplayer?.updatedAt || '';
+      const upd = c.tcgplayer?.updatedAt || c.cardmarket?.updatedAt || '';
       if (upd > latestUpdated) latestUpdated = upd;
       return {
         ...c,
@@ -570,12 +570,13 @@
         pNInfo: nInfo,
         pR: rInfo.price,
         pRInfo: rInfo,
-        tcgUrl: c.tcgplayer?.url || '',
+        tcgUrl: c.tcgUrl || c.tcgplayer?.url || '',
         updatedAt: upd,
       };
     });
 
     const pools = Object.fromEntries(TIERS.map((t) => [t, cards.filter((c) => c.tier === t)]));
+    const galleryPool = cards.filter((c) => !!c.subsetTag);
     const setId = String(set?.id || '').toLowerCase();
     const series = set?.series || '';
     const isLegendaryOrECard = setId === 'base6' || /^ecard[123]$/.test(setId) || /e-card|legendary collection/i.test(series) || /legendary collection/i.test(set?.name || '');
@@ -676,17 +677,23 @@
     const revSum = Object.values(revWeights).reduce((a, b) => a + b, 0);
     for (const t in revWeights) revWeights[t] /= revSum;
 
-    // Slot-9 Double-Hit Bonus: in SV / Mega / 30th packs with 2 reverse slots & Illustration Rares,
-    // the 2nd reverse slot has a chance to upgrade into a bonus Illustration Rare (Double-Hit Pack!)
+    // Reverse / Gallery Slot Double-Hit Bonus:
+    // - SV / Mega / 30th (2 reverse slots): 2nd reverse slot upgrades into a bonus Illustration Rare (14%–22%)
+    // - Crown Zenith Galarian Gallery & Shining/Hidden Fates Shiny Vault: 38% Gallery/Vault pull rate in Reverse slot!
+    // - SWSH Trainer Gallery (Brilliant Stars, Astral Radiance, Lost Origin, Silver Tempest): 22% TG pull rate!
+    const isHeavyGallery = /^(swsh12pt5|swsh45|sm115)$/i.test(setId);
+    const revBonusPool = galleryPool.length ? galleryPool : pools.illustration;
     const revBonusP = (layout.rev >= 2 && pools.illustration.length > 0)
       ? (isCelebration ? 0.22 : 0.14)
-      : 0;
+      : (layout.rev >= 1 && galleryPool.length > 0)
+        ? (isHeavyGallery ? 0.38 : 0.22)
+        : 0;
 
     let ev = layout.c * avg(poolOr('common'), (c) => c.pN) + layout.u * avg(poolOr('uncommon'), (c) => c.pN);
     let revEv = 0;
     for (const [t, w] of Object.entries(revWeights)) revEv += w * avg(revPools[t]?.length ? revPools[t] : poolOr(t), (c) => c.pR);
-    if (revBonusP > 0) {
-      const bonusEv = avg(pools.illustration, (c) => c.pN);
+    if (revBonusP > 0 && revBonusPool.length) {
+      const bonusEv = avg(revBonusPool, (c) => c.pN);
       ev += (layout.rev - 1) * revEv + (1 - revBonusP) * revEv + revBonusP * bonusEv;
     } else {
       ev += layout.rev * revEv;
@@ -713,7 +720,7 @@
       .slice(0, 10);
 
     const suggestedCost = suggestPackCost(set, ev, topChases[0]?.price || 0);
-    return { set, cards, pools, revPools, layout, rareWeights, revWeights, revBonusP, revStyle, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
+    return { set, cards, pools, revPools, galleryPool, revBonusPool, layout, rareWeights, revWeights, revBonusP, revStyle, ev, suggestedCost, topChases, pricedCount, updatedAt: latestUpdated };
   }
 
   function pickWeightedCard(pool) {
@@ -867,6 +874,21 @@
     const rawCost = Math.max(25, prep.suggestedCost * 4, godEv * mult);
     const step = rawCost >= 500 ? 25 : 5;
     const cost = Math.max(25, Math.round(rawCost / step) * step);
+    const seen = new Map();
+    const addPool = (pool, isRev) => {
+      for (const c of (pool || [])) {
+        const price = isRev ? c.pR : c.pN;
+        const prev = seen.get(c.id);
+        if (!prev || price > prev.price) {
+          seen.set(c.id, { card: c, price, reverse: !!isRev, info: isRev ? c.pRInfo : c.pNInfo });
+        }
+      }
+    };
+    addPool(spec.endPool, spec.endRev);
+    addPool(spec.frontPool, spec.frontRev);
+    const topHits = [...seen.values()]
+      .sort((a, b) => b.price - a.price)
+      .slice(0, 6);
     return {
       cost,
       godEv,
@@ -874,7 +896,8 @@
       mode: spec.mode,
       label: spec.label,
       desc: spec.desc,
-      topChase: prep.topChases?.[0] || null,
+      topChase: topHits[0] || prep.topChases?.[0] || null,
+      topHits,
     };
   }
 
@@ -889,10 +912,14 @@
     if (isGodPack) {
       const spec = godPackSpec(prep);
       const pulls = [];
+      const usedIds = new Set();
       drawDistinct(spec.frontPool, spec.frontCount).forEach((c) => {
+        usedIds.add(c.id);
         pulls.push(packCard(c, spec.frontRev, false, setName, true, spec.frontRev ? prep.revStyle : null));
       });
-      drawDistinct(spec.endPool, spec.endCount).forEach((c) => {
+      const endAvail = spec.endPool.filter((c) => !usedIds.has(c.id));
+      const endSrc = endAvail.length >= spec.endCount ? endAvail : spec.endPool;
+      drawDistinct(endSrc, spec.endCount).forEach((c) => {
         pulls.push(packCard(c, spec.endRev, false, setName, true, spec.endRev ? prep.revStyle : null));
       });
       // Sort ascending by value so every flip escalates to the #1 monster hit on the final card!
@@ -912,9 +939,10 @@
     const pulls = [];
     drawDistinct(poolOr('common'), L.c).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
     drawDistinct(poolOr('uncommon'), L.u).forEach((c) => pulls.push(packCard(c, false, false, setName, false)));
+    const bonusPool = (prep.revBonusPool && prep.revBonusPool.length) ? prep.revBonusPool : prep.pools.illustration;
     for (let i = 0; i < L.rev; i++) {
-      if (i === L.rev - 1 && prep.revBonusP > 0 && prep.pools.illustration?.length && Math.random() < prep.revBonusP) {
-        const c = pick(prep.pools.illustration);
+      if (i === L.rev - 1 && prep.revBonusP > 0 && bonusPool?.length && Math.random() < prep.revBonusP) {
+        const c = pick(bonusPool);
         pulls.push(packCard(c, false, false, setName, false));
       } else {
         const rt = weightedPick(prep.revWeights);
