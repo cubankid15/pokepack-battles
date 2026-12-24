@@ -27,6 +27,7 @@
         <span id="streakPill" class="pill hidden" style="background:rgba(255,145,50,.22);color:#ffbe6b;border:1px solid rgba(255,145,50,.55);font-size:11px;padding:1px 7px;margin-left:3px" title="Active real-stakes Pack Battle win streak bonus">🔥 2×</span>
         <button id="stipendBtn" class="stipend-btn hidden" title="PokéMart Shift: Free $25 bailout when broke with an empty binder (1/hr)">💼 +$25</button>
       </div>
+      <button id="xpHeaderBadge" class="xp-pill" title="Collector Level &amp; Unlockable Playmats / Card Sleeves">Lv.1</button>
       <button id="dailyBtn" class="daily-btn" title="Free Daily Mystery Pack & Quests">🎁 Daily <span id="dailyDot" class="daily-dot hidden"></span></button>
       <div id="authArea" class="auth-area">
         <button id="signInBtn" class="btn small">Sign in</button>
@@ -36,12 +37,12 @@
     </div>
 
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-view="battle" role="tab">⚔️ Battle</button>
-      <button class="tab" data-view="modes" role="tab">📦 Rip &amp; Vault</button>
-      <button class="tab" data-view="ladder" role="tab">🏅 Ladder</button>
-      <button class="tab" data-view="binder" role="tab">🃏 Binder <span id="binderTabBadge" class="tab-badge hidden">0</span></button>
-      <button class="tab" data-view="leaderboard" role="tab">🏆 Ranks</button>
-      <button class="tab" data-view="stats" role="tab">📊 Stats</button>
+      <button class="tab active" data-view="battle" role="tab"><span class="tab-ico">⚔️</span><span class="tab-txt">Battle</span></button>
+      <button class="tab" data-view="modes" role="tab"><span class="tab-ico">📦</span><span class="tab-txt">Shop</span></button>
+      <button class="tab" data-view="ladder" role="tab"><span class="tab-ico">🏅</span><span class="tab-txt">Ladder</span></button>
+      <button class="tab" data-view="binder" role="tab"><span class="tab-ico">🃏</span><span class="tab-txt">Binder</span> <span id="binderTabBadge" class="tab-badge hidden">0</span></button>
+      <button class="tab" data-view="leaderboard" role="tab"><span class="tab-ico">🏆</span><span class="tab-txt">Ranks</span></button>
+      <button class="tab" data-view="stats" role="tab"><span class="tab-ico">📊</span><span class="tab-txt">Stats</span></button>
     </nav>
   </header>
 
@@ -52,10 +53,15 @@
   </div>
 
   <main>
-    <!-- Live 10-Min Card Shop Flash Deal & Hot Buyback Ticker -->
-    <div id="flashTicker" class="flash-ticker"></div>
-    <!-- Live Global Big Hit News Ticker (SSE across all players) -->
-    <div id="globalHitTicker" class="hit-ticker hidden" aria-live="polite"></div>
+    <!-- Unified Compact Live Bar (Shop Flash Deals + Global Big Hits) -->
+    <div id="liveBar" class="live-bar" data-mode="deals">
+      <div class="live-bar-tabs">
+        <button type="button" class="lb-tab on" data-lbm="deals">⚡ Deals</button>
+        <button type="button" class="lb-tab" data-lbm="hits"><span class="hit-ticker-dot"></span> Hits <span id="liveHitCount" class="lb-cnt"></span></button>
+      </div>
+      <div id="flashTicker" class="flash-ticker"></div>
+      <div id="globalHitTicker" class="hit-ticker hidden" aria-live="polite"></div>
+    </div>
 
     <!-- ================= BATTLE VIEW ================= -->
     <section id="view-battle" class="view active">
@@ -484,6 +490,8 @@
           <div class="seg" id="subModePick">
             <button data-sm="box" class="on">📦 36-Pack Box</button>
             <button data-sm="sealed">💼 Sealed Vault</button>
+            <button data-sm="tradeup">🔥 Trade-Up</button>
+            <button data-sm="weekly">🗓️ Weekly</button>
             <button data-sm="hunt">🎯 Chase Hunt</button>
             <button data-sm="vault">🏛️ Mystery Vault</button>
             <button data-sm="auction">🔨 Auction House</button>
@@ -667,6 +675,43 @@
           <div id="sealedShelfGrid" class="sealed-shelf-grid"></div>
           <div id="sealedRevealWrap" class="hidden" style="margin-top:14px"></div>
         </div>
+
+        <!-- 🔥 Card Shop Trade-Up Machine Stage -->
+        <div id="tradeUpStage" class="hidden">
+          <div class="tradeup-header-card">
+            <div class="modes-head" style="margin-bottom:4px">
+              <div>
+                <h2 style="margin:0 0 3px">🔥 Card Shop Trade-Up Machine</h2>
+                <div class="muted small">Pick <b>3 to 5 unwanted cards or slabs</b> from your Binder and forge <b>1 higher-tier mystery card or graded slab</b>!</div>
+              </div>
+              <div class="mode-btns">
+                <button id="tradeUpAutoBtn" class="btn small">✨ Auto-Pick 5 Low-Value</button>
+                <button id="tradeUpClearBtn" class="btn ghost small">Clear</button>
+                <button id="tradeUpRunBtn" class="btn primary" disabled>🔥 Trade Up (0/3–5)</button>
+              </div>
+            </div>
+            <div class="tradeup-odds-bar">
+              <div class="tu-odd"><b>65% · Base Roll</b><span class="muted">0.72× – 1.14× trade value</span></div>
+              <div class="tu-odd upgrade"><b style="color:var(--win)">25% · Big Upgrade</b><span class="muted">1.5× – 2.5× chase hit or slab!</span></div>
+              <div class="tu-odd grail"><b style="color:var(--yellow)">10% · 👑 Grail Jackpot</b><span class="muted">3× – 5× Guaranteed Graded Slab!</span></div>
+            </div>
+          </div>
+          <div id="tradeUpStatus" class="mode-bar"></div>
+          <div id="tradeUpRevealWrap" class="hidden" style="margin-bottom:14px"></div>
+          <h3 style="margin:10px 0 8px">Tap 3–5 Cards from Your Binder to Feed Into the Trade-Up Machine</h3>
+          <div id="tradeUpPickerGrid" class="binder-grid"></div>
+        </div>
+
+        <!-- 🗓️ Weekly Community "Set of the Week" Pack-Off Stage -->
+        <div id="weeklyStage" class="hidden">
+          <div id="weeklyHero" class="weekly-hero"></div>
+          <div id="weeklyRevealWrap" class="hidden" style="margin-bottom:14px"></div>
+          <div class="modes-head" style="margin-bottom:8px">
+            <h3 style="margin:0">🏆 This Week's Global Pack-Off Podium</h3>
+            <button id="weeklyRefreshBtn" class="btn ghost small">↻ Refresh Board</button>
+          </div>
+          <div id="weeklyBoardList" class="lb-list"></div>
+        </div>
       </div>
     </section>
 
@@ -728,6 +773,7 @@
               <button data-bf="all" class="on">All</button>
               <button data-bf="graded">Slabs</button>
               <button data-bf="raw">Raw</button>
+              <button data-bf="wishlist">⭐ Wishlist</button>
             </div>
             <select id="binderSort">
               <option value="value">Sort: Value</option>
@@ -736,6 +782,7 @@
               <option value="recent">Sort: Recent</option>
               <option value="name">Sort: Name</option>
             </select>
+            <button id="binderShelfModeBtn" class="btn small" title="Switch between visual physical Set Binder Covers and Cards View">📚 Shelf</button>
             <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
             <button id="selectModeBtn" class="btn small" title="Select multiple cards to mass-sell at once">☑️ Select to Sell</button>
             <button id="myProfileBtn" class="btn small" title="Preview your Public Trainer Profile & 3D Display Case">🏆 My Profile</button>
@@ -748,6 +795,7 @@
         <div id="binderClaimsBar" class="binder-claims-bar hidden"></div>
         <div id="binderSetTabs" class="binder-org-bar"></div>
         <div id="massSellBar" class="mass-sell-bar hidden"></div>
+        <div id="binderCoverGrid" class="binder-cover-grid hidden"></div>
         <div id="binderSections" class="binder-sections"></div>
       </div>
     </section>
@@ -781,8 +829,9 @@
     <!-- ================= STATS VIEW ================= -->
     <section id="view-stats" class="view">
       <div class="panel">
-        <h1>Stats, Achievements &amp; Hit Feed</h1>
+        <h1>Stats, Cosmetics, Pop Report &amp; Hit Feed</h1>
         <div id="statsGrid" class="stats-grid"></div>
+        <div id="xpCosmeticsWrap" class="xp-card"></div>
         <div id="netWorthChartWrap" class="box-chart-wrap hidden"></div>
         <div id="masterTrophiesWrap" style="margin-top:16px">
           <div class="ach-head">
@@ -790,6 +839,14 @@
             <span class="muted small">Claim cash milestones at 25%, 50%, 75%, and 100% in your Set Binders</span>
           </div>
           <div id="masterTrophiesGrid" class="trophy-shelf"></div>
+        </div>
+        <div id="popReportWrap" style="margin-top:18px">
+          <div class="ach-head">
+            <h2 style="margin:0 0 6px">🏆 Global Graded Pop Report &amp; POP 1 Hall of Fame</h2>
+            <button id="popReportRefreshBtn" class="btn ghost small">↻ Refresh Pop Report</button>
+          </div>
+          <div id="popReportSummary" class="muted small" style="margin-bottom:6px"></div>
+          <div id="popReportGrid" class="pop-grid"></div>
         </div>
         <div class="ach-head">
           <h2 style="margin:18px 0 8px">🎖️ Collector Achievements &amp; Titles</h2>

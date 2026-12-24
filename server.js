@@ -548,6 +548,62 @@ function pushGlobalHit(raw) {
   return hit;
 }
 
+// ---- 🗓️ Weekly Community "Set of the Week" Pack-Off Leaderboard ----
+const weeklyBoards = new Map(); // weekSlot -> Array<{ trainer, totalVal, bestCard, bestPrice, bestImg, t }>
+function getWeeklyBoard(weekSlot) {
+  let list = weeklyBoards.get(weekSlot);
+  if (!list) {
+    list = [];
+    weeklyBoards.set(weekSlot, list);
+    // Prune older weeks (keep last 2)
+    for (const k of weeklyBoards.keys()) {
+      if (k < weekSlot - 1) weeklyBoards.delete(k);
+    }
+  }
+  return list;
+}
+
+// ---- 🏆 Global Graded "Pop Report" & POP 1 Tracker ----
+const popReportMap = new Map(); // key -> { key, cardId, cardName, setName, img, large, grader, gradeKey, gradeLabel, price, pop, firstTrainer, firstAt }
+function recordPopReport(raw) {
+  const cardId = String(raw?.cardId || '').trim().slice(0, 64);
+  const grader = ['PSA', 'BGS', 'CGC', 'TAG'].includes(String(raw?.grader || '').toUpperCase())
+    ? String(raw.grader).toUpperCase() : '';
+  const gradeKey = String(raw?.gradeKey || '').trim().slice(0, 16);
+  if (!cardId || !grader || !gradeKey) return null;
+  const key = `${cardId}:${grader}:${gradeKey}`;
+  let rec = popReportMap.get(key);
+  const price = Math.max(0, Math.min(1000000, +(Number(raw?.price) || 0).toFixed(2)));
+  if (rec) {
+    rec.pop += 1;
+    if (price > rec.price) rec.price = price;
+    rec.lastAt = Date.now();
+    return { pop: rec.pop, isPop1: false, entry: rec };
+  }
+  rec = {
+    key,
+    cardId,
+    cardName: String(raw?.cardName || 'Card').trim().slice(0, 100),
+    setName: String(raw?.setName || '').trim().slice(0, 80),
+    img: safeHttpUrl(raw?.img),
+    large: safeHttpUrl(raw?.large || raw?.img),
+    grader,
+    gradeKey,
+    gradeLabel: String(raw?.gradeLabel || `${grader} ${gradeKey}`).trim().slice(0, 48),
+    price,
+    pop: 1,
+    firstTrainer: cleanName(raw?.trainer, 'Trainer').slice(0, 28),
+    firstAt: Date.now(),
+    lastAt: Date.now(),
+  };
+  popReportMap.set(key, rec);
+  if (popReportMap.size > 4000) {
+    const oldest = [...popReportMap.entries()].sort((a, b) => a[1].lastAt - b[1].lastAt)[0];
+    if (oldest) popReportMap.delete(oldest[0]);
+  }
+  return { pop: 1, isPop1: true, entry: rec };
+}
+
 function makeTradeCode() {
   for (let attempt = 0; attempt < 20; attempt++) {
     let c = 'T';
@@ -1285,6 +1341,57 @@ const server = http.createServer(async (req, res) => {
       }, 20000);
       req.on('close', () => { clearInterval(hb); hitFeedClients.delete(res); });
       return;
+    }
+
+    // ---- 🗓️ Weekly Community "Set of the Week" Pack-Off (/api/weekly) ----
+    if (p === '/api/weekly' && req.method === 'GET') {
+      const challenge = PokePacks.currentWeeklyChallenge();
+      const board = getWeeklyBoard(challenge.weekSlot);
+      return send(res, 200, { challenge, leaderboard: board.slice(0, 25) });
+    }
+    if (p === '/api/weekly/submit' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const challenge = PokePacks.currentWeeklyChallenge();
+      const board = getWeeklyBoard(challenge.weekSlot);
+      const trainer = cleanName(body.trainer, 'Trainer').slice(0, 28);
+      const totalVal = Math.max(0, Math.min(250000, +(Number(body.totalVal) || 0).toFixed(2)));
+      const bestPrice = Math.max(0, Math.min(250000, +(Number(body.bestPrice) || 0).toFixed(2)));
+      const entry = {
+        trainer,
+        totalVal,
+        bestCard: String(body.bestCard || '').trim().slice(0, 90),
+        bestPrice,
+        bestImg: safeHttpUrl(body.bestImg),
+        t: Date.now(),
+      };
+      const exIdx = board.findIndex((x) => x.trainer.toLowerCase() === trainer.toLowerCase());
+      if (exIdx >= 0) {
+        if (entry.totalVal > board[exIdx].totalVal) board[exIdx] = entry;
+      } else {
+        board.push(entry);
+      }
+      board.sort((a, b) => (b.totalVal - a.totalVal) || (a.t - b.t));
+      if (board.length > 50) board.length = 50;
+      const rank = board.findIndex((x) => x.trainer.toLowerCase() === trainer.toLowerCase()) + 1;
+      return send(res, 200, { ok: true, rank, challenge, leaderboard: board.slice(0, 25) });
+    }
+
+    // ---- 🏆 Global Graded "Pop Report" & POP 1 Tracker (/api/popreport) ----
+    if (p === '/api/popreport' && req.method === 'GET') {
+      const all = [...popReportMap.values()];
+      const totalSlabs = all.reduce((a, r) => a + r.pop, 0);
+      const uniquePop1 = all.filter((r) => r.pop === 1).length;
+      const topEntries = all
+        .slice()
+        .sort((a, b) => ((a.pop === 1 ? 1 : 0) !== (b.pop === 1 ? 1 : 0) ? (b.pop === 1 ? 1 : -1) : (b.price - a.price)) || (b.lastAt - a.lastAt))
+        .slice(0, 40);
+      return send(res, 200, { totalSlabs, uniquePop1, entries: topEntries });
+    }
+    if (p === '/api/popreport/record' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const out = recordPopReport(body);
+      if (!out) return send(res, 400, { error: 'Invalid slab record' });
+      return send(res, 200, out);
     }
 
     let m = p.match(/^\/api\/cards\/([a-z0-9.\-]+)$/i);

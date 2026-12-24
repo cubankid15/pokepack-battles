@@ -1286,12 +1286,189 @@
     };
   }
 
+  // 🎨 Verified Official Booster Pack Artworks (TCGplayer CDN 1000×1000 crisp pack photos!)
+  const TCGP = (id) => `https://tcgplayer-cdn.tcgplayer.com/product/${id}_in_1000x1000.jpg`;
+  const PACK_ART_URLS = {
+    // Mega Evolution Era (2025–2026)
+    me55: [TCGP(696613), TCGP(704192)],
+    me5: [TCGP(692944)],
+    me4: [TCGP(684446)],
+    me3: [TCGP(672398)],
+    me2pt5: [TCGP(672434)],
+    me2: [TCGP(654144), TCGP(654145)],
+    me1: [TCGP(644352), TCGP(644354)],
+    // Scarlet & Violet Era
+    rsv10pt5: [TCGP(630699)],
+    zsv10pt5: [TCGP(630434)],
+    sv10: [TCGP(624683), TCGP(624684)],
+    sv9: [TCGP(610935)],
+    sv8pt5: [TCGP(593294)],
+    sv8: [TCGP(565604), TCGP(565602)],
+    sv7: [TCGP(557331)],
+    sv6pt5: [TCGP(552997)],
+    sv6: [TCGP(543843), TCGP(544170)],
+    sv5: [TCGP(532841)],
+    sv4pt5: [TCGP(528038)],
+    sv4: [TCGP(512822)],
+    sv3pt5: [TCGP(504467)],
+    sv3: [TCGP(501256), TCGP(534087)],
+    sv2: [TCGP(493976), TCGP(496927)],
+    sv1: [TCGP(476451)],
+    // Sword & Shield Era
+    swsh12pt5: [TCGP(453466)],
+    swsh12: [TCGP(283388)],
+    swsh11: [TCGP(277325), TCGP(277326)],
+    swsh10: [TCGP(265521), TCGP(265526)],
+    swsh9: [TCGP(256124), TCGP(256125)],
+    swsh8: [TCGP(247646), TCGP(247656)],
+    cel25: [TCGP(248577)],
+    swsh7: [TCGP(244337), TCGP(242438)],
+    swsh6: [TCGP(236257)],
+    swsh45: [TCGP(232636)],
+    swsh4: [TCGP(221312)],
+    swsh3: [TCGP(216852), TCGP(257320)],
+    // Sun & Moon + XY + EX
+    sm12: [TCGP(199263)],
+    sm115: [TCGP(198634)],
+    sm11: [TCGP(191883)],
+    sm10: [TCGP(185718)],
+    sm9: [TCGP(181699)],
+    sm35: [TCGP(155880)],
+    xy12: [TCGP(129907), TCGP(272648)],
+    xy1: [TCGP(91602)],
+    ex7: [TCGP(98578)],
+    // Wizards of the Coast Vintage (1999–2002)
+    base6: [TCGP(138150)],
+    neo4: [TCGP(138147)],
+    neo3: [TCGP(138146)],
+    neo2: [TCGP(138143)],
+    neo1: [TCGP(138142)],
+    gym2: [TCGP(138139)],
+    base5: [TCGP(138135), TCGP(138136)],
+    base4: [TCGP(138149)],
+    base3: [TCGP(138134), TCGP(138133)],
+    base2: [TCGP(138129), TCGP(138128)],
+    base1: [TCGP(138130)],
+  };
+
+  function realPackArtUrl(setId, variantIdx = 0) {
+    const id = String(setId || '').toLowerCase();
+    const list = PACK_ART_URLS[id];
+    if (!list || !list.length) return '';
+    return list[Math.abs(Number(variantIdx) || 0) % list.length];
+  }
+
+  // 🗓️ Weekly Community "Set of the Week" Pack-Off (synchronized 7-day schedule!)
+  const WEEKLY_SETS = [
+    { id: 'swsh12pt5', name: 'Crown Zenith', tagline: 'Chase the 4 Gold VSTAR Gods & Galarian Gallery!' },
+    { id: 'xy12', name: 'Evolutions', tagline: 'Classic 1999 Base reprints + Reverse Holo Charizard!' },
+    { id: 'sv3pt5', name: '151', tagline: 'Original 151 Kanto SIRs & Charizard ex!' },
+    { id: 'sv8pt5', name: 'Prismatic Evolutions', tagline: 'Hunt the Eeveelution Tera SIRs & God Packs!' },
+    { id: 'me55', name: '30th Celebration', tagline: '30th Anniversary Mega Classics & RGB Mew!' },
+    { id: 'swsh7', name: 'Evolving Skies', tagline: 'Moonbreon & Rayquaza VMAX Alt Art Hunt!' },
+    { id: 'sm115', name: 'Hidden Fates', tagline: 'Shiny Vault Charizard GX & 94 Shiny Classics!' },
+    { id: 'base1', name: 'Base', tagline: '1999 Wizards of the Coast Original Big Three!' },
+  ];
+
+  function currentWeeklyChallenge(now = Date.now()) {
+    const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+    const weekSlot = Math.floor(now / WEEK_MS);
+    const featured = WEEKLY_SETS[weekSlot % WEEKLY_SETS.length];
+    const endsAt = (weekSlot + 1) * WEEK_MS;
+    return {
+      weekSlot,
+      setId: featured.id,
+      setName: featured.name,
+      tagline: featured.tagline,
+      packs: 3,
+      prizes: [250, 150, 75],
+      endsAt,
+      msLeft: Math.max(0, endsAt - now),
+    };
+  }
+
+  // 🎨 Collector XP Leveling & Unlockable Arena Playmats / Custom Card Sleeves
+  const PLAYMATS = [
+    { id: 'default', name: 'Midnight Stadium', emoji: '🏟️', minLevel: 1, desc: 'Classic PokéPack navy stadium table' },
+    { id: 'charizard', name: 'Charizard Flame', emoji: '🔥', minLevel: 3, desc: 'Molten ember arena with inferno glow' },
+    { id: 'umbreon', name: 'Moonlit Umbreon', emoji: '🌙', minLevel: 6, desc: 'Starlit obsidian & golden ring aura' },
+    { id: 'mewtwo', name: 'Cosmic Mewtwo', emoji: '🔮', minLevel: 10, desc: 'Psychic violet nebula & prism sheen' },
+    { id: 'vintage', name: '1999 Vintage Felt', emoji: '🏛️', minLevel: 15, desc: 'Retro emerald tournament felt table' },
+  ];
+
+  const CARD_SLEEVES = [
+    { id: 'default', name: 'Classic Pokéball', emoji: '🔴', minLevel: 1, desc: 'Iconic classic TCG card back' },
+    { id: 'gold', name: '24K Gold Foil', emoji: '👑', minLevel: 4, desc: 'Metallic gold collector sleeves' },
+    { id: 'prismatic', name: 'Prismatic Tera', emoji: '💎', minLevel: 8, desc: 'Iridescent crystal Tera sleeves' },
+    { id: 'rocket', name: 'Team Rocket R', emoji: '🚀', minLevel: 12, desc: 'Stealth crimson & obsidian sleeves' },
+    { id: 'masterball', name: 'Master Ball Prism', emoji: '🟣', minLevel: 18, desc: 'Ultra-rare Master Ball holo sleeves' },
+  ];
+
+  function xpLevelInfo(totalXp = 0) {
+    let xp = Math.max(0, Math.floor(Number(totalXp) || 0));
+    let level = 1;
+    let rem = xp;
+    while (level < 50) {
+      const need = 100 + (level - 1) * 55;
+      if (rem < need) {
+        return {
+          level,
+          xp,
+          curXp: rem,
+          nextXp: need,
+          pct: Math.min(100, Math.round((rem / need) * 100)),
+          rankName: level >= 35 ? 'Grand Master' : level >= 20 ? 'Ace Collector' : level >= 10 ? 'Gym Veteran' : level >= 5 ? 'Pack Hunter' : 'Rookie Ripper',
+        };
+      }
+      rem -= need;
+      level++;
+    }
+    return { level: 50, xp, curXp: 0, nextXp: 1, pct: 100, rankName: 'Pokémon Legend' };
+  }
+
+  // 🔥 Card Shop Trade-Up Machine (transparent odds: 65% steady/dip, 25% 1.5x-2.5x upgrade, 10% 3x-5x Grail!)
+  function rollTradeUp(inputTotal) {
+    const val = Math.max(1, Number(inputTotal) || 1);
+    const r = Math.random();
+    if (r < 0.10) {
+      const mult = 3.0 + Math.random() * 2.0;
+      return {
+        tier: 'grail',
+        label: '👑 GRAIL JACKPOT (10% Odds!)',
+        mult: +mult.toFixed(2),
+        targetVal: +(val * mult).toFixed(2),
+        forceSlab: true,
+        gemBoost: 0.92,
+      };
+    }
+    if (r < 0.35) {
+      const mult = 1.5 + Math.random() * 1.0;
+      return {
+        tier: 'upgrade',
+        label: '🔥 BIG UPGRADE (25% Odds!)',
+        mult: +mult.toFixed(2),
+        targetVal: +(val * mult).toFixed(2),
+        forceSlab: Math.random() < 0.65,
+        gemBoost: 0.68,
+      };
+    }
+    const mult = 0.72 + Math.random() * 0.42;
+    return {
+      tier: 'steady',
+      label: '🎲 Trade-Up Roll (65% Base Tier)',
+      mult: +mult.toFixed(2),
+      targetVal: +(val * mult).toFixed(2),
+      forceSlab: Math.random() < 0.25,
+      gemBoost: 0.30,
+    };
+  }
+
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
-    MASTER_SET_MILESTONES,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
+    MASTER_SET_MILESTONES, PACK_ART_URLS, WEEKLY_SETS, PLAYMATS, CARD_SLEEVES,
+    tierOf, eraOfSet, packThemeOf, packArtsOf, realPackArtUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
-    currentFlashDeal, sealedMarketQuote,
+    currentFlashDeal, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
   };
 });
