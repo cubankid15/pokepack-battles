@@ -160,7 +160,8 @@ function mapTcgdexVariantKey(k) {
 }
 
 function normalizeTcgdexCard(setId, raw) {
-  const num = String(raw.localId || '').replace(/^0+(?=\d)/, '') || String(raw.localId || '');
+  const decodedLocal = (() => { try { return decodeURIComponent(String(raw.localId || '')); } catch { return String(raw.localId || ''); } })();
+  const num = decodedLocal.replace(/^0+(?=\d)/, '') || decodedLocal;
   const tcgRaw = raw.pricing?.tcgplayer;
   let tcgplayer = undefined;
   let productId = null;
