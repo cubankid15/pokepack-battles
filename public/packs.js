@@ -1516,13 +1516,84 @@
     };
   }
 
-  // 🎨 Collector XP Leveling & Unlockable Arena Playmats / Custom Card Sleeves
+  // 🎨 Collector XP Leveling & Unlockable Pokémon Scenic Wallpapers / Custom Card Sleeves
+  const POKE_ART = (dex) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dex}.png`;
   const PLAYMATS = [
-    { id: 'default', name: 'Midnight Stadium', emoji: '🏟️', minLevel: 1, desc: 'Classic PokéPack navy stadium table' },
-    { id: 'charizard', name: 'Charizard Flame', emoji: '🔥', minLevel: 3, desc: 'Molten ember arena with inferno glow' },
-    { id: 'umbreon', name: 'Moonlit Umbreon', emoji: '🌙', minLevel: 6, desc: 'Starlit obsidian & golden ring aura' },
-    { id: 'mewtwo', name: 'Cosmic Mewtwo', emoji: '🔮', minLevel: 10, desc: 'Psychic violet nebula & prism sheen' },
-    { id: 'vintage', name: '1999 Vintage Felt', emoji: '🏛️', minLevel: 15, desc: 'Retro emerald tournament felt table' },
+    {
+      id: 'default', name: 'Midnight Stadium', emoji: '🏟️', minLevel: 1,
+      wallpaper: '', accent: '#6ea8ff',
+      pokemon: [],
+      desc: 'Classic clean PokéPack navy stadium dark theme',
+    },
+    {
+      id: 'pikachu', name: 'Pikachu Volt Stadium', emoji: '⚡', minLevel: 1,
+      wallpaper: '/wallpapers/pikachu.jpg', accent: '#ffd84a',
+      pokemon: [{ dex: 25, name: 'Pikachu', slot: 'right', img: POKE_ART(25) }],
+      desc: 'Thunderbolt night arena & golden lightning with Pikachu',
+    },
+    {
+      id: 'charizard', name: 'Charizard Inferno', emoji: '🔥', minLevel: 3,
+      wallpaper: '/wallpapers/charizard.jpg', accent: '#ff6b2b',
+      pokemon: [{ dex: 6, name: 'Charizard', slot: 'right', img: POKE_ART(6) }],
+      desc: 'Molten volcanic crater & rising embers with Charizard',
+    },
+    {
+      id: 'vintage', name: '1999 Kanto Starters', emoji: '🏛️', minLevel: 5,
+      wallpaper: '/wallpapers/vintage.jpg', accent: '#39c87e',
+      pokemon: [
+        { dex: 6, name: 'Charizard', slot: 'right', img: POKE_ART(6) },
+        { dex: 9, name: 'Blastoise', slot: 'left', img: POKE_ART(9) },
+        { dex: 3, name: 'Venusaur', slot: 'top-left', img: POKE_ART(3) },
+      ],
+      desc: 'Retro 1999 emerald holo mat with Charizard, Blastoise & Venusaur',
+    },
+    {
+      id: 'umbreon', name: 'Moonbreon Rooftop', emoji: '🌙', minLevel: 6,
+      wallpaper: '/wallpapers/umbreon.jpg', accent: '#ffe066',
+      pokemon: [{ dex: 197, name: 'Umbreon', slot: 'right', img: POKE_ART(197) }],
+      desc: 'Starlit clocktower spires & crescent moon with Umbreon',
+    },
+    {
+      id: 'eevee', name: 'Prismatic Eeveelutions', emoji: '💎', minLevel: 8,
+      wallpaper: '/wallpapers/eevee.jpg', accent: '#ff85e4',
+      pokemon: [
+        { dex: 700, name: 'Sylveon', slot: 'right', img: POKE_ART(700) },
+        { dex: 196, name: 'Espeon', slot: 'left', img: POKE_ART(196) },
+        { dex: 133, name: 'Eevee', slot: 'top-left', img: POKE_ART(133) },
+      ],
+      desc: 'Iridescent Tera crystal sakura grotto with Eevee, Espeon & Sylveon',
+    },
+    {
+      id: 'mewtwo', name: 'Mewtwo & Mew Genesis', emoji: '🔮', minLevel: 10,
+      wallpaper: '/wallpapers/mewtwo.jpg', accent: '#b36bff',
+      pokemon: [
+        { dex: 150, name: 'Mewtwo', slot: 'right', img: POKE_ART(150) },
+        { dex: 151, name: 'Mew', slot: 'left', img: POKE_ART(151) },
+      ],
+      desc: 'Cosmic psychic crystal nebula with Mewtwo & Mew',
+    },
+    {
+      id: 'gengar', name: 'Gengar Phantom Manor', emoji: '👻', minLevel: 13,
+      wallpaper: '/wallpapers/gengar.jpg', accent: '#a86bff',
+      pokemon: [{ dex: 94, name: 'Gengar', slot: 'right', img: POKE_ART(94) }],
+      desc: 'Violet full-moon haunted courtyard & wisps with Gengar',
+    },
+    {
+      id: 'skyridge', name: 'Skyridge Crystal Legends', emoji: '🏔️', minLevel: 16,
+      wallpaper: '/wallpapers/skyridge.jpg', accent: '#56e6d4',
+      pokemon: [
+        { dex: 250, name: 'Ho-Oh', slot: 'right', img: POKE_ART(250) },
+        { dex: 249, name: 'Lugia', slot: 'left', img: POKE_ART(249) },
+        { dex: 251, name: 'Celebi', slot: 'top-left', img: POKE_ART(251) },
+      ],
+      desc: 'Floating ancient Skyridge crystal ruins with Ho-Oh, Lugia & Celebi',
+    },
+    {
+      id: 'rayquaza', name: 'Rayquaza Sky Pillar', emoji: '🐉', minLevel: 20,
+      wallpaper: '/wallpapers/rayquaza.jpg', accent: '#32dc86',
+      pokemon: [{ dex: 384, name: 'Rayquaza', slot: 'right', img: POKE_ART(384) }],
+      desc: 'Stratosphere emerald aurora above Sky Pillar with Rayquaza',
+    },
   ];
 
   const CARD_SLEEVES = [

@@ -33,6 +33,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
@@ -1413,7 +1414,9 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(file).toLowerCase();
     const cacheCtrl = (ext === '.html' || ext === '.css' || ext === '.js')
       ? 'no-cache, no-store, must-revalidate'
-      : 'no-cache';
+      : (p.startsWith('/wallpapers/') || p.startsWith('/foils/'))
+        ? 'public, max-age=604800'
+        : 'no-cache';
     return send(res, 200, data, MIME[ext] || 'application/octet-stream', { 'Cache-Control': cacheCtrl });
   } catch (e) {
     const notFound = e.code === 'ENOENT' || /HTTP 404/.test(String(e.message));

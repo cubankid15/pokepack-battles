@@ -9316,6 +9316,8 @@
         $('#flexModal')?.classList.add('hidden');
         $('#profileModal')?.classList.add('hidden');
         $('#setBrowserModal')?.classList.add('hidden');
+        $('#cosmeticsModal')?.classList.add('hidden');
+        if (wpPreviewId) stopWallpaperPreview(false);
         if (!$('#welcomeModal')?.classList.contains('hidden')) {
           save('ppb_onboarded_v1', 1);
           $('#welcomeModal').classList.add('hidden');
@@ -9353,7 +9355,7 @@
     });
 
     // =========================================================================
-    // PokéPack 8.0 Listeners: Live Bar, Binder Shelf, XP Pill, Trade-Up, Weekly, Pop Report
+    // PokéPack 8.0+ Listeners: Live Bar, Binder Shelf, XP Pill / Wallpaper Studio, Trade-Up, Weekly, Pop Report
     // =========================================================================
     $('#liveBar')?.querySelectorAll('.lb-tab').forEach((btn) => {
       btn.addEventListener('click', () => setLiveBarMode(btn.dataset.lbm));
@@ -9363,10 +9365,12 @@
       if (S.binderShelfMode) S.binderFilter = 'all';
       renderBinder();
     });
-    $('#xpHeaderBadge')?.addEventListener('click', () => {
-      switchTab('stats');
-      $('#xpCosmeticsWrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('#xpHeaderBadge')?.addEventListener('click', openCosmeticsModal);
+    $('#cosmeticsCloseBtn')?.addEventListener('click', () => $('#cosmeticsModal')?.classList.add('hidden'));
+    $('#cosmeticsModal')?.addEventListener('click', (e) => {
+      if (e.target === $('#cosmeticsModal')) $('#cosmeticsModal').classList.add('hidden');
     });
+    $('#wpPreviewBackBtn')?.addEventListener('click', () => stopWallpaperPreview(wpPreviewReturnModal));
     $('#tradeUpAutoBtn')?.addEventListener('click', autoPickTradeUp);
     $('#tradeUpClearBtn')?.addEventListener('click', () => { tradeUpSelected.clear(); renderTradeUpUI(); });
     $('#tradeUpRunBtn')?.addEventListener('click', runTradeUp);
@@ -9497,25 +9501,153 @@
   // =========================================================================
   // 🎨 2. Collector XP Level & Unlockable Arena Playmats / Card Sleeves
   // =========================================================================
+  let wpPreviewId = null;
+  let wpPreviewTimer = null;
+  let wpPreviewReturnModal = false;
+
   function getCosmeticsState() {
     const raw = load('ppb_cosmetics', {});
+    const intensity = ['subtle', 'balanced', 'vibrant'].includes(raw?.intensity) ? raw.intensity : 'balanced';
     return {
       xp: Math.max(0, Number(raw?.xp) || 0),
       playmat: String(raw?.playmat || 'default'),
       sleeve: String(raw?.sleeve || 'default'),
+      intensity,
     };
   }
+
+  function startWallpaperPreview(matId, fromModal = true) {
+    const mat = (P.PLAYMATS || []).find((m) => m.id === matId);
+    if (!mat) return;
+    if (wpPreviewTimer) { clearTimeout(wpPreviewTimer); wpPreviewTimer = null; }
+    wpPreviewId = mat.id;
+    wpPreviewReturnModal = !!fromModal;
+    if (fromModal) $('#cosmeticsModal')?.classList.add('hidden');
+    const info = P.xpLevelInfo(getCosmeticsState().xp);
+    const unlocked = info.level >= mat.minLevel;
+    const bar = $('#wpPreviewBar');
+    if (bar) {
+      bar.classList.remove('hidden');
+      const txt = $('#wpPreviewText');
+      if (txt) {
+        txt.innerHTML = `👁️ Live Preview: <b>${mat.emoji} ${esc(mat.name)}</b> ${unlocked ? '<span class="pill" style="background:rgba(50,220,134,.2);color:var(--win);margin-left:4px">Unlocked</span>' : `<span class="pill" style="background:rgba(255,203,5,.2);color:var(--yellow);margin-left:4px">🔒 Unlocks at Lv.${mat.minLevel}</span>`}`;
+      }
+      const backBtn = $('#wpPreviewBackBtn');
+      if (backBtn) backBtn.textContent = fromModal ? '← Back to Wallpapers' : '✕ Exit Preview';
+    }
+    applyCosmetics();
+    wpPreviewTimer = setTimeout(() => {
+      stopWallpaperPreview(wpPreviewReturnModal);
+    }, 8500);
+  }
+
+  function stopWallpaperPreview(reopenModal = false) {
+    if (wpPreviewTimer) { clearTimeout(wpPreviewTimer); wpPreviewTimer = null; }
+    wpPreviewId = null;
+    $('#wpPreviewBar')?.classList.add('hidden');
+    applyCosmetics();
+    if (reopenModal) openCosmeticsModal();
+  }
+
+  function openCosmeticsModal() {
+    if (wpPreviewId) stopWallpaperPreview(false);
+    renderCosmeticsUI();
+    $('#cosmeticsModal')?.classList.remove('hidden');
+  }
+
   function applyCosmetics() {
     const c = getCosmeticsState();
     const info = P.xpLevelInfo(c.xp);
-    document.body.dataset.playmat = c.playmat || 'default';
+    const activeId = wpPreviewId || c.playmat || 'default';
+    const mat = (P.PLAYMATS || []).find((m) => m.id === activeId) || (P.PLAYMATS || [])[0] || { id: 'default', emoji: '🏟️', wallpaper: '', pokemon: [] };
+    const hasWp = !!mat.wallpaper;
+
+    document.body.dataset.playmat = mat.id;
     document.body.dataset.sleeve = c.sleeve || 'default';
+    document.body.dataset.wpIntensity = c.intensity || 'balanced';
+    document.body.classList.toggle('has-wallpaper', hasWp);
+    document.documentElement.style.setProperty('--wp-accent', mat.accent || '#6ea8ff');
+
+    const stage = $('#wallpaperStage');
+    const bgEl = $('#wallpaperBg');
+    const monsEl = $('#wallpaperMons');
+    if (stage) {
+      if (!hasWp) {
+        stage.classList.add('hidden');
+        stage.dataset.themeId = '';
+        document.documentElement.style.removeProperty('--wp-mon-watermark');
+      } else {
+        stage.classList.remove('hidden');
+        if (stage.dataset.themeId !== mat.id) {
+          stage.dataset.themeId = mat.id;
+          if (bgEl) bgEl.style.backgroundImage = `url('${mat.wallpaper}')`;
+          if (monsEl) {
+            monsEl.innerHTML = (mat.pokemon || []).map((p) => (
+              `<img class="wp-mon slot-${esc(p.slot || 'right')}" src="${esc(p.img)}" alt="${esc(p.name)}" decoding="async" onerror="this.remove()">`
+            )).join('');
+          }
+          const primaryMon = mat.pokemon?.[0]?.img || '';
+          if (primaryMon) document.documentElement.style.setProperty('--wp-mon-watermark', `url('${primaryMon}')`);
+          else document.documentElement.style.removeProperty('--wp-mon-watermark');
+        }
+      }
+    }
+
+    const equippedMat = (P.PLAYMATS || []).find((m) => m.id === (c.playmat || 'default')) || mat;
     const badge = $('#xpHeaderBadge');
     if (badge) {
-      badge.textContent = `Lv.${info.level}`;
-      badge.title = `Collector Level ${info.level} (${info.rankName}) · ${info.curXp}/${info.nextXp} XP — Click to customize Playmats & Sleeves`;
+      const ico = equippedMat.wallpaper ? equippedMat.emoji : '🎨';
+      badge.textContent = `${ico} Lv.${info.level}`;
+      badge.title = `Collector Level ${info.level} (${info.rankName}) · ${info.curXp}/${info.nextXp} XP — Tap to customize Pokémon Wallpapers & Card Sleeves!`;
     }
   }
+
+  function showWallpaperUnlockToast(afterInfo, newMat, newSlv) {
+    const stack = $('#toastStack');
+    if (!stack || !newMat) {
+      const bonus = newSlv ? ` · Unlocked Sleeve: ${newSlv.emoji} ${newSlv.name}!` : '';
+      showToast(`⬆️ LEVEL UP! Collector Lv.${afterInfo.level} (${afterInfo.rankName})${bonus}`, 'win');
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'toast win wp-unlock-toast';
+    const monImg = newMat.pokemon?.[0]?.img || '';
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px">
+        ${monImg ? `<img src="${esc(monImg)}" alt="${esc(newMat.name)}" style="width:44px;height:44px;object-fit:contain;filter:drop-shadow(0 2px 8px rgba(0,0,0,.7));flex-shrink:0">` : ''}
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:900;color:var(--yellow)">⬆️ LEVEL UP! Collector Lv.${afterInfo.level}</div>
+          <div style="font-size:12px;margin-top:1px">Unlocked Wallpaper: <b>${newMat.emoji} ${esc(newMat.name)}</b>!</div>
+          <div style="display:flex;gap:6px;margin-top:6px">
+            <button type="button" class="btn xs primary" data-toast-equip="${esc(newMat.id)}">✨ Equip Wallpaper</button>
+            <button type="button" class="btn xs ghost" data-toast-studio="1">View All</button>
+          </div>
+        </div>
+      </div>`;
+    stack.appendChild(el);
+    const dismiss = () => {
+      if (!el.isConnected) return;
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 220);
+    };
+    const t = setTimeout(dismiss, 7500);
+    el.querySelector('[data-toast-equip]')?.addEventListener('click', () => {
+      clearTimeout(t);
+      const cur = getCosmeticsState();
+      cur.playmat = newMat.id;
+      save('ppb_cosmetics', cur);
+      applyCosmetics();
+      renderCosmeticsUI();
+      dismiss();
+      showToast(`${newMat.emoji} Equipped ${newMat.name} Wallpaper!`, 'win');
+    });
+    el.querySelector('[data-toast-studio]')?.addEventListener('click', () => {
+      clearTimeout(t);
+      dismiss();
+      openCosmeticsModal();
+    });
+  }
+
   function addCollectorXP(amount, reason = '') {
     const add = Math.max(0, Math.floor(Number(amount) || 0));
     if (!add) return;
@@ -9526,81 +9658,168 @@
     save('ppb_cosmetics', c);
     applyCosmetics();
     if (after.level > before.level) {
-      const newMat = (P.PLAYMATS || []).find((m) => m.minLevel > before.level && m.minLevel <= after.level);
+      const newMats = (P.PLAYMATS || []).filter((m) => m.minLevel > before.level && m.minLevel <= after.level);
+      const newMat = newMats[newMats.length - 1] || null;
       const newSlv = (P.CARD_SLEEVES || []).find((s) => s.minLevel > before.level && s.minLevel <= after.level);
-      const bonus = newMat ? ` · Unlocked Playmat: ${newMat.emoji} ${newMat.name}!`
-        : newSlv ? ` · Unlocked Sleeve: ${newSlv.emoji} ${newSlv.name}!` : '';
-      Confetti.burst(100);
-      showToast(`⬆️ LEVEL UP! Collector Lv.${after.level} (${after.rankName})${bonus}`, 'win');
+      Confetti.burst(115);
+      showWallpaperUnlockToast(after, newMat, newSlv);
+      if (!$('#cosmeticsModal')?.classList.contains('hidden') || $('#view-leaderboard')?.classList.contains('active')) {
+        renderCosmeticsUI();
+      }
     }
   }
-  function renderCosmeticsUI() {
-    const wrap = $('#xpCosmeticsWrap');
-    if (!wrap) return;
-    const c = getCosmeticsState();
-    const info = P.xpLevelInfo(c.xp);
-    const matSwatches = {
-      default: 'linear-gradient(90deg, #161d3a, #323e7a)',
-      charizard: 'linear-gradient(90deg, #7c190a, #ff6b1a, #ffb800)',
-      umbreon: 'linear-gradient(90deg, #0b1024, #284290, #ffd84a)',
-      mewtwo: 'linear-gradient(90deg, #1d0c3b, #8b3dff, #59d4ff)',
-      vintage: 'linear-gradient(90deg, #0b2b1a, #1d7a49, #d4af37)',
-    };
-    const slvSwatches = {
-      default: 'linear-gradient(90deg, #d92626, #1b2347, #ffffff)',
-      gold: 'linear-gradient(90deg, #7d5300, #ffd84a, #fff4b8)',
-      prismatic: 'linear-gradient(90deg, #56f0ff, #ff6fd8, #ffe45c)',
-      rocket: 'linear-gradient(90deg, #111118, #a61120, #ff4757)',
-      masterball: 'linear-gradient(90deg, #24104d, #7d2ae8, #ff7be5)',
-    };
-    wrap.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <div>
-          <span class="k" style="color:var(--yellow)">🎨 COLLECTOR LEVEL &amp; CUSTOMIZATION</span>
-          <div style="font-size:20px;font-weight:900;margin-top:2px">Lv.${info.level} · ${esc(info.rankName)} <span class="muted small" style="font-weight:600">(${info.xp.toLocaleString()} total XP)</span></div>
-        </div>
-        <div class="muted small">${info.level < 50 ? `${info.curXp} / ${info.nextXp} XP to Lv.${info.level + 1}` : 'MAX LEVEL 50 👑'}</div>
-      </div>
-      <div class="xp-bar-track"><div class="xp-bar-fill" style="width:${info.pct}%"></div></div>
-      <div class="muted small" style="margin-bottom:10px">Earn XP every time you rip packs, grade slabs, run Trade-Ups, or enter Weekly Pack-Offs!</div>
 
-      <div class="k" style="margin-top:8px">Arena Playmats</div>
-      <div class="cosmetics-grid">
+  function buildCosmeticsStudioHTML(c, info) {
+    const slvSwatches = {
+      default: 'radial-gradient(circle at 50% 45%, #ff4757 0 22%, #111 23% 28%, #fff 29% 42%, #1b2347 43% 100%)',
+      gold: 'linear-gradient(135deg, #6e4800, #ffd84a 50%, #fff4b8 75%, #8c5e00)',
+      prismatic: 'conic-gradient(from 45deg, #56f0ff, #ff6fd8, #ffe45c, #8c6bff, #56f0ff)',
+      rocket: 'linear-gradient(135deg, #0d0d14 0%, #3a0810 55%, #e62639 100%)',
+      masterball: 'linear-gradient(135deg, #1b0b3a 0%, #7d2ae8 52%, #ff7be5 100%)',
+    };
+    const nextMat = (P.PLAYMATS || []).find((m) => m.minLevel > info.level);
+    const nextSlv = (P.CARD_SLEEVES || []).find((s) => s.minLevel > info.level);
+    const nextReward = nextMat && (!nextSlv || nextMat.minLevel <= nextSlv.minLevel)
+      ? { kind: 'Wallpaper', item: nextMat, mon: nextMat.pokemon?.[0]?.img || '' }
+      : nextSlv
+        ? { kind: 'Card Sleeve', item: nextSlv, mon: '' }
+        : null;
+    const unlockedMats = (P.PLAYMATS || []).filter((m) => info.level >= m.minLevel).length;
+    const totalMats = (P.PLAYMATS || []).length;
+
+    return `
+      <div class="wp-studio-hero">
+        <div class="wp-studio-lvl">
+          <div>
+            <span class="k" style="color:var(--yellow)">🎨 COLLECTOR RANK &amp; LEVEL-UP REWARDS</span>
+            <div style="font-size:20px;font-weight:900;margin-top:2px">Lv.${info.level} · ${esc(info.rankName)} <span class="muted small" style="font-weight:600">(${info.xp.toLocaleString()} XP · ${unlockedMats}/${totalMats} Wallpapers)</span></div>
+          </div>
+          <div class="muted small" style="font-weight:700">${info.level < 50 ? `${info.curXp} / ${info.nextXp} XP to Lv.${info.level + 1}` : 'MAX LEVEL 50 👑'}</div>
+        </div>
+        <div class="xp-bar-track"><div class="xp-bar-fill" style="width:${info.pct}%"></div></div>
+        <div class="wp-studio-toolbar">
+          ${nextReward
+            ? `<div class="wp-next-unlock">
+                ${nextReward.mon ? `<img src="${esc(nextReward.mon)}" alt="" class="wp-next-mon">` : ''}
+                <span>Next ${esc(nextReward.kind)} at <b>Lv.${nextReward.item.minLevel}</b>: <b style="color:var(--yellow)">${nextReward.item.emoji} ${esc(nextReward.item.name)}</b></span>
+              </div>`
+            : `<div class="wp-next-unlock"><span>👑 Every Collector Wallpaper &amp; Card Sleeve Unlocked!</span></div>`}
+          <div class="wp-intensity-bar" role="group" aria-label="Wallpaper brightness">
+            <span class="muted" style="font-size:11px;font-weight:700">Backdrop:</span>
+            <button type="button" class="wp-int-btn ${c.intensity === 'subtle' ? 'on' : ''}" data-wp-int="subtle">Subtle</button>
+            <button type="button" class="wp-int-btn ${c.intensity === 'balanced' ? 'on' : ''}" data-wp-int="balanced">Balanced</button>
+            <button type="button" class="wp-int-btn ${c.intensity === 'vibrant' ? 'on' : ''}" data-wp-int="vibrant">Vibrant Art</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="k" style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span>🖼️ Pokémon &amp; Era Scenic Wallpapers (${unlockedMats} / ${totalMats} Unlocked)</span>
+        <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:600">Tap any locked wallpaper for a live full-screen preview!</span>
+      </div>
+      <div class="wp-cards-grid">
         ${(P.PLAYMATS || []).map((m) => {
           const unlocked = info.level >= m.minLevel;
           const active = c.playmat === m.id;
-          return `<button type="button" class="cosm-card ${active ? 'active' : ''} ${!unlocked ? 'locked' : ''}" data-pick-mat="${esc(m.id)}" ${!unlocked ? 'disabled' : ''}>
-            <div class="cosm-swatch" style="background:${matSwatches[m.id] || '#223'}"></div>
-            <div style="font-weight:800;font-size:13px">${m.emoji} ${esc(m.name)}</div>
-            <div class="muted" style="font-size:11px">${unlocked ? (active ? '✓ Equipped' : esc(m.desc)) : `🔒 Unlocks at Lv.${m.minLevel}`}</div>
-          </button>`;
+          const thumbStyle = m.wallpaper
+            ? `background-image:linear-gradient(180deg, rgba(8,11,24,.15), rgba(8,11,24,.68)), url('${esc(m.wallpaper)}')`
+            : 'background:radial-gradient(circle at 20% 15%, rgba(86,56,196,.55), transparent 60%), radial-gradient(circle at 85% 20%, rgba(196,38,92,.4), transparent 60%), #0d1226';
+          const monsHTML = (m.pokemon || []).slice(0, 3).map((p, idx) => (
+            `<img class="wp-thumb-mon m${idx}" src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy">`
+          )).join('');
+          const statusBadge = active
+            ? '<span class="wp-badge active">✓ Equipped</span>'
+            : unlocked
+              ? `<span class="wp-badge unlocked">Lv.${m.minLevel}</span>`
+              : `<span class="wp-badge locked">🔒 Lv.${m.minLevel}</span>`;
+          return `<div class="wp-theme-card ${active ? 'active' : ''} ${!unlocked ? 'is-locked' : ''}" data-wp-card="${esc(m.id)}" data-wp-unlocked="${unlocked ? '1' : '0'}" style="--card-accent:${esc(m.accent || '#6ea8ff')}">
+            <div class="wp-thumb" style="${thumbStyle}">
+              ${statusBadge}
+              <div class="wp-thumb-mons">${monsHTML}</div>
+              ${!m.wallpaper ? '<span class="wp-minimal-tag">Clean Dark UI</span>' : ''}
+            </div>
+            <div class="wp-card-body">
+              <div class="wp-card-title">${m.emoji} ${esc(m.name)}</div>
+              <div class="wp-card-desc">${esc(m.desc)}</div>
+              <div class="wp-card-actions">
+                ${unlocked
+                  ? (active
+                    ? `<span class="wp-active-lbl">✓ Active Wallpaper</span>${m.wallpaper ? `<button type="button" class="btn xs ghost" data-preview-mat="${esc(m.id)}">👁️ Full Peek</button>` : ''}`
+                    : `<button type="button" class="btn xs primary" data-pick-mat="${esc(m.id)}">Equip</button>${m.wallpaper ? `<button type="button" class="btn xs ghost" data-preview-mat="${esc(m.id)}">👁️ Peek</button>` : ''}`)
+                  : `<span class="wp-lock-lbl">🔒 Lv.${m.minLevel}</span><button type="button" class="btn xs" data-preview-mat="${esc(m.id)}">👁️ Preview</button>`}
+              </div>
+            </div>
+          </div>`;
         }).join('')}
       </div>
 
-      <div class="k" style="margin-top:14px">Custom Card Sleeves (Card Backs)</div>
+      <div class="k" style="margin:16px 0 6px">🃏 Custom Card Sleeves (Card Backs)</div>
       <div class="cosmetics-grid">
         ${(P.CARD_SLEEVES || []).map((s) => {
           const unlocked = info.level >= s.minLevel;
           const active = c.sleeve === s.id;
           return `<button type="button" class="cosm-card ${active ? 'active' : ''} ${!unlocked ? 'locked' : ''}" data-pick-sleeve="${esc(s.id)}" ${!unlocked ? 'disabled' : ''}>
-            <div class="cosm-swatch" style="background:${slvSwatches[s.id] || '#334'}"></div>
-            <div style="font-weight:800;font-size:13px">${s.emoji} ${esc(s.name)}</div>
-            <div class="muted" style="font-size:11px">${unlocked ? (active ? '✓ Equipped' : esc(s.desc)) : `🔒 Unlocks at Lv.${s.minLevel}`}</div>
+            <div class="cosm-sleeve-row">
+              <div class="cosm-sleeve-mini" style="background:${slvSwatches[s.id] || '#334'}"></div>
+              <div style="min-width:0">
+                <div style="font-weight:800;font-size:13px">${s.emoji} ${esc(s.name)}</div>
+                <div class="muted" style="font-size:11px">${unlocked ? (active ? '✓ Equipped' : esc(s.desc)) : `🔒 Unlocks at Lv.${s.minLevel}`}</div>
+              </div>
+            </div>
           </button>`;
         }).join('')}
       </div>`;
+  }
 
-    wrap.querySelectorAll('[data-pick-mat]').forEach((b) => {
-      b.onclick = () => {
+  function bindCosmeticsStudioEvents(root, inModal = false) {
+    if (!root) return;
+    const equipMat = (matId) => {
+      const mat = (P.PLAYMATS || []).find((m) => m.id === matId);
+      const cur = getCosmeticsState();
+      const info = P.xpLevelInfo(cur.xp);
+      if (!mat || info.level < mat.minLevel) return;
+      if (wpPreviewId) stopWallpaperPreview(false);
+      cur.playmat = mat.id;
+      save('ppb_cosmetics', cur);
+      applyCosmetics();
+      renderCosmeticsUI();
+      showToast(`${mat.emoji} Equipped ${mat.name} Wallpaper!`, 'win');
+    };
+
+    root.querySelectorAll('[data-wp-int]').forEach((btn) => {
+      btn.onclick = () => {
         const cur = getCosmeticsState();
-        cur.playmat = b.dataset.pickMat;
+        cur.intensity = btn.dataset.wpInt;
         save('ppb_cosmetics', cur);
         applyCosmetics();
         renderCosmeticsUI();
-        showToast('🎨 Equipped new Arena Playmat!', 'win');
       };
     });
-    wrap.querySelectorAll('[data-pick-sleeve]').forEach((b) => {
+
+    root.querySelectorAll('[data-pick-mat]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        equipMat(btn.dataset.pickMat);
+      };
+    });
+
+    root.querySelectorAll('[data-preview-mat]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        startWallpaperPreview(btn.dataset.previewMat, inModal);
+      };
+    });
+
+    root.querySelectorAll('[data-wp-card]').forEach((card) => {
+      card.onclick = (e) => {
+        if (e.target.closest('button')) return;
+        const id = card.dataset.wpCard;
+        if (card.dataset.wpUnlocked === '1') equipMat(id);
+        else startWallpaperPreview(id, inModal);
+      };
+    });
+
+    root.querySelectorAll('[data-pick-sleeve]').forEach((b) => {
       b.onclick = () => {
         const cur = getCosmeticsState();
         cur.sleeve = b.dataset.pickSleeve;
@@ -9610,6 +9829,22 @@
         showToast('🃏 Equipped new Custom Card Sleeves!', 'win');
       };
     });
+  }
+
+  function renderCosmeticsUI() {
+    const c = getCosmeticsState();
+    const info = P.xpLevelInfo(c.xp);
+    const html = buildCosmeticsStudioHTML(c, info);
+    const wrap = $('#xpCosmeticsWrap');
+    if (wrap) {
+      wrap.innerHTML = html;
+      bindCosmeticsStudioEvents(wrap, false);
+    }
+    const modalBody = $('#cosmeticsModalBody');
+    if (modalBody) {
+      modalBody.innerHTML = html;
+      bindCosmeticsStudioEvents(modalBody, true);
+    }
   }
 
   // =========================================================================

@@ -7,9 +7,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8.8" />
+  <link rel="stylesheet" href="style.css?v=8.9" />
 </head>
 <body>
+  <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
+    <div id="wallpaperBg" class="wp-bg"></div>
+    <div class="wp-vignette"></div>
+    <div id="wallpaperMons" class="wp-mons"></div>
+  </div>
+  <div id="wpPreviewBar" class="wp-preview-bar hidden" role="status" aria-live="polite">
+    <span id="wpPreviewText">👁️ Live Wallpaper Preview</span>
+    <button id="wpPreviewBackBtn" type="button" class="btn small primary">← Back to Wallpapers</button>
+  </div>
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
   <div id="dramaOverlay" class="drama-overlay hidden" aria-hidden="true"></div>
   <div id="hitFlash" class="hit-flash hidden" aria-hidden="true"></div>
@@ -30,7 +39,7 @@
             <span id="streakPill" class="pill hidden" style="background:rgba(255,145,50,.22);color:#ffbe6b;border:1px solid rgba(255,145,50,.55);font-size:11px;padding:1px 7px;margin-left:3px" title="Active real-stakes Pack Battle win streak bonus">🔥 2×</span>
             <button id="stipendBtn" class="stipend-btn hidden" title="PokéMart Shift: Free $25 bailout when broke with an empty binder (1/hr)">💼 +$25</button>
           </div>
-          <button id="xpHeaderBadge" class="xp-pill" title="Collector Level &amp; Unlockable Playmats / Card Sleeves">Lv.1</button>
+          <button id="xpHeaderBadge" class="xp-pill" title="Collector Level &amp; Unlockable Pokémon Wallpapers / Card Sleeves">🎨 Lv.1</button>
         </div>
 
         <div class="topbar-hud-right">
@@ -1072,6 +1081,20 @@
     </div>
   </div>
 
+  <!-- 🎨 Collector Level, Pokémon Wallpapers & Sleeves Modal -->
+  <div id="cosmeticsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cosmeticsModalTitle">
+    <div class="modal-card cosmetics-modal-card">
+      <div class="daily-modal-head" style="margin-bottom:8px">
+        <div>
+          <h2 id="cosmeticsModalTitle" style="margin:0">🎨 Collector Level &amp; Pokémon Wallpapers</h2>
+          <div class="muted small">Collect cards across eras to level up and unlock scenic Pokémon wallpapers &amp; custom card sleeves!</div>
+        </div>
+        <button id="cosmeticsCloseBtn" class="btn ghost small" aria-label="Close themes studio">✕</button>
+      </div>
+      <div id="cosmeticsModalBody"></div>
+    </div>
+  </div>
+
   <!-- Card zoom & price breakdown -->
   <div id="zoomModal" class="modal hidden">
     <div class="zoom" id="zoomBox">
@@ -1096,8 +1119,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=8.8"></script>
-  <script type="module" src="cloud.js?v=8.8"></script>
-  <script src="app.js?v=8.8"></script>
+  <script src="packs.js?v=8.9"></script>
+  <script type="module" src="cloud.js?v=8.9"></script>
+  <script src="app.js?v=8.9"></script>
 </body>
 </html>
