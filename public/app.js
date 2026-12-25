@@ -80,6 +80,7 @@
     'https://assets.tcgdex.net/en/me/30th/R/high.webp': 'https://tcgplayer-cdn.tcgplayer.com/product/717607_in_1000x1000.jpg',
   };
   const fallbackImgMap = new Map();
+  const hdDowngradeMap = new Map();
   const img = (u) => {
     if (!u || typeof u !== 'string') return '';
     const trimmed = u.trim();
@@ -88,6 +89,35 @@
     if (!/^https?:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(trimmed)) return '';
     return trimmed.replace('https://images.pokemontcg.io/', '/img/');
   };
+  // Upgrades 245px card thumbnails to razor-sharp 734x1024 (_hires.png / high.webp / 1000x1000) with zero-404 auto-fallback!
+  const hdImg = (u, fallbackSmall = '') => {
+    const base = img(u);
+    const sm = fallbackSmall ? img(fallbackSmall) : base;
+    if (!base) return sm || '';
+    if (/_hires\.png$/i.test(base) || /\/high\.webp$/i.test(base) || /_in_1000x1000\.jpg$/i.test(base)) {
+      if (sm && sm !== base) hdDowngradeMap.set(base, sm);
+      return base;
+    }
+    const pokemontcgMatch = base.match(/^(\/img\/[^/]+\/)([^/?#]+)\.png$/i);
+    if (pokemontcgMatch && !/^(logo|symbol)$/i.test(pokemontcgMatch[2])) {
+      const hi = `${pokemontcgMatch[1]}${pokemontcgMatch[2]}_hires.png`;
+      hdDowngradeMap.set(hi, sm || base);
+      return hi;
+    }
+    if (/^https:\/\/assets\.tcgdex\.net\/.+\/low\.webp$/i.test(base)) {
+      const hi = base.replace(/\/low\.webp$/i, '/high.webp');
+      const fixedHi = KNOWN_IMG_FIX[hi] || hi;
+      hdDowngradeMap.set(fixedHi, sm || base);
+      return fixedHi;
+    }
+    const tcgpMatch = base.match(/^https:\/\/product-images\.tcgplayer\.com\/fit-in\/437x437\/(\d+)\.jpg$/i);
+    if (tcgpMatch) {
+      const hi = `https://tcgplayer-cdn.tcgplayer.com/product/${tcgpMatch[1]}_in_1000x1000.jpg`;
+      hdDowngradeMap.set(hi, sm || base);
+      return hi;
+    }
+    return base;
+  };
   function registerCardFallbacks(cards) {
     if (!Array.isArray(cards)) return;
     for (const c of cards) {
@@ -95,10 +125,12 @@
       if (!pid) continue;
       const sm = img(c.images?.small);
       const lg = img(c.images?.large);
+      const hd = hdImg(c.images?.large || c.images?.small, c.images?.small);
       const fbSm = `https://product-images.tcgplayer.com/fit-in/437x437/${pid}.jpg`;
       const fbLg = `https://tcgplayer-cdn.tcgplayer.com/product/${pid}_in_1000x1000.jpg`;
       if (sm && sm !== fbSm) fallbackImgMap.set(sm, fbSm);
       if (lg && lg !== fbLg) fallbackImgMap.set(lg, fbLg);
+      if (hd && hd !== fbLg) fallbackImgMap.set(hd, fbLg);
     }
   }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1030,6 +1062,7 @@
           } else if (sm) {
             visual = realSlabHTML({
               imgUrl: c.large || c.img,
+              smallUrl: c.img || '',
               name: c.name,
               set: c.set,
               number: c.number,
@@ -1045,7 +1078,7 @@
             const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
             visual = `<div class="profile-slot-raw foil-tilt ${rawHolo || revCls}">
               ${revS ? revOverlayHTML(revS) : ''}
-              <img src="${esc(img(c.large || c.img))}" alt="${esc(c.name)}">
+              <img src="${esc(hdImg(c.large || c.img, c.img))}" alt="${esc(c.name)}">
             </div>`;
           }
           return `<div class="profile-slot" data-prof-slot="${idx}" title="Tap to inspect in 3D">
@@ -1842,7 +1875,10 @@
     await Promise.all(Array.from({ length: concurrency }, worker));
   }
   function preloadPulls(pulls) {
-    return Promise.race([preloadAll(pulls.map((p) => img(p.card?.images?.small))), sleep(10000)]);
+    return Promise.race([
+      preloadAll(pulls.map((p) => hdImg(p.card?.images?.large || p.card?.images?.small, p.card?.images?.small))),
+      sleep(4500),
+    ]);
   }
 
   document.addEventListener('error', (e) => {
@@ -1850,6 +1886,17 @@
     if (!(el instanceof HTMLImageElement) || !el.getAttribute('src')) return;
     const rawSrc = el.getAttribute('src');
     const baseSrc = rawSrc.split('?')[0];
+    // 1. If an upgraded 1024p HD URL (_hires.png / high.webp / _in_1000x1000.jpg) isn't hosted for a promo, seamlessly step down to standard res!
+    if (!el.dataset.hdFallback) {
+      const down = hdDowngradeMap.get(baseSrc)
+        || (/_hires\.png$/i.test(baseSrc) ? baseSrc.replace(/_hires\.png$/i, '.png')
+          : /\/high\.webp$/i.test(baseSrc) ? baseSrc.replace(/\/high\.webp$/i, '/low.webp') : '');
+      if (down && down !== baseSrc) {
+        el.dataset.hdFallback = '1';
+        el.src = down;
+        return;
+      }
+    }
     const tcgFb = fallbackImgMap.get(baseSrc);
     if (tcgFb && !el.dataset.tcgFallback && baseSrc !== tcgFb) {
       el.dataset.tcgFallback = '1';
@@ -2531,87 +2578,86 @@
     return '';
   }
 
-  // Ultra-authentic PSA / BGS / CGC / TAG physical acrylic graded slabs
-  function realSlabHTML({ imgUrl, name, set, number, grader = 'PSA', disp = '10', blackLabel = false, pristine = false, tagScore = null, cert = '', subgrades = null }) {
+  // Ultra-authentic PSA / BGS / CGC / TAG physical sonic-welded acrylic graded slabs (front + optional 3D reverse + UV security watermarks)
+  function realSlabHTML({ imgUrl, smallUrl = '', name, set, number, grader = 'PSA', disp = '10', blackLabel = false, pristine = false, tagScore = null, cert = '', subgrades = null, withBack = false }) {
     const g = String(grader || 'PSA').toUpperCase();
     const d = String(disp || '10');
-    const certNum = cert || '84920144';
+    const certNum = String(cert || '84920144');
     const cardTitle = esc(name || 'Pokémon Card');
     const cardSub = `${esc(set || 'Pokémon TCG')}${number ? ' #' + esc(number) : ''}`;
     const gradeWord = blackLabel ? 'BLACK LABEL' : pristine ? 'PRISTINE' : (d === '10' || d === '9.5') ? 'GEM MT' : d === '9' ? 'MINT' : 'NM-MT';
-    const wellHtml = `<div class="rs-well"><span class="rs-tab tl"></span><span class="rs-tab tr"></span><span class="rs-tab bl"></span><span class="rs-tab br"></span><img src="${esc(img(imgUrl))}" alt="${cardTitle}"></div>`;
+    const artSrc = esc(hdImg(imgUrl || smallUrl, smallUrl || imgUrl));
+    const centeringOverlay = `<div class="zoom-centering-grid hidden" aria-hidden="true"><span class="cg-box cg-outer"></span><span class="cg-box cg-55"></span><span class="cg-box cg-50"></span><span class="cg-cross-h"></span><span class="cg-cross-v"></span><span class="cg-tag">50/50 · 55/45 LOUPE</span></div>`;
+    const wellHtml = `<div class="rs-well">
+      <span class="rs-rail top"></span><span class="rs-rail bot"></span>
+      <span class="rs-tab tl"></span><span class="rs-tab tr"></span><span class="rs-tab bl"></span><span class="rs-tab br"></span>
+      <div class="rs-sleeve"><img src="${artSrc}" alt="${cardTitle}">${centeringOverlay}</div>
+      <div class="rs-glass-sheen"></div>
+    </div>`;
+    const uvHtml = `<div class="rs-uv-layer" aria-hidden="true">
+      <div class="rs-uv-band">${esc(g)} UV AUTHENTIC · ${esc(g)} ${esc(d)} · CERT #${esc(certNum)}</div>
+      <div class="rs-uv-seal"><span>🔦 365nm UV VERIFIED</span><b>${esc(g)} · #${esc(certNum)}</b></div>
+      <div class="rs-uv-band bot">OFFICIAL SONIC-WELDED CASE · ${esc(g)} SECURITY</div>
+    </div>`;
+    const bottomEtch = `<div class="rs-bottom-etch"><span class="rs-etch-left">SONIC-WELDED · #${esc(certNum)}</span><span class="rs-etch-brand">${esc(g === 'BGS' ? 'BECKETT' : g)}</span></div>`;
 
+    let cls = '';
+    let labelHtml = '';
     if (g === 'PSA') {
-      const cls = `rs-psa${d === '10' ? ' rs-gem' : ''}`;
-      return `<div class="real-slab foil-tilt ${cls}">
-        <div class="rs-label rs-label-psa">
-          <div class="rs-psa-holo-bar"><span>PSA</span><span>AUTHENTIC</span><span>PSA</span></div>
-          <div class="rs-psa-body">
-            <div class="rs-psa-left">
-              <div class="rs-l-sub">${cardSub}</div>
-              <div class="rs-l-title">${cardTitle}</div>
-              <div class="rs-l-cert"><span class="rs-barcode"></span><span>${esc(certNum)}</span></div>
-            </div>
-            <div class="rs-psa-mid"><span class="rs-psa-emblem">PSA</span></div>
-            <div class="rs-psa-right">
-              <div class="rs-grade-txt">${gradeWord}</div>
-              <div class="rs-grade-num">${esc(d)}</div>
-            </div>
-          </div>
-        </div>
-        ${wellHtml}
-      </div>`;
-    }
-
-    if (g === 'BGS') {
-      const cls = blackLabel ? 'rs-bgs-bl' : (d === '10' || d === '9.5') ? 'rs-bgs-gold' : 'rs-bgs';
-      const s = subgrades || { centering: d, corners: d, edges: d, surface: d };
-      return `<div class="real-slab foil-tilt ${cls}">
-        <div class="rs-label rs-label-bgs">
-          <div class="rs-bgs-left">
-            <div class="rs-bgs-brand">BECKETT GRADING SERVICES</div>
-            <div class="rs-l-title">${cardTitle}</div>
-            <div class="rs-l-sub">${cardSub} · #${esc(certNum)}</div>
-            <div class="rs-bgs-subs">
-              <span><b>CENTERING</b> ${esc(s.centering)}</span>
-              <span><b>CORNERS</b> ${esc(s.corners)}</span>
-              <span><b>EDGES</b> ${esc(s.edges)}</span>
-              <span><b>SURFACE</b> ${esc(s.surface)}</span>
-            </div>
-          </div>
-          <div class="rs-bgs-grade">
-            <div class="rs-grade-num">${esc(d)}</div>
-            <div class="rs-grade-txt">${gradeWord}</div>
-          </div>
-        </div>
-        ${wellHtml}
-      </div>`;
-    }
-
-    if (g === 'CGC') {
-      const cls = pristine ? 'rs-cgc-pristine' : 'rs-cgc';
-      return `<div class="real-slab foil-tilt ${cls}">
-        <div class="rs-label rs-label-cgc">
-          <div class="rs-cgc-left">
-            <div class="rs-cgc-top"><span class="rs-cgc-logo">CGC</span><span class="rs-cgc-tag">${pristine ? '★ PRISTINE ★' : 'CERTIFIED'}</span></div>
-            <div class="rs-l-title">${cardTitle}</div>
+      cls = `rs-psa${d === '10' ? ' rs-gem' : ''}`;
+      labelHtml = `<div class="rs-label rs-label-psa">
+        <div class="rs-psa-holo-bar"><span>PSA</span><span>AUTHENTIC · LIGHTHOUSE FOIL</span><span>PSA</span></div>
+        <div class="rs-psa-body">
+          <div class="rs-psa-left">
             <div class="rs-l-sub">${cardSub}</div>
+            <div class="rs-l-title">${cardTitle}</div>
             <div class="rs-l-cert"><span class="rs-barcode"></span><span>${esc(certNum)}</span></div>
           </div>
-          <div class="rs-cgc-grade">
-            <div class="rs-grade-num">${esc(d)}</div>
+          <div class="rs-psa-mid"><span class="rs-psa-emblem">PSA</span></div>
+          <div class="rs-psa-right">
             <div class="rs-grade-txt">${gradeWord}</div>
+            <div class="rs-grade-num">${esc(d)}</div>
           </div>
         </div>
-        ${wellHtml}
       </div>`;
-    }
-
-    // TAG — Frameless crystal-clear laser-engraved acrylic slab
-    const cls = `rs-tag${pristine ? ' rs-tag-pristine' : ''}`;
-    const pts = tagScore || (pristine ? 994 : d === '10' ? 968 : 922);
-    return `<div class="real-slab foil-tilt ${cls}">
-      <div class="rs-label rs-label-tag">
+    } else if (g === 'BGS') {
+      cls = blackLabel ? 'rs-bgs-bl' : (d === '10' || d === '9.5') ? 'rs-bgs-gold' : 'rs-bgs';
+      const s = subgrades || { centering: d, corners: d, edges: d, surface: d };
+      labelHtml = `<div class="rs-label rs-label-bgs">
+        <div class="rs-bgs-left">
+          <div class="rs-bgs-brand">BECKETT GRADING SERVICES</div>
+          <div class="rs-l-title">${cardTitle}</div>
+          <div class="rs-l-sub">${cardSub} · #${esc(certNum)}</div>
+          <div class="rs-bgs-subs">
+            <span><b>CENTERING</b> ${esc(s.centering)}</span>
+            <span><b>CORNERS</b> ${esc(s.corners)}</span>
+            <span><b>EDGES</b> ${esc(s.edges)}</span>
+            <span><b>SURFACE</b> ${esc(s.surface)}</span>
+          </div>
+        </div>
+        <div class="rs-bgs-grade">
+          <div class="rs-grade-num">${esc(d)}</div>
+          <div class="rs-grade-txt">${gradeWord}</div>
+        </div>
+      </div>`;
+    } else if (g === 'CGC') {
+      cls = pristine ? 'rs-cgc-pristine' : 'rs-cgc';
+      labelHtml = `<div class="rs-label rs-label-cgc">
+        <div class="rs-cgc-left">
+          <div class="rs-cgc-top"><span class="rs-cgc-logo">CGC</span><span class="rs-cgc-tag">${pristine ? '★ PRISTINE 10 ★' : 'CARDS · CERTIFIED'}</span></div>
+          <div class="rs-l-title">${cardTitle}</div>
+          <div class="rs-l-sub">${cardSub}</div>
+          <div class="rs-l-cert"><span class="rs-barcode"></span><span>${esc(certNum)}</span></div>
+        </div>
+        <div class="rs-cgc-grade">
+          <div class="rs-grade-num">${esc(d)}</div>
+          <div class="rs-grade-txt">${gradeWord}</div>
+        </div>
+      </div>`;
+    } else {
+      cls = `rs-tag${pristine ? ' rs-tag-pristine' : ''}`;
+      const pts = tagScore || (pristine ? 994 : d === '10' ? 968 : 922);
+      labelHtml = `<div class="rs-label rs-label-tag">
         <div class="rs-tag-left">
           <div class="rs-tag-top"><span class="rs-tag-logo">TAG</span><span class="rs-tag-dig">DIG ${esc(pts)}/1000</span></div>
           <div class="rs-l-title">${cardTitle}</div>
@@ -2622,20 +2668,115 @@
           <div class="rs-grade-txt">${gradeWord}</div>
           <div class="rs-grade-num">${esc(d)}</div>
         </div>
-      </div>
+      </div>`;
+    }
+
+    const frontSlab = `<div class="real-slab ${withBack ? '' : 'foil-tilt '}${cls}">
+      ${labelHtml}
       ${wellHtml}
+      ${bottomEtch}
+      ${uvHtml}
+    </div>`;
+
+    if (!withBack) return frontSlab;
+
+    const s = subgrades || { centering: d, corners: d, edges: d, surface: d };
+    const pts = tagScore || (pristine ? 994 : d === '10' ? 968 : 922);
+    const backMetaLine = g === 'BGS'
+      ? `QUAD SUBS: C ${esc(s.centering)} · Co ${esc(s.corners)} · E ${esc(s.edges)} · S ${esc(s.surface)}`
+      : g === 'TAG'
+        ? `1000-PT LASER DIG SCORE: ${esc(pts)} / 1000`
+        : `${esc(g)} CERTIFIED · ${gradeWord} ${esc(d)}`;
+
+    const backSlab = `<div class="real-slab real-slab-back ${cls}">
+      <div class="rs-back-label">
+        <div class="rs-back-holo"><span>${esc(g)}</span><span>OFFICIAL SECURITY HOLOGRAM</span><span>✓ VERIFIED</span></div>
+        <div class="rs-back-row">
+          <div class="rs-back-qr-box"><span class="rs-qr big"></span></div>
+          <div class="rs-back-meta">
+            <div class="rs-back-cert">CERT #${esc(certNum)}</div>
+            <div class="rs-back-sub">${cardTitle} · ${cardSub}</div>
+            <div class="rs-back-sub">${backMetaLine}</div>
+          </div>
+          <span class="rs-psa-emblem">${esc(g)}</span>
+        </div>
+      </div>
+      <div class="rs-well rs-back-well">
+        <span class="rs-tab tl"></span><span class="rs-tab tr"></span><span class="rs-tab bl"></span><span class="rs-tab br"></span>
+        <div class="zoom-card-back-art">
+          <div class="zcb-ring"><div class="zcb-pokeball"></div></div>
+          <span class="zcb-brand">POKÉMON TCG</span>
+        </div>
+        <div class="rs-glass-sheen"></div>
+      </div>
+      ${bottomEtch}
+      ${uvHtml}
+    </div>`;
+
+    return `<div class="zoom-flip-stage foil-tilt" id="zoomFlipStage">
+      <div class="zoom-flip-inner">
+        <div class="zoom-flip-face front">${frontSlab}</div>
+        <div class="zoom-flip-face back">${backSlab}</div>
+      </div>
     </div>`;
   }
 
-  function compactSlabHeaderHTML(sm) {
+  function compactSlabHeaderHTML(sm, entry = null) {
     if (!sm) return '';
     const g = sm.grader;
     const cls = g === 'PSA' ? (sm.disp === '10' ? 'bsh-psa10' : 'bsh-psa')
       : g === 'BGS' ? (sm.blackLabel ? 'bsh-bgs-bl' : (sm.disp === '10' || sm.disp === '9.5') ? 'bsh-bgs-gold' : 'bsh-bgs')
         : g === 'CGC' ? (sm.pristine ? 'bsh-cgc-p' : 'bsh-cgc')
-          : 'bsh-tag';
-    const rightTxt = sm.blackLabel ? '10 BL' : sm.tagScore ? `${sm.disp}·${sm.tagScore}` : `${sm.disp}${sm.pristine ? '★' : ''}`;
-    return `<div class="bcard-slab-head ${cls}"><span>${esc(g)}</span><span>${esc(rightTxt)}</span></div>`;
+          : (sm.pristine ? 'bsh-tag-p' : 'bsh-tag');
+    const certShort = String(entry?.cert || sm.cert || '84920144').slice(-8);
+    const gradeWord = sm.blackLabel ? 'BLACK LBL' : sm.pristine ? 'PRISTINE' : (sm.disp === '10' || sm.disp === '9.5') ? 'GEM MT' : sm.disp === '9' ? 'MINT' : 'NM-MT';
+    const titleTxt = esc((entry?.name || g + ' Certified').slice(0, 22));
+    if (g === 'PSA') {
+      return `<div class="bcard-slab-head ${cls}">
+        <div class="bsh-psa-strip"><span>PSA</span><span>AUTHENTIC</span></div>
+        <div class="bsh-main">
+          <div class="bsh-left">
+            <span class="bsh-title">${titleTxt}</span>
+            <span class="bsh-cert"><i class="bsh-bar"></i>#${esc(certShort)}</span>
+          </div>
+          <span class="bsh-psa-shield">PSA</span>
+          <div class="bsh-grade-col"><span class="bsh-gw">${gradeWord}</span><span class="bsh-gn">${esc(sm.disp)}</span></div>
+        </div>
+      </div>`;
+    }
+    if (g === 'BGS') {
+      const s = entry?.subgrades || { centering: sm.disp, corners: sm.disp, edges: sm.disp, surface: sm.disp };
+      return `<div class="bcard-slab-head ${cls}">
+        <div class="bsh-main">
+          <div class="bsh-left">
+            <span class="bsh-brand">BECKETT</span>
+            <span class="bsh-bgs-quad"><b>C</b>${esc(s.centering)} <b>O</b>${esc(s.corners)} <b>E</b>${esc(s.edges)} <b>S</b>${esc(s.surface)}</span>
+          </div>
+          <div class="bsh-bgs-box"><span class="bsh-gn">${esc(sm.disp)}</span><span class="bsh-gw">${sm.blackLabel ? 'BL' : gradeWord}</span></div>
+        </div>
+      </div>`;
+    }
+    if (g === 'CGC') {
+      return `<div class="bcard-slab-head ${cls}">
+        <div class="bsh-main">
+          <div class="bsh-left">
+            <span class="bsh-cgc-row"><b class="bsh-cgc-pill">CGC</b><span>${sm.pristine ? 'PRISTINE' : 'CERTIFIED'}</span></span>
+            <span class="bsh-cert"><i class="bsh-bar"></i>#${esc(certShort)}</span>
+          </div>
+          <div class="bsh-cgc-box"><span class="bsh-gn">${esc(sm.disp)}</span></div>
+        </div>
+      </div>`;
+    }
+    const pts = sm.tagScore || entry?.tagScore || (sm.pristine ? 994 : sm.disp === '10' ? 968 : 922);
+    return `<div class="bcard-slab-head ${cls}">
+      <div class="bsh-main">
+        <div class="bsh-left">
+          <span class="bsh-tag-row"><b>TAG</b><span class="bsh-dig">${esc(pts)}</span></span>
+          <span class="bsh-cert"><i class="bsh-qr"></i>#${esc(certShort.slice(-6))}</span>
+        </div>
+        <div class="bsh-grade-col"><span class="bsh-gw">${gradeWord}</span><span class="bsh-gn">${esc(sm.disp)}</span></div>
+      </div>
+    </div>`;
   }
 
   // ---------------- Dramatic $50+ Hit Slow-Roll ----------------
@@ -2775,15 +2916,16 @@
     const revCls = (flipped && rs && !holoCls) ? `foil-tilt rev-foil rev-${esc(rs.id)}` : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
     const isHotFinal = !hidden && isRare && (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier));
+    const cardSrc = !hidden ? hdImg(p.card?.images?.large || p.card?.images?.small, p.card?.images?.small) : '';
     const peelUnder = (!hidden && isRare && !flipped)
-      ? `<div class="peel-front"><div class="peel-rim"></div><img src="${img(p.card.images?.small)}" alt=""></div>`
+      ? `<div class="peel-front"><div class="peel-rim"></div><img src="${cardSrc}" alt=""></div>`
       : '';
     return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${flipped ? 'flipped' : ''} ${bigCls}" data-i="${i}">
       <div class="inner">
         ${peelUnder}
         <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · SLIDE TO PEEL</span>' : ''}</div>
         <div class="face front ${holoCls ? 'foil-tilt ' + holoCls : revCls}">
-          ${hidden ? '' : `${revOverlayHTML(rs)}${newBadgeHTML(p)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`}
+          ${hidden ? '' : `${revOverlayHTML(rs)}${newBadgeHTML(p)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${cardSrc}" alt="${esc(p.card.name)}" loading="eager">`}
         </div>
       </div>
       <div class="tag">${hidden ? '&nbsp;' : `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`}</div>
@@ -2798,8 +2940,9 @@
     el.classList.add(`t-${p.tier}`, 'flipped');
     const front = el.querySelector('.front');
     const rs = p.reverse ? resolveRevStyle(p) : null;
+    const cardSrc = hdImg(p.card?.images?.large || p.card?.images?.small, p.card?.images?.small);
     if (front && !front.querySelector('img.cimg')) {
-      front.innerHTML = `${revOverlayHTML(rs)}${newBadgeHTML(p)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${img(p.card.images?.small)}" alt="${esc(p.card.name)}" loading="eager">`;
+      front.innerHTML = `${revOverlayHTML(rs)}${newBadgeHTML(p)}<div class="fallback"><b>${esc(p.card.name)}</b><span>${esc(p.card.rarity || '')}</span></div><img class="cimg" src="${cardSrc}" alt="${esc(p.card.name)}" loading="eager">`;
     } else if (front && p.isNew && !front.querySelector('.new-badge')) {
       front.insertAdjacentHTML('afterbegin', newBadgeHTML(p));
     }
@@ -4482,7 +4625,7 @@
 
     $('#gradeStage').innerHTML = `
       <div class="grade-preview">
-        <img src="${img(e.img)}" alt="">
+        <img src="${hdImg(e.large || e.img, e.img)}" alt="">
         <div>
           <div style="font-weight:900;font-size:16px">${esc(e.name)}</div>
           <div class="muted small">${esc(e.set || '')}${e.number ? ' · #' + esc(e.number) : ''} · ${esc(e.rarity || '')}</div>
@@ -4561,17 +4704,10 @@
         : `Inspecting centering, corners & surface (${graderId})…`;
     $('#gradeCloseBtn').disabled = true;
     $('#gradeCloseBtn').textContent = 'Done';
-    $('#gradeStage').innerHTML = `<div class="slab-box ${boxCls}"><div class="slab-header">${graderId} GRADING…</div><img src="${img(e.img)}" alt=""></div><div class="muted small">Fee paid: ${money(fee)} · ${esc(result.eraLabel)}</div>`;
+    $('#gradeStage').innerHTML = `<div class="slab-box ${boxCls}"><div class="slab-header">${graderId} GRADING…</div><img src="${hdImg(e.large || e.img, e.img)}" alt=""></div><div class="muted small">Fee paid: ${money(fee)} · ${esc(result.eraLabel)}</div>`;
     await sleep(1100);
 
     const isBig = result.grade === 10 || result.pristine || result.blackLabel;
-    const revealCls = graderId === 'PSA'
-      ? (result.grade === 10 ? 'psa-10' : '')
-      : graderId === 'BGS'
-        ? (result.blackLabel ? 'bgs-bl' : (result.grade === 10 || result.disp === '9.5') ? 'bgs-gold' : '')
-        : graderId === 'CGC'
-          ? (result.pristine ? 'cgc-pristine' : 'cgc-slab')
-          : 'tag-slab';
     const delta = result.gradedPrice - basePrice - fee;
     const headline = result.blackLabel
       ? '👑 BGS 10 BLACK LABEL!!'
@@ -4589,7 +4725,7 @@
 
     $('#gradeTitle').textContent = headline;
     $('#gradeStage').innerHTML = `
-      ${realSlabHTML({ imgUrl: e.img, name: e.name, set: e.set, number: e.number, grader: graderId, disp: result.disp, blackLabel: !!result.blackLabel, pristine: !!result.pristine, tagScore: result.tagScore, cert: result.cert, subgrades: result.subgrades })}
+      ${realSlabHTML({ imgUrl: e.large || e.img, smallUrl: e.img, name: e.name, set: e.set, number: e.number, grader: graderId, disp: result.disp, blackLabel: !!result.blackLabel, pristine: !!result.pristine, tagScore: result.tagScore, cert: result.cert, subgrades: result.subgrades })}
       ${subReport}
       <div class="cert-line">Cert #${result.cert} · ${esc(result.eraLabel)} · ${result.gemRatePct}% Gem-10 Rate</div>
       <div><b>${esc(e.name)}</b> · Raw ${money(basePrice)} → <b>${money(result.gradedPrice)}</b> (${result.mult}x)</div>
@@ -4637,7 +4773,7 @@
 
     $('#gradeStage').innerHTML = `
       <div class="grade-preview">
-        <img src="${img(e.img)}" alt="">
+        <img src="${hdImg(e.large || e.img, e.img)}" alt="">
         <div>
           <div style="font-weight:900;font-size:16px">${esc(e.name)}</div>
           <div class="muted small">${esc(sm.fullLabel)} · Current value <b style="color:var(--win)">${money(e.price)}</b> (Raw ${money(basePrice)})</div>
@@ -4702,14 +4838,14 @@
     $('#gradeTitle').textContent = `Evaluating ${oldSm.short} → ${targetGraderId} Crossover…`;
     $('#gradeCloseBtn').disabled = true;
     $('#gradeCloseBtn').textContent = 'Done';
-    $('#gradeStage').innerHTML = `<div class="slab-box"><div class="slab-header">${targetGraderId} CROSSOVER REVIEW…</div><img src="${img(e.img)}" alt=""></div><div class="muted small">Fee paid: ${money(fee)} · Minimum target value: ${money(e.price)}</div>`;
+    $('#gradeStage').innerHTML = `<div class="slab-box"><div class="slab-header">${targetGraderId} CROSSOVER REVIEW…</div><img src="${hdImg(e.large || e.img, e.img)}" alt=""></div><div class="muted small">Fee paid: ${money(fee)} · Minimum target value: ${money(e.price)}</div>`;
     await sleep(1100);
 
     recordQuest('grade', 1);
     if (!res.crossed) {
       $('#gradeTitle').textContent = `Did Not Cross (${res.label})`;
       $('#gradeStage').innerHTML = `
-        <div class="slab-box"><div class="slab-header">${esc(oldSm.fullLabel)} (KEPT SAFE)</div><img src="${img(e.img)}" alt=""></div>
+        <div class="slab-box"><div class="slab-header">${esc(oldSm.fullLabel)} (KEPT SAFE)</div><img src="${hdImg(e.large || e.img, e.img)}" alt=""></div>
         <div class="muted small">${targetGraderId} graded it <b>${esc(res.label)}</b> (${money(res.gradedPrice)}), below your current ${esc(oldSm.short)} (${money(e.price)}).</div>
         <div class="grade-delta down">Kept original slab · -${money(fee)} review fee</div>`;
       $('#gradeCloseBtn').disabled = false;
@@ -4741,7 +4877,7 @@
     const gain = res.gradedPrice - e.price - fee;
     $('#gradeTitle').textContent = `🏆 CROSSED OVER TO ${res.label}!!`;
     $('#gradeStage').innerHTML = `
-      ${realSlabHTML({ imgUrl: e.img, name: e.name, set: e.set, number: e.number, grader: targetGraderId, disp: res.disp, blackLabel: !!res.blackLabel, pristine: !!res.pristine, tagScore: res.tagScore, cert: res.cert, subgrades: res.subgrades })}
+      ${realSlabHTML({ imgUrl: e.large || e.img, smallUrl: e.img, name: e.name, set: e.set, number: e.number, grader: targetGraderId, disp: res.disp, blackLabel: !!res.blackLabel, pristine: !!res.pristine, tagScore: res.tagScore, cert: res.cert, subgrades: res.subgrades })}
       <div><b>${esc(e.name)}</b> · ${esc(oldSm.short)} (${money(e.price)}) → <b style="color:var(--win)">${money(res.gradedPrice)}</b></div>
       <div class="grade-delta ${gain >= 0 ? 'up' : 'down'}">${gain >= 0 ? '+' : '-'}${money(Math.abs(gain))} net after ${money(fee)} fee</div>`;
     $('#gradeCloseBtn').disabled = false;
@@ -4807,11 +4943,14 @@
           }
           const e = binderMap[id];
           const sm = slabMeta(e);
-          return `<div class="bcard ${sm?.cardCls || ''}">
-            <div class="bframe foil-tilt" data-sc-zoom="${esc(id)}">
+          const slabCaseCls = sm ? `is-slab-card slab-case-${sm.grader.toLowerCase()} ${sm.cardCls || ''}` : '';
+          const wellTabs = sm ? '<span class="mini-slab-tab tl"></span><span class="mini-slab-tab tr"></span><span class="mini-slab-tab bl"></span><span class="mini-slab-tab br"></span><span class="mini-slab-sheen"></span>' : '';
+          return `<div class="bcard ${slabCaseCls}">
+            ${sm ? compactSlabHeaderHTML(sm, e) : ''}
+            <div class="bframe ${sm ? 'slab-well ' : ''}foil-tilt" data-sc-zoom="${esc(id)}">
               <button type="button" class="pin-btn on" data-pin="${esc(id)}" title="Unpin from Showcase">★</button>
-              ${sm ? `<span class="slab-badge ${sm.badgeCls}">${esc(sm.short)}</span>` : ''}
-              <img src="${img(e.img)}" alt="${esc(e.name)}">
+              ${wellTabs}
+              <img src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
             </div>
             <div class="meta"><span class="n">${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
           </div>`;
@@ -4843,10 +4982,13 @@
         if (!e) return;
         const sm = slabMeta(e);
         openZoomCard({
-          imgUrl: e.large || e.img, name: e.name, number: e.number, rarity: e.rarity,
+          imgUrl: e.large || e.img, smallUrl: e.img, name: e.name, number: e.number, rarity: e.rarity,
           variant: sm ? sm.fullLabel : e.variant, price: e.price,
-          source: sm ? sm.fullLabel : e.source, breakdown: e.breakdown, updatedAt: e.updatedAt,
+          source: sm ? `${sm.fullLabel}${e.cert ? ' · Cert #' + e.cert : ''} (Raw ${money(e.basePrice ?? e.price)})` : e.source,
+          breakdown: e.breakdown, updatedAt: e.updatedAt,
           tcgUrl: e.tcgUrl, setName: e.set, grade: e.grade, slabLabel: sm?.fullLabel || '',
+          slabObj: sm ? { ...sm, cert: e.cert, subgrades: e.subgrades } : null,
+          binderKey: e.id,
         });
       };
     });
@@ -5369,7 +5511,7 @@
               <button type="button" class="wish-star ${wished ? 'on' : ''}" data-wish-miss="${esc(e.id)}" title="${wished ? 'Remove from Wishlist' : 'Add to Chase Wishlist'}">${wished ? '★' : '☆'}</button>
               <span class="missing-pill">MISSING</span>
               <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
-              <img data-src="${img(e.img)}" alt="${esc(e.name)}">
+              <img data-src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
             </div>
             <div class="meta"><span class="n">#${esc(e.number || '')} ${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
             <div class="meta"><span class="n">${esc(e.rarity || '')}</span></div>
@@ -5379,6 +5521,8 @@
           </div>`;
         }
         const sm = slabMeta(e);
+        const slabCaseCls = sm ? `is-slab-card slab-case-${sm.grader.toLowerCase()} ${sm.cardCls || ''}` : '';
+        const wellTabs = sm ? '<span class="mini-slab-tab tl"></span><span class="mini-slab-tab tr"></span><span class="mini-slab-tab bl"></span><span class="mini-slab-tab br"></span><span class="mini-slab-sheen"></span>' : '';
         const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity), !!e.reverse, e.set) : '';
         const revS = (!sm && e.reverse) ? resolveRevStyle(e) : null;
         const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
@@ -5391,18 +5535,20 @@
         const subMeta = st.unified && e.set
           ? `${esc(e.set)}${e.rarity ? ' · ' + esc(e.rarity) : ''}${e.reverse ? ' · Rev' : ''}`
           : `${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}`;
-        return `<div class="bcard ${sm?.cardCls || ''} ${outerHoloCls} ${locked ? 'is-locked-card' : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
+        return `<div class="bcard ${slabCaseCls} ${outerHoloCls} ${locked ? 'is-locked-card' : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
           ${selMode ? `<span class="sel-check">${locked ? '🔒' : (isSel ? '✓' : '')}</span>` : ''}
-          ${sm ? compactSlabHeaderHTML(sm) : ''}
-          <div class="bframe ${(sm || rawHolo || revS) && !selMode ? 'foil-tilt' : ''} ${rawHolo || revCls}" data-zoom-id="${esc(e.id)}">
+          ${sm ? compactSlabHeaderHTML(sm, e) : ''}
+          <div class="bframe ${sm ? 'slab-well ' : ''}${(sm || rawHolo || revS) && !selMode ? 'foil-tilt' : ''} ${rawHolo || revCls}" data-zoom-id="${esc(e.id)}">
             ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
             ${!selMode ? `<button type="button" class="lock-btn ${locked ? 'on' : ''}" data-lock="${esc(e.id)}" title="${locked ? 'Locked (protected from selling & Trade-Ups) — tap to unlock' : 'Lock card to protect from selling & Trade-Ups'}">${locked ? '🔒' : '🔓'}</button>` : ''}
             ${e.isPop1 ? `<span class="pop1-badge" title="World First POP 1 Graded Slab!">🏆 POP 1</span>` : ''}
             ${isHotBuy ? `<span class="hot-buyback-pill" title="Card Shop Hot Buyback: +25% sell bonus!">🔥 +25%</span>` : ''}
+            ${wellTabs}
             ${revS ? revOverlayHTML(revS) : ''}
             <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
-            <img data-src="${img(e.img)}" alt="${esc(e.name)}">
+            <img data-src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
           </div>
+          ${sm ? `<div class="mini-slab-etch"><span>#${esc(String(e.cert || '84920144').slice(-8))}</span><span>${esc(sm.grader === 'BGS' ? 'BECKETT' : sm.grader)}</span></div>` : ''}
           <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
           <div class="meta"><span class="n" title="${subMeta}">${subMeta}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
           ${!selMode ? `<div class="bcard-actions">
@@ -5925,8 +6071,8 @@
       if (!item.revealed) {
         return `<button type="button" class="bg-return-slot sealed" data-bg-rev="${idx}">
           <span class="bg-slot-num">#${idx + 1}</span>
-          <div class="bg-slab-cover">${esc(br.graderId)} SLAB</div>
-          <img class="bg-slot-thumb" src="${esc(img(item.slab.img))}" alt="${esc(item.slab.name)}">
+          <div class="bg-slab-cover">${esc(br.graderId)} GRADED SLAB</div>
+          <img class="bg-slot-thumb" src="${esc(hdImg(item.slab.large || item.slab.img, item.slab.img))}" alt="${esc(item.slab.name)}">
           <div class="bg-slot-name">${esc(item.slab.name)}</div>
           <span class="bg-tap-cue">👆 Tap to Reveal</span>
         </button>`;
@@ -5934,9 +6080,14 @@
       const sm = slabMeta(item.slab);
       const isBig = item.result.grade === 10 || item.result.pristine || item.result.blackLabel;
       const d = item.result.gradedPrice - item.basePrice - item.fee;
-      return `<div class="bg-return-slot revealed ${isBig ? 'is-gem' : ''}" data-bg-zoom="${idx}">
-        ${sm ? compactSlabHeaderHTML(sm) : ''}
-        <div class="bg-slot-img-wrap"><img src="${esc(img(item.slab.img))}" alt="${esc(item.slab.name)}"></div>
+      const caseCls = sm ? `is-slab-card slab-case-${sm.grader.toLowerCase()} ${sm.cardCls || ''}` : '';
+      return `<div class="bg-return-slot revealed ${caseCls} ${isBig ? 'is-gem' : ''}" data-bg-zoom="${idx}">
+        ${sm ? compactSlabHeaderHTML(sm, item.slab) : ''}
+        <div class="bg-slot-img-wrap slab-well">
+          <span class="mini-slab-tab tl"></span><span class="mini-slab-tab tr"></span><span class="mini-slab-tab bl"></span><span class="mini-slab-tab br"></span><span class="mini-slab-sheen"></span>
+          <img src="${esc(hdImg(item.slab.large || item.slab.img, item.slab.img))}" alt="${esc(item.slab.name)}">
+        </div>
+        <div class="mini-slab-etch" style="width:100%"><span>#${esc(String(item.slab.cert || '').slice(-8))}</span><span>${esc(br.graderId === 'BGS' ? 'BECKETT' : br.graderId)}</span></div>
         <div class="bg-slot-name">${esc(item.slab.name)}</div>
         <div class="bg-slot-val">${money(item.result.gradedPrice)} <span style="font-size:10.5px;color:${d >= 0 ? 'var(--win)' : '#ff7b7b'}">(${d >= 0 ? '+' : '-'}${money(Math.abs(d))})</span></div>
       </div>`;
@@ -6182,56 +6333,169 @@
 
   // ---------------- zoom & price verifier modal ----------------
   function openZoomPull(p, setName) {
+    const rawKey = (p?.card?.id || '') + (p?.reverse ? '-rev' : '');
+    const inBinder = rawKey && load('ppb_binder', {})[rawKey] ? rawKey : '';
     openZoomCard({
       imgUrl: p.card.images?.large || p.card.images?.small,
+      smallUrl: p.card.images?.small || '',
       name: p.card.name, number: p.card.number, rarity: p.card.rarity,
       variant: p.variant, price: p.price, source: p.source,
       breakdown: p.breakdown, updatedAt: p.card.updatedAt, tcgUrl: p.card.tcgUrl, setName,
+      binderKey: inBinder,
     });
   }
 
-  function openZoomCard({ imgUrl, name, number, rarity, variant, price, source, breakdown, updatedAt, tcgUrl, setName, grade, slabLabel, slabObj, binderKey = '' }) {
+  function openZoomCard({ imgUrl, smallUrl = '', name, number, rarity, variant, price, source, breakdown, updatedAt, tcgUrl, setName, grade, slabLabel, slabObj, binderKey = '' }) {
     const z = $('#zoomImg');
     const slab = $('#zoomSlab');
     const slabWrap = $('#zoomSlabWrap');
+    const zoomBox = $('#zoomBox');
+    const loupeTip = $('#zoomLoupeTip');
+    const flipBtn = $('#zoomFlipBtn');
+    const centerBtn = $('#zoomCenterBtn');
+    const uvBtn = $('#zoomUvBtn');
+    const gradeBtn = $('#zoomGradeBtn');
+    const isSealedShowcase = /sealed/i.test(variant || '');
     const isRev = !grade && /reverse/i.test(variant || '');
     const revS = isRev ? resolveRevStyle({ reverse: true, set: setName }) : null;
     const rawHolo = !grade ? holoTierClass(price, P.tierOf(rarity), isRev, setName) : '';
     const tiltHint = $('#zoomTiltHint');
+
+    zoomBox?.classList.remove('uv-blacklight-on');
+    loupeTip?.classList.add('hidden');
+    if (loupeTip) loupeTip.innerHTML = '';
+
     if (grade && slabWrap) {
-      z.classList.add('hidden');
-      slab.classList.add('hidden');
+      z?.classList.add('hidden');
+      slab?.classList.add('hidden');
       const s = slabObj || { grader: 'PSA', disp: String(grade), blackLabel: false, pristine: false, tagScore: null, cert: '', subgrades: null };
-      slabWrap.innerHTML = realSlabHTML({ imgUrl, name, set: setName, number, grader: s.grader, disp: s.disp, blackLabel: s.blackLabel, pristine: s.pristine, tagScore: s.tagScore, cert: s.cert, subgrades: s.subgrades });
+      slabWrap.innerHTML = realSlabHTML({
+        imgUrl, smallUrl, name, set: setName, number,
+        grader: s.grader, disp: s.disp, blackLabel: s.blackLabel, pristine: s.pristine,
+        tagScore: s.tagScore, cert: s.cert, subgrades: s.subgrades, withBack: true,
+      });
       slabWrap.classList.remove('hidden');
-      if (tiltHint) { tiltHint.textContent = '👆 Drag slab to turn in 3D'; tiltHint.classList.remove('hidden'); }
-    } else if ((rawHolo || revS) && slabWrap) {
-      z.classList.add('hidden');
-      slab.classList.add('hidden');
-      const foilCls = rawHolo || (revS ? `rev-foil rev-${esc(revS.id)}` : '');
-      slabWrap.innerHTML = `<div class="raw-zoom-card foil-tilt ${foilCls}">${revS ? revOverlayHTML(revS) : ''}<img class="zoom-art" src="${img(imgUrl)}" alt="${esc(name || '')}"></div>`;
+      if (tiltHint) { tiltHint.textContent = '👆 Drag slab in 3D'; tiltHint.classList.remove('hidden'); }
+    } else if (slabWrap && !isSealedShowcase) {
+      z?.classList.add('hidden');
+      slab?.classList.add('hidden');
+      const foilCls = rawHolo || (revS ? `rev-foil rev-${esc(revS.id)}` : 'crisp-matte-card');
+      const crispSrc = esc(hdImg(imgUrl || smallUrl, smallUrl || imgUrl));
+      const centeringOverlay = `<div class="zoom-centering-grid hidden" aria-hidden="true"><span class="cg-box cg-outer"></span><span class="cg-box cg-55"></span><span class="cg-box cg-50"></span><span class="cg-cross-h"></span><span class="cg-cross-v"></span><span class="cg-tag">50/50 · 55/45 LOUPE</span></div>`;
+      const frontRaw = `<div class="raw-zoom-card ${foilCls}">
+        ${revS ? revOverlayHTML(revS) : ''}
+        <img class="zoom-art" src="${crispSrc}" alt="${esc(name || '')}">
+        ${centeringOverlay}
+        <div class="rs-glass-sheen raw-sheen"></div>
+      </div>`;
+      const backRaw = `<div class="raw-zoom-card raw-zoom-back">
+        <div class="zoom-card-back-art">
+          <div class="zcb-ring"><div class="zcb-pokeball"></div></div>
+          <span class="zcb-brand">POKÉMON TCG</span>
+        </div>
+        <div class="rs-glass-sheen raw-sheen"></div>
+      </div>`;
+      slabWrap.innerHTML = `<div class="zoom-flip-stage foil-tilt" id="zoomFlipStage">
+        <div class="zoom-flip-inner">
+          <div class="zoom-flip-face front">${frontRaw}</div>
+          <div class="zoom-flip-face back">${backRaw}</div>
+        </div>
+      </div>`;
       slabWrap.classList.remove('hidden');
       if (tiltHint) {
-        const artLabel = rawHolo.includes('starlight') ? 'Starlight Artwork Holo'
-          : rawHolo.includes('cosmos') ? 'Cosmos Artwork Holo'
-            : rawHolo.includes('art-holo') ? 'Artwork Holofoil' : 'holo';
-        tiltHint.textContent = revS ? `👆 Drag to tilt ${revS.label}` : `👆 Drag card to tilt ${artLabel}`;
+        const artLabel = rawHolo.includes('starlight') ? 'Starlight Holo'
+          : rawHolo.includes('cosmos') ? 'Cosmos Holo'
+            : rawHolo.includes('art-holo') ? 'Artwork Holo'
+              : rawHolo ? 'Prismatic Holo' : '3D Card';
+        tiltHint.textContent = revS ? `👆 Drag to tilt ${revS.label}` : `👆 Drag to tilt ${artLabel}`;
         tiltHint.classList.remove('hidden');
       }
     } else {
       if (slabWrap) { slabWrap.classList.add('hidden'); slabWrap.innerHTML = ''; }
       if (tiltHint) tiltHint.classList.add('hidden');
-      z.classList.remove('hidden');
-      z.style.visibility = ''; delete z.dataset.retried; z.src = img(imgUrl);
-      if (grade) { slab.textContent = `${slabLabel || ('PSA ' + grade)} SLAB`; slab.classList.remove('hidden'); }
-      else slab.classList.add('hidden');
+      z?.classList.remove('hidden');
+      if (z) { z.style.visibility = ''; delete z.dataset.retried; delete z.dataset.hdFallback; z.src = hdImg(imgUrl || smallUrl, smallUrl || imgUrl); }
+      if (grade && slab) { slab.textContent = `${slabLabel || ('PSA ' + grade)} SLAB`; slab.classList.remove('hidden'); }
+      else slab?.classList.add('hidden');
     }
+
+    // Wire 🔄 Flip Front ⇄ Back
+    if (flipBtn) {
+      const stageEl = $('#zoomFlipStage');
+      flipBtn.classList.toggle('hidden', !stageEl);
+      flipBtn.classList.remove('primary');
+      flipBtn.textContent = '🔄 Flip Back';
+      if (stageEl) {
+        flipBtn.onclick = () => {
+          const flipped = stageEl.classList.toggle('is-flipped');
+          flipBtn.classList.toggle('primary', flipped);
+          flipBtn.textContent = flipped ? '🔄 Flip Front' : '🔄 Flip Back';
+          SFX.flip();
+        };
+      }
+    }
+
+    // Wire 🎯 Collector's 50/50 & 55/45 Centering Gauge (Raw Cards)
+    if (centerBtn) {
+      const showCenter = !grade && !isSealedShowcase && !!$('#zoomFlipStage');
+      centerBtn.classList.toggle('hidden', !showCenter);
+      centerBtn.classList.remove('primary');
+      centerBtn.textContent = '🎯 Centering';
+      if (showCenter) {
+        centerBtn.onclick = () => {
+          const gridEl = slabWrap?.querySelector('.zoom-centering-grid');
+          if (!gridEl) return;
+          $('#zoomFlipStage')?.classList.remove('is-flipped');
+          if (flipBtn) { flipBtn.classList.remove('primary'); flipBtn.textContent = '🔄 Flip Back'; }
+          const active = !gridEl.classList.toggle('hidden');
+          centerBtn.classList.toggle('primary', active);
+          if (loupeTip) {
+            if (active) {
+              const setMeta = S.sets.find((s) => s.name === setName);
+              const era = P.eraOfSet ? P.eraOfSet(setMeta || setName || '') : 'modern';
+              const psaPv = P.graderPreview ? P.graderPreview(Math.max(0.25, Number(price) || 1), 'PSA', era) : null;
+              const bgsPv = P.graderPreview ? P.graderPreview(Math.max(0.25, Number(price) || 1), 'BGS', era) : null;
+              loupeTip.innerHTML = `🎯 <b>Pre-Grade Centering Loupe:</b> Cyan inner box = <b>50/50 Pristine</b> · Gold box = <b>55/45 PSA 10</b>${psaPv ? ` · Est. PSA 10: <b style="color:var(--win)">${money(psaPv.topValue)}</b> (${psaPv.gemRatePct}% Gem rate)` : ''}${bgsPv ? ` · BGS 10 BL: <b style="color:var(--yellow)">${money(bgsPv.topValue)}</b>` : ''}`;
+              loupeTip.classList.remove('hidden');
+            } else {
+              loupeTip.classList.add('hidden');
+            }
+          }
+        };
+      }
+    }
+
+    // Wire 🔦 365nm UV Blacklight Security Check (Graded Slabs)
+    if (uvBtn) {
+      const showUv = !!grade && !!$('#zoomFlipStage');
+      uvBtn.classList.toggle('hidden', !showUv);
+      uvBtn.classList.remove('primary');
+      uvBtn.textContent = '🔦 UV Check';
+      if (showUv) {
+        uvBtn.onclick = () => {
+          const on = zoomBox?.classList.toggle('uv-blacklight-on');
+          uvBtn.classList.toggle('primary', !!on);
+          uvBtn.textContent = on ? '🔦 UV: ON' : '🔦 UV Check';
+          if (loupeTip) {
+            if (on) {
+              const gName = slabObj?.grader || 'PSA';
+              const certN = slabObj?.cert || '84920144';
+              loupeTip.innerHTML = `🔦 <b>365nm UV Security Verified:</b> Authentic ${esc(gName)} fluorescent watermark &amp; sonic-weld seal detected (Cert <b>#${esc(certN)}</b>).`;
+              loupeTip.classList.remove('hidden');
+            } else {
+              loupeTip.classList.add('hidden');
+            }
+          }
+        };
+      }
+    }
+
     const gyroBtn = $('#zoomGyroBtn');
-    const can3d = !!(grade || rawHolo || revS);
+    const can3d = !!$('#zoomFlipStage');
     if (gyroBtn) {
       gyroBtn.classList.toggle('hidden', !(can3d && typeof window.DeviceOrientationEvent !== 'undefined'));
     }
-    $('#zoomInfo').textContent = `${name}${number ? ' #' + number : ''}${variant ? ' · ' + variant : ''} · ${rarity || ''} · ${money(price)}${setName ? ' · ' + setName : ''}`;
+    $('#zoomInfo').textContent = `${name}${number ? ' #' + number : ''}${variant ? ' · ' + variant : ''}${rarity ? ' · ' + rarity : ''} · ${money(price)}${setName ? ' · ' + setName : ''}`;
     const chips = [];
     if (breakdown?.market) chips.push(`<span>Market <b>${money(breakdown.market)}</b></span>`);
     if (breakdown?.low) chips.push(`<span>Low <b>${money(breakdown.low)}</b></span>`);
@@ -6239,9 +6503,35 @@
     if (breakdown?.high) chips.push(`<span>High <b>${money(breakdown.high)}</b></span>`);
     if (source) chips.push(`<span>${esc(source)}${updatedAt ? ` (${esc(updatedAt)})` : ''}</span>`);
     $('#zoomPrices').innerHTML = chips.join('');
+
+    const binderEntry = binderKey ? load('ppb_binder', {})[binderKey] : null;
+    if (gradeBtn) {
+      gradeBtn.classList.toggle('hidden', !binderEntry);
+      if (binderEntry) {
+        if (binderEntry.grade) {
+          gradeBtn.textContent = '🔨 Crack / Crossover';
+          gradeBtn.classList.remove('primary');
+          gradeBtn.onclick = () => {
+            zoomBox?.classList.remove('uv-blacklight-on');
+            $('#zoomModal').classList.add('hidden');
+            openSlabUpgradeModal(binderKey);
+          };
+        } else {
+          const fee = P.gradingFeeFor ? P.gradingFeeFor(binderEntry.basePrice ?? binderEntry.price, 'CGC') : 12;
+          gradeBtn.textContent = `🏆 Grade Card (from ${money(fee)})`;
+          gradeBtn.classList.add('primary');
+          gradeBtn.onclick = () => {
+            zoomBox?.classList.remove('uv-blacklight-on');
+            $('#zoomModal').classList.add('hidden');
+            openGradePicker(binderKey);
+          };
+        }
+      }
+    }
+
     const lockBtn = $('#zoomLockBtn');
     if (lockBtn) {
-      const hasBinderEntry = !!(binderKey && load('ppb_binder', {})[binderKey]);
+      const hasBinderEntry = !!binderEntry;
       lockBtn.classList.toggle('hidden', !hasBinderEntry);
       if (hasBinderEntry) {
         const syncLockBtn = () => {
@@ -9517,9 +9807,9 @@
       el.style.removeProperty('--ry');
     };
 
-    // Touch & mouse drag-to-turn specifically for inspectable Slabs & Zoomed Holo Cards
+    // Touch & mouse drag-to-turn specifically for inspectable Slabs & Zoomed Cards
     document.addEventListener('pointerdown', (e) => {
-      const slab = e.target?.closest?.('.real-slab, .raw-zoom-card');
+      const slab = e.target?.closest?.('.zoom-flip-stage') || e.target?.closest?.('.real-slab, .raw-zoom-card');
       if (!slab) return;
       if (e.button && e.button !== 0) return;
       e.preventDefault();
@@ -9554,7 +9844,7 @@
       if (!r.width || !r.height) return;
       const px = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
       const py = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-      const isSlab = el.classList.contains('real-slab') || el.classList.contains('raw-zoom-card');
+      const isSlab = el.classList.contains('zoom-flip-stage') || el.classList.contains('real-slab') || el.classList.contains('raw-zoom-card');
       const maxAngle = isSlab ? 26 : 11;
       applyTilt(el, (0.5 - py) * maxAngle, (px - 0.5) * maxAngle, px * 100, py * 100);
       el.classList.add('tilting');
@@ -9587,7 +9877,7 @@
       if (!gyroOn || drag) return;
       const modal = $('#zoomModal');
       if (!modal || modal.classList.contains('hidden')) return;
-      const target = modal.querySelector('#zoomSlabWrap .real-slab, #zoomSlabWrap .raw-zoom-card');
+      const target = modal.querySelector('#zoomSlabWrap .zoom-flip-stage, #zoomSlabWrap .real-slab, #zoomSlabWrap .raw-zoom-card');
       if (!target) return;
       const b = Number(e.beta);
       const g = Number(e.gamma);
@@ -9609,7 +9899,7 @@
           gyroOn = false;
           baseBeta = null; baseGamma = null;
           window.removeEventListener('deviceorientation', onOrientation);
-          const target = $('#zoomSlabWrap')?.querySelector('.real-slab, .raw-zoom-card');
+          const target = $('#zoomSlabWrap')?.querySelector('.zoom-flip-stage, .real-slab, .raw-zoom-card');
           resetTilt(target);
           gyroBtn.textContent = '📱 Gyro Tilt: Off';
           gyroBtn.classList.remove('on');
@@ -10694,10 +10984,11 @@
     grid.innerHTML = items.slice(0, 120).map((e) => {
       const sel = tradeUpSelected.has(e.id);
       const sm = slabMeta(e);
-      return `<div class="bcard selectable ${sel ? 'selected' : ''} ${sm?.cardCls || ''}" data-tu-key="${esc(e.id)}">
+      const slabCaseCls = sm ? `is-slab-card slab-case-${sm.grader.toLowerCase()} ${sm.cardCls || ''}` : '';
+      return `<div class="bcard selectable ${sel ? 'selected' : ''} ${slabCaseCls}" data-tu-key="${esc(e.id)}">
         <span class="sel-check">${sel ? '✓' : ''}</span>
-        ${sm ? compactSlabHeaderHTML(sm) : ''}
-        <div class="bframe"><img src="${esc(img(e.img))}" alt="${esc(e.name)}" loading="lazy"></div>
+        ${sm ? compactSlabHeaderHTML(sm, e) : ''}
+        <div class="bframe ${sm ? 'slab-well' : ''}"><img src="${esc(hdImg(e.large || e.img, e.img))}" alt="${esc(e.name)}" loading="lazy"></div>
         <div class="meta"><span class="n">${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
         <div class="meta"><span class="n">${esc(e.set || '')}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
       </div>`;

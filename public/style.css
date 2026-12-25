@@ -4550,4 +4550,718 @@ body.has-wallpaper #arena .lane::before {
   }
 }
 
+/* =========================================================================
+   PokéPack v9.2: 1024p Crisp Optical Cards, Physical Sonic-Welded Acrylic
+   Slabs Everywhere, 3D Flip-to-Back, 50/50 Centering Loupe & 365nm UV Check
+   ========================================================================= */
+
+/* ---------- 1. Crisp 1024p Optical Card Rendering & Zero-Crop Borders ---------- */
+.card .front img.cimg,
+.bcard .bframe > img,
+.rs-well img,
+.raw-zoom-card img.zoom-art,
+.profile-slot-raw img {
+  object-fit: contain !important;
+  background: #0b0f1e;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  filter: contrast(1.025) saturate(1.03);
+}
+.zoom > img {
+  max-height: 58dvh;
+  max-width: 88vw;
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .7);
+}
+.zoom .real-slab img,
+.zoom .raw-zoom-card img {
+  max-height: none;
+  max-width: 100%;
+  box-shadow: none;
+}
+.ms-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ---------- 2. Miniature Physical Sonic-Welded Acrylic Slabs (Binder, Showcase, Batch Return) ---------- */
+.bcard.is-slab-card,
+.bg-return-slot.is-slab-card {
+  padding: 7px 7px 8px;
+  border-radius: 13px;
+  background:
+    linear-gradient(155deg, rgba(235, 245, 255, .20) 0%, rgba(30, 42, 74, .62) 38%, rgba(16, 22, 44, .88) 72%, rgba(215, 235, 255, .18) 100%);
+  border: 2px solid rgba(220, 236, 255, .44);
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, .48),
+    inset 0 -2px 5px rgba(0, 0, 0, .55),
+    inset 0 0 0 3px rgba(255, 255, 255, .07),
+    0 12px 26px rgba(0, 0, 0, .48);
+}
+.bcard.is-slab-card.slab-psa-10,
+.bg-return-slot.is-slab-card.slab-psa-10 {
+  border-color: rgba(255, 224, 102, .78);
+  box-shadow: inset 0 1.5px 3px rgba(255, 255, 255, .55), 0 0 22px rgba(255, 216, 74, .34);
+}
+.bcard.is-slab-card.slab-bgs-bl,
+.bg-return-slot.is-slab-card.slab-bgs-bl {
+  background: linear-gradient(160deg, #17171f 0%, #09090d 55%, #231c08 100%);
+  border-color: #ffd84a;
+  box-shadow: inset 0 1.5px 3px rgba(255, 216, 74, .48), 0 0 26px rgba(255, 216, 74, .52);
+}
+.bcard.is-slab-card.slab-cgc-pristine,
+.bg-return-slot.is-slab-card.slab-cgc-pristine {
+  background: linear-gradient(160deg, #1c180c 0%, #0d0d12 58%, #261e08 100%);
+  border-color: #ffd84a;
+  box-shadow: inset 0 1.5px 3px rgba(255, 216, 74, .45), 0 0 24px rgba(255, 216, 74, .45);
+}
+.bcard.is-slab-card.slab-case-tag,
+.bg-return-slot.is-slab-card.slab-case-tag {
+  background: linear-gradient(155deg, rgba(165, 248, 255, .20), rgba(12, 28, 42, .78) 50%, rgba(126, 249, 255, .18));
+  border-color: rgba(138, 247, 255, .62);
+}
+
+/* Rich Multi-Line Company Flip Labels inside Binder / Showcase / Batch Return */
+.bcard-slab-head {
+  width: 100%;
+  border-radius: 5px;
+  padding: 0;
+  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .42);
+}
+.bsh-psa-strip {
+  display: flex;
+  justify-content: space-between;
+  padding: 1px 5px;
+  font-size: 6.5px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #273650;
+  background: linear-gradient(90deg, #cdd8ea, #ffffff 30%, #b7cae8 58%, #f4ddff 82%, #cbd8ee);
+  border-bottom: 1px solid #d6dce6;
+}
+.bsh-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 5px;
+  width: 100%;
+}
+.bsh-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  line-height: 1.15;
+}
+.bsh-title {
+  font-size: 8.5px;
+  font-weight: 900;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bsh-cert {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 7.5px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  opacity: .84;
+  margin-top: 1px;
+}
+.bsh-bar {
+  display: inline-block;
+  width: 24px;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 2px, currentColor 2px 3.2px, transparent 3.2px 4.2px);
+  opacity: .85;
+  flex-shrink: 0;
+}
+.bsh-qr {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 3px 3px;
+  flex-shrink: 0;
+}
+.bsh-psa-shield {
+  font-size: 7px;
+  font-weight: 900;
+  padding: 1.5px 3.5px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #cc1622 50%, #1b3c88 50%);
+  color: #fff;
+  letter-spacing: .4px;
+  flex-shrink: 0;
+}
+.bsh-grade-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  padding-left: 4px;
+  border-left: 1px solid rgba(128, 136, 155, .35);
+  line-height: 1;
+  flex-shrink: 0;
+}
+.bsh-gw {
+  font-size: 6.5px;
+  font-weight: 900;
+  letter-spacing: .3px;
+}
+.bsh-psa .bsh-gw,
+.bsh-psa10 .bsh-gw {
+  color: #cc1622;
+}
+.bsh-gn {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+}
+.bsh-brand {
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: .8px;
+  opacity: .85;
+}
+.bsh-bgs-quad {
+  font-size: 7.5px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bsh-bgs-quad b {
+  opacity: .68;
+  margin-right: .5px;
+}
+.bsh-bgs-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  background: rgba(0, 0, 0, .09);
+  line-height: 1;
+  flex-shrink: 0;
+}
+.bsh-cgc-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: .4px;
+}
+.bsh-cgc-pill {
+  background: #111;
+  color: #fff;
+  padding: 0.5px 4px;
+  border-radius: 2px;
+  font-size: 7.5px;
+}
+.bsh-cgc-p .bsh-cgc-pill {
+  background: #ffd84a;
+  color: #111;
+}
+.bsh-cgc-box {
+  min-width: 26px;
+  height: 24px;
+  border-radius: 4px;
+  background: #111;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+.bsh-cgc-p .bsh-cgc-box {
+  background: linear-gradient(135deg, #c99414, #ffe785);
+  color: #161000;
+  border: 1px solid #fff3b5;
+}
+.bsh-tag-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8.5px;
+  letter-spacing: 1px;
+  color: #8af7ff;
+}
+.bsh-dig {
+  font-size: 7.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(126, 249, 255, .16);
+  border: 1px solid rgba(126, 249, 255, .5);
+  letter-spacing: .3px;
+}
+.bsh-tag-p {
+  background: rgba(8, 28, 38, .92);
+  color: #b5fcff;
+  border: 1.5px solid #7ef9ff;
+  box-shadow: 0 0 10px rgba(126, 249, 255, .38);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Recessed Sonic-Welded Acrylic Card Well inside Binder / Showcase / Batch Return */
+.bframe.slab-well,
+.bg-slot-img-wrap.slab-well {
+  padding: 4px;
+  border-radius: 7px;
+  background: rgba(5, 9, 18, .66);
+  border: 1.5px solid rgba(255, 255, 255, .28);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .78), 0 1px 0 rgba(255, 255, 255, .22);
+}
+.bframe.slab-well > img {
+  border-radius: 4.5px;
+}
+.mini-slab-tab {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+  z-index: 3;
+  border: 1.5px solid rgba(255, 255, 255, .38);
+  background: rgba(255, 255, 255, .10);
+}
+.mini-slab-tab.tl { top: 2px; left: 2px; border-right: 0; border-bottom: 0; border-radius: 3px 0 0 0; }
+.mini-slab-tab.tr { top: 2px; right: 2px; border-left: 0; border-bottom: 0; border-radius: 0 3px 0 0; }
+.mini-slab-tab.bl { bottom: 2px; left: 2px; border-right: 0; border-top: 0; border-radius: 0 0 0 3px; }
+.mini-slab-tab.br { bottom: 2px; right: 2px; border-left: 0; border-top: 0; border-radius: 0 0 3px 0; }
+.mini-slab-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(125deg, transparent 20%, rgba(255, 255, 255, .15) 38%, rgba(255, 255, 255, .03) 48%, transparent 65%);
+}
+.mini-slab-etch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 3px;
+  margin-top: -2px;
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: .8px;
+  color: rgba(220, 235, 255, .52);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ---------- 3. Upgraded Full-Size Physical Slab + 3D Flip-to-Back Stage ---------- */
+.rs-sleeve {
+  position: relative;
+  border-radius: 5px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .18);
+}
+.rs-rail {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  height: 2px;
+  background: rgba(255, 255, 255, .28);
+  border-radius: 2px;
+  z-index: 3;
+  pointer-events: none;
+}
+.rs-rail.top { top: 2px; }
+.rs-rail.bot { bottom: 2px; }
+.rs-glass-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 5;
+  background:
+    linear-gradient(
+      118deg,
+      transparent 16%,
+      rgba(255, 255, 255, .20) calc(var(--mx, 42%) - 8%),
+      rgba(255, 255, 255, .04) var(--mx, 42%),
+      transparent calc(var(--mx, 42%) + 18%)
+    );
+  mix-blend-mode: screen;
+}
+.rs-bottom-etch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 7px;
+  padding: 0 4px;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 1.1px;
+  color: rgba(235, 245, 255, .58);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .65);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.rs-etch-brand {
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  background: rgba(255, 255, 255, .07);
+  letter-spacing: 1.4px;
+}
+
+/* 3D Flippable Stage inside #zoomModal */
+.zoom-flip-stage {
+  perspective: 1200px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  transition: transform .12s ease-out;
+}
+.zoom-flip-stage.tilting {
+  transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.02) !important;
+}
+.zoom-flip-inner {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform .58s cubic-bezier(.24, .82, .25, 1.08);
+}
+.zoom-flip-stage.is-flipped .zoom-flip-inner {
+  transform: rotateY(180deg);
+}
+.zoom-flip-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+.zoom-flip-face.back {
+  transform: rotateY(180deg);
+}
+
+/* Raw Card Crisp Frame & Custom Card-Back Sleeve inside Zoom */
+.raw-zoom-card {
+  position: relative;
+  width: 282px;
+  max-width: 86vw;
+  border-radius: 14px;
+  padding: 3.5px;
+  overflow: hidden;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, .74), inset 0 1px 0 rgba(255, 255, 255, .4);
+}
+.raw-zoom-card.crisp-matte-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, .36), rgba(110, 168, 255, .20), rgba(255, 255, 255, .24));
+}
+.raw-zoom-back {
+  display: flex;
+  padding: 6px;
+  background: #172a5c;
+  border: 2px solid rgba(255, 255, 255, .35);
+}
+.zoom-card-back-art {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 10px;
+  border: 6px solid #1d3f8f;
+  background:
+    radial-gradient(circle at 50% 46%, rgba(46, 98, 208, .55), #0b1838 74%);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  position: relative;
+  overflow: hidden;
+}
+.zcb-ring {
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  padding: 7px;
+  background: conic-gradient(from 30deg, rgba(255, 216, 74, .65), rgba(110, 168, 255, .75), rgba(255, 216, 74, .65));
+  box-shadow: 0 0 24px rgba(110, 168, 255, .45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.zcb-pokeball {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 4px solid #10131e;
+  background:
+    radial-gradient(circle at 50% 50%, #ffffff 0 13%, #10131e 13% 21%, transparent 21%),
+    linear-gradient(180deg, #e02838 0 46%, #10131e 46% 54%, #f3f6fb 54% 100%);
+}
+.zcb-brand {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 2.2px;
+  color: #ffe066;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .85);
+}
+body[data-sleeve="gold"] .zoom-card-back-art {
+  background: radial-gradient(circle at 50% 42%, #fff4b8 0%, #d89b00 38%, #4d3200 88%);
+  border-color: #ffe87a;
+}
+body[data-sleeve="prismatic"] .zoom-card-back-art {
+  background: conic-gradient(from 45deg, #56f0ff, #ff6fd8, #ffe45c, #8c6bff, #56f0ff);
+  border-color: #ffffff;
+}
+body[data-sleeve="rocket"] .zoom-card-back-art {
+  background: radial-gradient(circle at 50% 45%, #e62639 0%, #520711 46%, #0b0b10 88%);
+  border-color: #ff4757;
+}
+body[data-sleeve="masterball"] .zoom-card-back-art {
+  background: radial-gradient(circle at 50% 42%, #ff7be5 0%, #7d2ae8 42%, #190a36 86%);
+  border-color: #e4a6ff;
+}
+
+/* Reverse Side of Physical Acrylic Slab (.real-slab-back) */
+.real-slab-back .rs-back-label {
+  border-radius: 5px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #f8fafd, #e7ecf4);
+  color: #121622;
+  border: 2.5px solid #cc1622;
+  text-align: left;
+}
+.real-slab-back.rs-bgs .rs-back-label,
+.real-slab-back.rs-bgs-gold .rs-back-label {
+  border-color: #d4a017;
+  background: linear-gradient(135deg, #f5e5a4, #d2a12a);
+}
+.real-slab-back.rs-bgs-bl .rs-back-label,
+.real-slab-back.rs-cgc-pristine .rs-back-label {
+  background: linear-gradient(135deg, #0b0b0f, #221a07);
+  color: #ffd84a;
+  border-color: #ffd84a;
+}
+.real-slab-back.rs-cgc .rs-back-label {
+  border-color: #12151e;
+}
+.real-slab-back.rs-tag .rs-back-label {
+  background: rgba(10, 26, 38, .55);
+  color: #dffcff;
+  border: 1px solid rgba(138, 247, 255, .55);
+}
+.rs-back-holo {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 7px;
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 1.1px;
+  color: #1d2b44;
+  background: linear-gradient(90deg, #c6d4ea, #ffffff 28%, #aee8ff 54%, #f7d6ff 78%, #c6d4ea);
+}
+.rs-back-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.rs-back-qr-box {
+  padding: 3px;
+  background: #fff;
+  color: #111;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, .2);
+  line-height: 0;
+  flex-shrink: 0;
+}
+.rs-qr.big {
+  width: 24px;
+  height: 24px;
+  background-size: 6px 6px;
+}
+.rs-back-meta {
+  flex: 1;
+  min-width: 0;
+}
+.rs-back-cert {
+  font-size: 10px;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.rs-back-sub {
+  font-size: 7.5px;
+  font-weight: 700;
+  opacity: .84;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 4. 🎯 Collector's 50/50 & 55/45 Centering Gauge + Loupe Bar ---------- */
+.zoom-loupe-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.zoom-hd-pill {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: .4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(50, 220, 134, .16);
+  border: 1px solid rgba(50, 220, 134, .5);
+  color: var(--win);
+}
+.zoom-loupe-tip {
+  max-width: 420px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.38;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(12, 18, 38, .92);
+  border: 1px solid rgba(126, 249, 255, .42);
+  color: #dff7ff;
+}
+.zoom-centering-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+.zoom-centering-grid .cg-box {
+  position: absolute;
+  border-radius: 6px;
+}
+.zoom-centering-grid .cg-outer {
+  inset: 2.2%;
+  border: 1.5px dashed rgba(255, 255, 255, .65);
+}
+.zoom-centering-grid .cg-55 {
+  inset: 4.5% 5.2%;
+  border: 1.5px solid rgba(255, 203, 5, .92);
+  box-shadow: 0 0 8px rgba(255, 203, 5, .45);
+}
+.zoom-centering-grid .cg-50 {
+  inset: 6.2% 7.0%;
+  border: 1.5px solid rgba(86, 245, 255, .95);
+  box-shadow: 0 0 8px rgba(86, 245, 255, .5);
+}
+.zoom-centering-grid .cg-cross-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(86, 245, 255, .55);
+}
+.zoom-centering-grid .cg-cross-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(86, 245, 255, .55);
+}
+.zoom-centering-grid .cg-tag {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(6, 12, 26, .88);
+  border: 1px solid #56f5ff;
+  color: #8af7ff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .7px;
+  white-space: nowrap;
+}
+
+/* ---------- 5. 🔦 365nm UV Blacklight Security Verification Mode ---------- */
+.rs-uv-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .25s ease;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 10px;
+}
+.zoom.uv-blacklight-on .real-slab {
+  border-color: #a970ff !important;
+  box-shadow:
+    inset 0 0 26px rgba(150, 75, 255, .65),
+    0 0 48px rgba(138, 66, 255, .75),
+    0 0 18px rgba(86, 245, 255, .45) !important;
+}
+.zoom.uv-blacklight-on .real-slab img {
+  filter: brightness(.72) contrast(1.12) hue-rotate(-14deg);
+}
+.zoom.uv-blacklight-on .rs-uv-layer {
+  opacity: 1;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(138, 68, 255, .28), rgba(32, 10, 68, .44) 75%),
+    repeating-linear-gradient(-32deg, rgba(86, 245, 255, .09) 0 2px, transparent 2px 11px);
+}
+.rs-uv-band {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  text-align: center;
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: #6efbff;
+  background: rgba(25, 10, 58, .76);
+  border: 1px dashed rgba(110, 251, 255, .75);
+  text-shadow: 0 0 10px #56f5ff, 0 0 18px #9b59ff;
+}
+.rs-uv-seal {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #6efbff;
+  background: rgba(22, 8, 54, .82);
+  color: #7ef9ff;
+  box-shadow: 0 0 22px rgba(110, 251, 255, .62), inset 0 0 12px rgba(164, 98, 255, .55);
+  text-shadow: 0 0 10px #6efbff;
+  transform: rotate(-6deg);
+}
+.rs-uv-seal span {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+.rs-uv-seal b {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  color: #ffe866;
+  text-shadow: 0 0 10px #ffd84a;
+}
+
+
 

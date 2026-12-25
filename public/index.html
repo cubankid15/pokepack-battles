@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9.0" />
+  <link rel="stylesheet" href="style.css?v=9.2" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -1112,19 +1112,25 @@
     </div>
   </div>
 
-  <!-- Card zoom & price breakdown -->
+  <!-- Card zoom, 3D Physical Slab Loupe, Centering Grid, UV Check & Price Breakdown -->
   <div id="zoomModal" class="modal hidden">
     <div class="zoom" id="zoomBox">
       <div id="zoomSlab" class="zoom-slab hidden"></div>
       <div id="zoomSlabWrap" class="hidden"></div>
-      <div class="tilt-row">
+      <div class="tilt-row zoom-loupe-bar">
+        <span id="zoomHdBadge" class="zoom-hd-pill">✨ HD 1024p</span>
         <div id="zoomTiltHint" class="tilt-hint hidden">👆 Drag to turn in 3D</div>
-        <button id="zoomGyroBtn" type="button" class="btn xs ghost hidden" title="Tilt your phone to shimmer holo foil in 3D">📱 Gyro Tilt: Off</button>
+        <button id="zoomFlipBtn" type="button" class="btn xs ghost" title="Flip card or physical slab 180° to inspect the back">🔄 Flip Back</button>
+        <button id="zoomCenterBtn" type="button" class="btn xs ghost hidden" title="Overlay a 50/50 &amp; 55/45 collector centering gauge before grading">🎯 Centering</button>
+        <button id="zoomUvBtn" type="button" class="btn xs ghost hidden" title="Shine a 365nm UV blacklight to verify slab security watermarks">🔦 UV Check</button>
+        <button id="zoomGyroBtn" type="button" class="btn xs ghost hidden" title="Tilt your phone to shimmer holo foil in 3D">📱 Gyro: Off</button>
       </div>
-      <img id="zoomImg" alt="" />
+      <div id="zoomLoupeTip" class="zoom-loupe-tip hidden"></div>
+      <img id="zoomImg" class="hidden" alt="" />
       <div id="zoomInfo" class="zoom-info"></div>
       <div id="zoomPrices" class="zoom-prices"></div>
       <div class="zoom-actions">
+        <button id="zoomGradeBtn" type="button" class="btn small primary hidden" title="Submit this card for grading or crossover">🏆 Grade Card</button>
         <button id="zoomLockBtn" type="button" class="btn small hidden" title="Lock card so it cannot be accidentally sold or traded up">🔓 Lock Card</button>
         <a id="zoomLink" class="btn small hidden" target="_blank" rel="noopener noreferrer">Verify on TCGplayer ↗</a>
         <button id="zoomCloseBtn" class="btn ghost small">Close</button>
@@ -1137,8 +1143,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=9.0"></script>
-  <script type="module" src="cloud.js?v=9.0"></script>
-  <script src="app.js?v=9.1"></script>
+  <script src="packs.js?v=9.2"></script>
+  <script type="module" src="cloud.js?v=9.2"></script>
+  <script src="app.js?v=9.2"></script>
 </body>
 </html>
