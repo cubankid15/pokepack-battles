@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8.9" />
+  <link rel="stylesheet" href="style.css?v=9.0" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -591,6 +591,7 @@
           </div>
           <div id="boxStats" class="stats-grid hidden"></div>
           <div id="boxChartWrap" class="box-chart-wrap hidden"></div>
+          <div id="boxCleanupBar" class="box-cleanup-bar hidden"></div>
           <div id="boxHitsWrap" class="hidden">
             <h2>Top Box Hits (All 360 cards added to your Binder)</h2>
             <div id="boxHitsGrid" class="binder-grid"></div>
@@ -818,8 +819,10 @@
               <button data-bf="all" class="on">All</button>
               <button data-bf="graded">Slabs</button>
               <button data-bf="raw">Raw</button>
+              <button data-bf="locked">🔒 Locked</button>
               <button data-bf="wishlist">⭐ Wishlist</button>
               <button data-bf="sealed">💼 Sealed <span id="binderSealedBadge" class="mini-count hidden">0</span></button>
+              <button data-bf="eras">🌍 Eras <span id="binderEraBadge" class="mini-count hidden">0</span></button>
             </div>
             <select id="binderSort">
               <option value="value">Sort: Value</option>
@@ -830,7 +833,7 @@
             </select>
             <button id="binderShelfModeBtn" class="btn small" title="Switch between visual physical Set Binder Covers and Cards View">📚 Shelf</button>
             <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
-            <button id="selectModeBtn" class="btn small" title="Select multiple cards to mass-sell at once">☑️ Select to Sell</button>
+            <button id="selectModeBtn" class="btn small" title="Select multiple cards to Bulk-Sell under a price or Batch Grade up to 10 cards">☑️ Bulk Sell / Grade</button>
             <button id="myProfileBtn" class="btn small" title="Preview your Public Trainer Profile & 3D Display Case">🏆 My Profile</button>
             <button id="flexCardBtn" class="btn small" title="Generate a shareable PNG Flex Card of your Trophy Showcase & Net Worth">📸 Flex PNG</button>
             <button id="sellDupesBtn" class="btn primary small">Sell Dupes</button>
@@ -1095,6 +1098,20 @@
     </div>
   </div>
 
+  <!-- 🏆 Batch Grading Queue & Return Reveal Modal -->
+  <div id="batchGradeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batchGradeTitle">
+    <div class="modal-card batch-grade-card">
+      <div class="daily-modal-head" style="margin-bottom:8px">
+        <div>
+          <h2 id="batchGradeTitle" style="margin:0">🏆 Batch Grading Submission</h2>
+          <div id="batchGradeSub" class="muted small">Submit up to 10 raw cards at once and reveal your slabs one-by-one like a real grading return!</div>
+        </div>
+        <button id="batchGradeCloseBtn" class="btn ghost small" aria-label="Close batch grading">✕</button>
+      </div>
+      <div id="batchGradeStage"></div>
+    </div>
+  </div>
+
   <!-- Card zoom & price breakdown -->
   <div id="zoomModal" class="modal hidden">
     <div class="zoom" id="zoomBox">
@@ -1108,6 +1125,7 @@
       <div id="zoomInfo" class="zoom-info"></div>
       <div id="zoomPrices" class="zoom-prices"></div>
       <div class="zoom-actions">
+        <button id="zoomLockBtn" type="button" class="btn small hidden" title="Lock card so it cannot be accidentally sold or traded up">🔓 Lock Card</button>
         <a id="zoomLink" class="btn small hidden" target="_blank" rel="noopener noreferrer">Verify on TCGplayer ↗</a>
         <button id="zoomCloseBtn" class="btn ghost small">Close</button>
       </div>
@@ -1119,8 +1137,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=8.9"></script>
-  <script type="module" src="cloud.js?v=8.9"></script>
-  <script src="app.js?v=8.9"></script>
+  <script src="packs.js?v=9.0"></script>
+  <script type="module" src="cloud.js?v=9.0"></script>
+  <script src="app.js?v=9.0"></script>
 </body>
 </html>

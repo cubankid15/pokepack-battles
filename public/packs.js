@@ -1663,11 +1663,47 @@
     };
   }
 
+  // 🌍 Era Completion Passport (Collect across all 9 Pokémon TCG eras for Cash + Collector XP!)
+  const ERA_PASSPORT_ERAS = [
+    { id: 'wotc', name: 'WOTC Vintage', years: '1999–2002', emoji: '🏛️', accent: '#39c87e', mon: POKE_ART(6), sampleSet: 'base1', desc: 'Base, Jungle, Fossil, Rocket, Gym, Neo & Legendary Collection' },
+    { id: 'ecard', name: 'e-Card Classics', years: '2002–2003', emoji: '🏔️', accent: '#56e6d4', mon: POKE_ART(250), sampleSet: 'ecard3', desc: 'Expedition, Aquapolis & Skyridge Crystal Legends' },
+    { id: 'ex', name: 'EX Series', years: '2003–2007', emoji: '⚡', accent: '#ffb02e', mon: POKE_ART(384), sampleSet: 'ex15', desc: 'Ruby & Sapphire through Dragon Frontiers & Power Keepers' },
+    { id: 'dp_hgss', name: 'DP · Platinum · HGSS', years: '2007–2011', emoji: '💎', accent: '#6ea8ff', mon: POKE_ART(249), sampleSet: 'hgss4', desc: 'Diamond & Pearl, Platinum, HeartGold & SoulSilver, Call of Legends' },
+    { id: 'bw_xy', name: 'Black & White · XY', years: '2011–2016', emoji: '🧬', accent: '#a86bff', mon: POKE_ART(150), sampleSet: 'xy12', desc: 'Dark Explorers, Plasma Freeze, Flashfire & XY Evolutions' },
+    { id: 'sm', name: 'Sun & Moon', years: '2017–2019', emoji: '☀️', accent: '#ff9234', mon: POKE_ART(94), sampleSet: 'sm12', desc: 'Team Up, Hidden Fates, Unbroken Bonds & Cosmic Eclipse' },
+    { id: 'swsh', name: 'Sword & Shield', years: '2020–2023', emoji: '⚔️', accent: '#ffe066', mon: POKE_ART(197), sampleSet: 'swsh7', desc: 'Evolving Skies, Crown Zenith, Lost Origin & Celebrations' },
+    { id: 'sv', name: 'Scarlet & Violet', years: '2023–2025', emoji: '✨', accent: '#ff6fd8', mon: POKE_ART(700), sampleSet: 'sv3pt5', desc: '151, Prismatic Evolutions, Surging Sparks & Destined Rivals' },
+    { id: 'mega', name: 'Mega Evolution', years: '2025–2026', emoji: '🔥', accent: '#ff5263', mon: POKE_ART(25), sampleSet: 'me1', desc: 'Mega Evolution, Phantasmal Flames, 30th Celebration & Delta Reign' },
+  ];
+
+  const ERA_PASSPORT_MILESTONES = [
+    { count: 10, tier: 'Bronze', emoji: '🥉', reward: 25, xp: 40 },
+    { count: 35, tier: 'Silver', emoji: '🥈', reward: 75, xp: 90 },
+    { count: 75, tier: 'Gold', emoji: '🥇', reward: 175, xp: 180 },
+    { count: 150, tier: 'Era Master', emoji: '👑', reward: 400, xp: 350 },
+  ];
+
+  function eraPassportIdOf(setOrId, seriesOpt = '') {
+    const id = String(typeof setOrId === 'object' ? (setOrId?.id || '') : (setOrId || '')).toLowerCase();
+    const series = String(typeof setOrId === 'object' ? (setOrId?.series || '') : (seriesOpt || '')).toLowerCase();
+    const name = String(typeof setOrId === 'object' ? (setOrId?.name || '') : '').toLowerCase();
+    if (/^me\d|^me/.test(id) || /mega/.test(series)) return 'mega';
+    if (/^(sv|rsv|zsv)/.test(id) || /scarlet|violet/.test(series)) return 'sv';
+    if (/^(swsh|cel25|pgo|fut20)/.test(id) || /sword|shield/.test(series)) return 'swsh';
+    if (/^(sm|det1)/.test(id) || /sun|moon/.test(series)) return 'sm';
+    if (/^(bw|xy|g1|dc1)/.test(id) || /black|white|\bxy\b/.test(series)) return 'bw_xy';
+    if (/^(dp|pl|hgss|col1)/.test(id) || /diamond|pearl|platinum|heartgold|soulsilver|call of legends/.test(series)) return 'dp_hgss';
+    if (/^(ex|pop|np|tk)/.test(id) || /^ex$/.test(series)) return 'ex';
+    if (/^ecard/.test(id) || /e-card/.test(series) || /\b(expedition|aquapolis|skyridge)\b/.test(name)) return 'ecard';
+    return 'wotc';
+  }
+
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
     MASTER_SET_MILESTONES, PACK_ART_URLS, BOOSTER_BOX_URLS, BOOSTER_BUNDLE_URLS, WEEKLY_SETS, PLAYMATS, CARD_SLEEVES,
-    tierOf, eraOfSet, packThemeOf, packArtsOf, realPackArtUrl, realBoosterBoxUrl, realBoosterBundleUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
+    ERA_PASSPORT_ERAS, ERA_PASSPORT_MILESTONES,
+    tierOf, eraOfSet, eraPassportIdOf, packThemeOf, packArtsOf, realPackArtUrl, realBoosterBoxUrl, realBoosterBundleUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
     currentFlashDeal, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
   };

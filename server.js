@@ -565,6 +565,37 @@ function getWeeklyBoard(weekSlot) {
 }
 
 // ---- 🏆 Global Graded "Pop Report" & POP 1 Tracker ----
+// ---- 🎨 Public Profile Wallpaper & Collector Level Registry ----
+const PROFILE_THEMES_FILE = path.join(CACHE_DIR, 'profile-themes.json');
+const profileThemesMap = new Map(); // uid -> { uid, playmat, level, rankName, xp, updatedAt }
+try {
+  if (fs.existsSync(PROFILE_THEMES_FILE)) {
+    const savedThemes = JSON.parse(fs.readFileSync(PROFILE_THEMES_FILE, 'utf8'));
+    if (savedThemes && typeof savedThemes === 'object') {
+      for (const [k, v] of Object.entries(savedThemes)) {
+        if (v && typeof v === 'object') profileThemesMap.set(k, v);
+      }
+    }
+  }
+} catch {}
+const ALLOWED_PLAYMATS = new Set((PokePacks.PLAYMATS || []).map((m) => m.id));
+function saveProfileTheme(body) {
+  const uid = String(body?.uid || '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 128);
+  if (!uid) return null;
+  const playmat = ALLOWED_PLAYMATS.has(body?.playmat) ? body.playmat : 'default';
+  const level = Math.max(1, Math.min(50, Math.floor(Number(body?.level) || 1)));
+  const xp = Math.max(0, Math.min(10000000, Math.floor(Number(body?.xp) || 0)));
+  const rankName = String(body?.rankName || 'Rookie Ripper').trim().slice(0, 40);
+  const rec = { uid, playmat, level, xp, rankName, updatedAt: Date.now() };
+  profileThemesMap.set(uid, rec);
+  if (profileThemesMap.size > 5000) {
+    const oldest = [...profileThemesMap.entries()].sort((a, b) => (a[1].updatedAt || 0) - (b[1].updatedAt || 0))[0];
+    if (oldest) profileThemesMap.delete(oldest[0]);
+  }
+  fsp.writeFile(PROFILE_THEMES_FILE, JSON.stringify(Object.fromEntries(profileThemesMap))).catch(() => {});
+  return rec;
+}
+
 const popReportMap = new Map(); // key -> { key, cardId, cardName, setName, img, large, grader, gradeKey, gradeLabel, price, pop, firstTrainer, firstAt }
 function recordPopReport(raw) {
   const cardId = String(raw?.cardId || '').trim().slice(0, 64);
@@ -1393,6 +1424,19 @@ const server = http.createServer(async (req, res) => {
       const out = recordPopReport(body);
       if (!out) return send(res, 400, { error: 'Invalid slab record' });
       return send(res, 200, out);
+    }
+
+    // ---- 🎨 Public Profile Wallpaper & Collector Level API (/api/profile-theme) ----
+    if (p === '/api/profile-theme' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const out = saveProfileTheme(body);
+      if (!out) return send(res, 400, { error: 'Invalid uid' });
+      return send(res, 200, out);
+    }
+    let ptMatch = p.match(/^\/api\/profile-theme\/([a-zA-Z0-9._-]{1,128})$/);
+    if (ptMatch && req.method === 'GET') {
+      const rec = profileThemesMap.get(ptMatch[1]) || null;
+      return send(res, 200, { theme: rec });
     }
 
     let m = p.match(/^\/api\/cards\/([a-z0-9.\-]+)$/i);
