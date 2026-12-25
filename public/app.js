@@ -5548,12 +5548,15 @@
 
   function calcMassSellTotals(binderMap) {
     const lockedSet = getLockedSet();
+    const protectShowcase = S.massSellProtectShowcase !== false;
+    const showcaseSet = protectShowcase ? new Set(getShowcaseIds()) : null;
     let copies = 0, total = 0, unique = 0, rawSelected = 0;
     for (const key of S.binderSelected) {
       const e = binderMap[key];
       if (!e) continue;
       if (!e.grade) rawSelected++;
       if (lockedSet.has(key)) continue;
+      if (showcaseSet && showcaseSet.has(key)) continue;
       const qtyToSell = S.binderKeepOne ? Math.max(0, (e.qty || 1) - 1) : (e.qty || 1);
       if (qtyToSell > 0) {
         unique++;
@@ -5623,12 +5626,33 @@
         </div>
       </div>`;
 
+    const isGem10Slab = (e) => (Number(e?.grade) || 0) >= 10 || !!e?.pristine || !!e?.blackLabel;
+
+    const pruneIncompatibleSelections = () => {
+      const curBinder = load('ppb_binder', {});
+      const lockedSet = getLockedSet();
+      const showcaseSet = S.massSellProtectShowcase !== false ? new Set(getShowcaseIds()) : null;
+      for (const k of [...S.binderSelected]) {
+        const e = curBinder[k];
+        if (!e) { S.binderSelected.delete(k); continue; }
+        if (lockedSet.has(k) && e.grade) { S.binderSelected.delete(k); continue; }
+        if (showcaseSet && showcaseSet.has(k)) { S.binderSelected.delete(k); continue; }
+        const isSlab = (Number(e.grade) || 0) > 0;
+        if (S.massSellType === 'raw' && isSlab) { S.binderSelected.delete(k); continue; }
+        if (S.massSellType === 'slabs' && !isSlab) { S.binderSelected.delete(k); continue; }
+        if (isSlab && S.massSellSlabMode === 'non10' && isGem10Slab(e)) { S.binderSelected.delete(k); continue; }
+      }
+    };
+
     const applyRuleSelection = (matchAll = false) => {
       const lockedSet = getLockedSet();
       const showcaseSet = new Set(getShowcaseIds());
-      const cutoff = Math.max(0.01, Number($('#msMaxPriceInput')?.value) || S.massSellMaxPrice || 5);
+      const rawVal = Number($('#msMaxPriceInput')?.value);
+      const cutoff = (Number.isFinite(rawVal) && rawVal > 0) ? rawVal : Math.max(0.01, S.massSellMaxPrice || 5);
       S.massSellMaxPrice = cutoff;
-      let added = 0, skippedProtected = 0;
+      // Replace previous selection so tightening $10 -> $1 or switching Raw -> Slabs never leaves stale cards selected
+      S.binderSelected.clear();
+      let selected = 0, skippedProtected = 0, skippedGem10 = 0;
       for (const e of visibleOwned) {
         if (lockedSet.has(e.id)) { skippedProtected++; continue; }
         if (S.massSellProtectShowcase !== false && showcaseSet.has(e.id)) { skippedProtected++; continue; }
@@ -5636,29 +5660,46 @@
           const isSlab = (Number(e.grade) || 0) > 0;
           if (S.massSellType === 'raw' && isSlab) continue;
           if (S.massSellType === 'slabs' && !isSlab) continue;
-          if (isSlab && S.massSellSlabMode === 'non10') {
-            if (e.grade >= 10 || e.pristine || e.blackLabel) continue;
-          }
+          if (isSlab && S.massSellSlabMode === 'non10' && isGem10Slab(e)) { skippedGem10++; continue; }
           if ((Number(e.price) || 0) >= cutoff) continue;
         }
-        if (!S.binderSelected.has(e.id)) {
-          S.binderSelected.add(e.id);
-          added++;
-        }
+        S.binderSelected.add(e.id);
+        selected++;
       }
       renderBinder();
-      if (added > 0) {
-        showToast(`Selected ${added} matching card${added === 1 ? '' : 's'}${skippedProtected ? ` (${skippedProtected} 🔒/★ protected)` : ''}.`, 'win');
+      if (selected > 0) {
+        const notes = [];
+        if (skippedProtected) notes.push(`${skippedProtected} 🔒/★ protected`);
+        if (skippedGem10) notes.push(`${skippedGem10} Gem 10 kept safe`);
+        showToast(`Selected ${selected} matching card${selected === 1 ? '' : 's'}${notes.length ? ` (${notes.join(' · ')})` : ''}.`, 'win');
       } else {
-        showToast(skippedProtected ? `No unlocked/unpinned matches (${skippedProtected} protected by 🔒/★).` : 'No cards matched that price & type rule.', 'info');
+        const notes = [];
+        if (skippedProtected) notes.push(`${skippedProtected} protected by 🔒/★`);
+        if (skippedGem10) notes.push(`${skippedGem10} Gem 10 slabs skipped`);
+        showToast(notes.length ? `No eligible matches (${notes.join(' · ')}).` : `No ${S.massSellType === 'slabs' ? 'slabs' : S.massSellType === 'raw' ? 'raw cards' : 'cards'} matched Under ${money(cutoff)}.`, 'info');
       }
     };
 
     bar.querySelectorAll('[data-mst]').forEach((b) => {
-      b.onclick = () => { S.massSellType = b.dataset.mst; renderMassSellBar(visibleOwned, load('ppb_binder', {})); };
+      b.onclick = () => {
+        S.massSellType = b.dataset.mst;
+        // If current Binder filter hides the chosen card type (e.g., Raw tab while picking Slabs), switch to All
+        if ((S.massSellType === 'slabs' && S.binderFilter === 'raw')
+          || (S.massSellType === 'raw' && S.binderFilter === 'slabs')
+          || (S.massSellType === 'both' && (S.binderFilter === 'raw' || S.binderFilter === 'slabs'))) {
+          S.binderFilter = 'all';
+          $('#binderFilter')?.querySelectorAll('button').forEach((btn) => btn.classList.toggle('on', btn.dataset.bf === 'all'));
+        }
+        pruneIncompatibleSelections();
+        renderBinder();
+      };
     });
     bar.querySelectorAll('[data-mss]').forEach((b) => {
-      b.onclick = () => { S.massSellSlabMode = b.dataset.mss; renderMassSellBar(visibleOwned, load('ppb_binder', {})); };
+      b.onclick = () => {
+        S.massSellSlabMode = b.dataset.mss;
+        pruneIncompatibleSelections();
+        renderBinder();
+      };
     });
     bar.querySelectorAll('[data-msp]').forEach((b) => {
       b.onclick = () => {
@@ -5668,15 +5709,31 @@
         applyRuleSelection(false);
       };
     });
-    $('#msMaxPriceInput')?.addEventListener('change', (ev) => {
+    const maxInput = $('#msMaxPriceInput');
+    maxInput?.addEventListener('input', (ev) => {
       const v = Number(ev.target.value);
       if (Number.isFinite(v) && v > 0) S.massSellMaxPrice = v;
+    });
+    maxInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        applyRuleSelection(false);
+      }
     });
     $('#msApplyRuleBtn').onclick = () => applyRuleSelection(false);
     $('#msAllBtn').onclick = () => applyRuleSelection(true);
     $('#msClearBtn').onclick = () => { S.binderSelected.clear(); renderBinder(); };
     $('#msKeepOneChk').onchange = (ev) => { S.binderKeepOne = ev.target.checked; renderMassSellBar(visibleOwned, load('ppb_binder', {})); };
-    $('#msProtShowcaseChk').onchange = (ev) => { S.massSellProtectShowcase = ev.target.checked; };
+    $('#msProtShowcaseChk').onchange = (ev) => {
+      S.massSellProtectShowcase = ev.target.checked;
+      if (S.massSellProtectShowcase) {
+        const scSet = new Set(getShowcaseIds());
+        for (const k of [...S.binderSelected]) {
+          if (scSet.has(k)) S.binderSelected.delete(k);
+        }
+      }
+      renderBinder();
+    };
     $('#msBatchGradeBtn').onclick = openBatchGradeModal;
     $('#msSellNowBtn').onclick = sellSelectedCards;
   }
@@ -5684,35 +5741,40 @@
   function sellSelectedCards() {
     const binder = load('ppb_binder', {});
     const lockedSet = getLockedSet();
+    const protectShowcase = S.massSellProtectShowcase !== false;
+    const showcaseSet = protectShowcase ? new Set(getShowcaseIds()) : null;
     const t = calcMassSellTotals(binder);
     if (!t.copies) { showToast('No sellable unlocked copies selected!', 'info'); return; }
-    let soldCopies = 0, earned = 0, skippedLocked = 0;
+    let soldCopies = 0, earned = 0, skippedProtected = 0;
+    const now = Date.now();
     for (const key of [...S.binderSelected]) {
       const e = binder[key];
       if (!e) continue;
-      if (lockedSet.has(key)) { skippedLocked++; continue; }
+      if (lockedSet.has(key) || (showcaseSet && showcaseSet.has(key))) { skippedProtected++; continue; }
       const qtyToSell = S.binderKeepOne ? Math.max(0, (e.qty || 1) - 1) : (e.qty || 1);
       if (qtyToSell <= 0) continue;
       soldCopies += qtyToSell;
       earned += qtyToSell * effectiveSellPrice(e);
       if (qtyToSell >= (e.qty || 1)) {
         delete binder[key];
-        S.dirtyBinder.delete(key);
-        S.deletedBinder.add(key);
+        markBinderDeleted(key);
       } else {
         e.qty -= qtyToSell;
-        S.dirtyBinder.add(key);
+        e.last = now;
+        markBinderDirty(key);
       }
     }
+    if (!soldCopies) { showToast('No sellable copies after protection rules!', 'info'); return; }
     S.binderSelected.clear();
     S.binderSelectMode = false;
     save('ppb_binder', binder);
     updateBinderBadge();
+    updateEraPassportBadge();
     addBankroll(earned);
     SFX.cash();
     recordNetWorthPoint();
     scheduleCloudSync();
-    showToast(`💰 Mass sold ${soldCopies} card${soldCopies === 1 ? '' : 's'} for ${money(earned)}!${skippedLocked ? ` (${skippedLocked} 🔒 protected)` : ''}`, 'win');
+    showToast(`💰 Mass sold ${soldCopies} card${soldCopies === 1 ? '' : 's'} for ${money(earned)}!${skippedProtected ? ` (${skippedProtected} 🔒/★ protected)` : ''}`, 'win');
     renderBinder();
   }
 
@@ -7033,16 +7095,17 @@
       earned += sellQty * effectiveSellPrice(e);
       if (sellQty >= qty) {
         delete binder[k];
-        S.dirtyBinder.delete(k);
-        S.deletedBinder.add(k);
+        markBinderDeleted(k);
       } else {
         e.qty = qty - sellQty;
-        S.dirtyBinder.add(k);
+        e.last = Date.now();
+        markBinderDirty(k);
       }
     }
     if (!sold) { showToast('No eligible bulk cards left to sell!', 'info'); return; }
     save('ppb_binder', binder);
     updateBinderBadge();
+    updateEraPassportBadge();
     addBankroll(earned);
     SFX.cash();
     recordNetWorthPoint();
@@ -9916,7 +9979,17 @@
     });
     $('#selectModeBtn').addEventListener('click', () => {
       S.binderSelectMode = !S.binderSelectMode;
-      if (!S.binderSelectMode) S.binderSelected.clear();
+      if (!S.binderSelectMode) {
+        S.binderSelected.clear();
+      } else {
+        S.binderShelfMode = false;
+        if (['eras', 'sealed', 'wishlist', 'locked'].includes(S.binderFilter)) {
+          S.binderFilter = 'all';
+          $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'all'));
+        }
+        if (S.binderFilter === 'slabs') S.massSellType = 'slabs';
+        else if (S.binderFilter === 'raw') S.massSellType = 'raw';
+      }
       renderBinder();
     });
     $('#sellDupesBtn').addEventListener('click', sellDuplicates);
