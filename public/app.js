@@ -1915,8 +1915,27 @@
   function showAuthBanner(text, openTabUrl) {
     $('#authBannerText').textContent = text;
     const link = $('#authOpenTab');
-    if (openTabUrl) { link.href = openTabUrl; link.classList.remove('hidden'); }
-    else link.classList.add('hidden');
+    const copyBtn = $('#authCopyLink');
+    if (openTabUrl) {
+      link.href = openTabUrl;
+      link.classList.remove('hidden');
+      if (copyBtn) {
+        copyBtn.classList.remove('hidden');
+        copyBtn.textContent = '📋 Copy Link';
+        copyBtn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(openTabUrl);
+            copyBtn.textContent = '✓ Copied! Paste in Safari/Chrome';
+            showToast('✓ Link copied! Paste it into Safari or Chrome to sign in.', 'win');
+          } catch {
+            prompt('Copy this link and open it in Safari or Chrome:', openTabUrl);
+          }
+        };
+      }
+    } else {
+      link.classList.add('hidden');
+      copyBtn?.classList.add('hidden');
+    }
     $('#authBanner').classList.remove('hidden');
   }
 
@@ -1967,7 +1986,7 @@
       $('#authBanner').classList.add('hidden');
     } catch (e) {
       showAuthBanner(
-        e.openTabUrl ? 'Google Sign-In popup was blocked or inside an embedded preview.' : (e.message || 'Sign-in failed.'),
+        e.userMessage || (e.openTabUrl ? 'Google Sign-In popup was blocked or opened inside an in-app preview. Open in Safari or Chrome to sign in!' : (e.message || 'Sign-in failed.')),
         e.openTabUrl
       );
     }

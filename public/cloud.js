@@ -7,6 +7,10 @@ import {
   signInWithPopup,
   signOut as fbSignOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 import {
   getFirestore,
@@ -33,6 +37,12 @@ const OperationType = {
   WRITE: 'write',
 };
 
+const SAME_ORIGIN_AUTH_HOSTS = new Set([
+  'pokepack-battles.cloud.run',
+  'pokepack-battles-761524173062.us-east1.run.app',
+  'pokepack-battles-eyhefmyg3a-ue.a.run.app',
+]);
+
 let app = null;
 let auth = null;
 let db = null;
@@ -40,6 +50,22 @@ let ready = false;
 let currentUser = null;
 let authListeners = [];
 let lbUnsub = null;
+
+function isSessionStorageAvailable() {
+  try {
+    const k = '__ppb_auth_probe__';
+    window.sessionStorage.setItem(k, '1');
+    window.sessionStorage.removeItem(k);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isRestrictedInAppBrowser() {
+  const ua = String(navigator?.userAgent || '');
+  return /\b(FBAN|FBAV|Instagram|Messenger|Line\/|MicroMessenger|Snapchat|BytedanceWebview|TikTok|Musical\.ly|Discord)\b/i.test(ua);
+}
 
 function handleFirestoreError(error, operationType, path) {
   const u = auth?.currentUser;
@@ -74,13 +100,24 @@ function safeCardKey(k) {
 
 async function init() {
   try {
-    const res = await fetch('/firebase-config.json');
+    const res = await fetch('/firebase-config.json', { cache: 'no-store' });
     const cfg = await res.json();
     if (!cfg || !cfg.apiKey || !cfg.projectId || !cfg.firestoreDatabaseId) {
       return false;
     }
+    // Guarantee first-party same-origin authDomain on Cloud Run so iOS Safari ITP & mobile browsers never drop OAuth initial state!
+    const curHost = String(window.location.hostname || '').toLowerCase();
+    if (SAME_ORIGIN_AUTH_HOSTS.has(curHost)) {
+      cfg.authDomain = curHost;
+    }
     app = initializeApp(cfg);
     auth = getAuth(app);
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      try { await setPersistence(auth, browserSessionPersistence); }
+      catch { try { await setPersistence(auth, inMemoryPersistence); } catch {} }
+    }
     db = getFirestore(app, cfg.firestoreDatabaseId);
     ready = true;
     onAuthStateChanged(auth, (user) => {
@@ -108,21 +145,38 @@ async function signIn() {
     window.location.replace(standaloneUrl.toString());
     return null;
   }
+  if (isRestrictedInAppBrowser() || !isSessionStorageAvailable()) {
+    const e = new Error('In-app browser blocks Google Sign-In storage.');
+    e.code = 'auth/in-app-webview';
+    e.openTabUrl = standaloneUrl.toString();
+    e.userMessage = '📱 In-app link previews (Messenger, Instagram, etc.) block Google Sign-In storage ("missing initial state"). Tap 🧭 / ⋯ → Open in Safari or Chrome, or tap Copy Link below!';
+    throw e;
+  }
   try {
     const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
     const res = await signInWithPopup(auth, provider);
     return res.user;
   } catch (err) {
     const code = err?.code || '';
+    const msg = String(err?.message || '');
+    const isInitialStateOrStorage =
+      /missing initial state|sessionStorage|web-storage-unsupported|disallowed_useragent/i.test(msg) ||
+      code === 'auth/web-storage-unsupported' ||
+      code === 'auth/internal-error';
     const needOpenTab =
+      isInitialStateOrStorage ||
       window.self !== window.top ||
       code === 'auth/popup-blocked' ||
       code === 'auth/popup-closed-by-user' ||
       code === 'auth/cancelled-popup-request' ||
       code === 'auth/unauthorized-domain';
-    const e = new Error(err?.message || 'Sign-in failed');
+    const e = new Error(msg || 'Sign-in failed');
     e.code = code;
     e.openTabUrl = needOpenTab ? standaloneUrl.toString() : null;
+    if (isInitialStateOrStorage) {
+      e.userMessage = '📱 Browser blocked Sign-In session state (often caused by an in-app chat/social link preview or Private Browsing). Open this link directly in Safari or Chrome to sign in!';
+    }
     throw e;
   }
 }

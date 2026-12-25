@@ -840,6 +840,45 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000).unref();
 
+const SAME_ORIGIN_AUTH_HOSTS = new Set([
+  'pokepack-battles.cloud.run',
+  'pokepack-battles-761524173062.us-east1.run.app',
+  'pokepack-battles-eyhefmyg3a-ue.a.run.app',
+]);
+
+async function loadFirebaseClientConfig(req) {
+  const raw = await fsp.readFile(path.join(ROOT, 'firebase-applet-config.json'), 'utf8');
+  const cfg = JSON.parse(raw);
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .split(':')[0]
+    .toLowerCase();
+  if (SAME_ORIGIN_AUTH_HOSTS.has(reqHost)) {
+    cfg.upstreamAuthDomain = cfg.authDomain;
+    cfg.authDomain = reqHost;
+  }
+  return cfg;
+}
+
+function readRawBody(req, maxBytes = 256 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        reject(new Error('Body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = decodeURIComponent(url.pathname);
@@ -847,12 +886,40 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/sets') {
       return send(res, 200, await getSets());
     }
-    if (p === '/firebase-config.json') {
+    if (p === '/firebase-config.json' || p === '/__/firebase/init.json') {
       try {
-        const cfg = await fsp.readFile(path.join(ROOT, 'firebase-applet-config.json'), 'utf8');
-        return send(res, 200, cfg, 'application/json; charset=utf-8', { 'Cache-Control': 'no-cache' });
+        const cfg = await loadFirebaseClientConfig(req);
+        return send(res, 200, JSON.stringify(cfg), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
       } catch {
         return send(res, 200, {});
+      }
+    }
+    // Same-origin Firebase Auth OAuth helper proxy (prevents iOS Safari ITP & mobile third-party storage partitioning "missing initial state" errors!)
+    if (/^\/__\/auth\/[A-Za-z0-9._-]+$/.test(p) && (req.method === 'GET' || req.method === 'POST' || req.method === 'HEAD')) {
+      try {
+        const rawCfg = JSON.parse(await fsp.readFile(path.join(ROOT, 'firebase-applet-config.json'), 'utf8'));
+        const upstreamHost = rawCfg.authDomain || 'noted-ruler-rskhn.firebaseapp.com';
+        const upstreamUrl = `https://${upstreamHost}${p}${url.search}`;
+        const fHeaders = { 'User-Agent': req.headers['user-agent'] || 'PokePackAuthProxy/1.0' };
+        if (req.headers['content-type']) fHeaders['Content-Type'] = req.headers['content-type'];
+        if (req.headers['accept']) fHeaders['Accept'] = req.headers['accept'];
+        const initOpts = { method: req.method, headers: fHeaders, redirect: 'manual' };
+        if (req.method === 'POST') {
+          initOpts.body = await readRawBody(req);
+        }
+        const upRes = await fetch(upstreamUrl, initOpts);
+        const buf = Buffer.from(await upRes.arrayBuffer());
+        const outHeaders = {
+          'Content-Type': upRes.headers.get('content-type') || 'text/html; charset=utf-8',
+          'Cache-Control': p.endsWith('.js') ? 'public, max-age=1800' : 'no-store',
+        };
+        const loc = upRes.headers.get('location');
+        if (loc) outHeaders['Location'] = loc;
+        res.writeHead(upRes.status, outHeaders);
+        return res.end(req.method === 'HEAD' ? undefined : buf);
+      } catch (proxyErr) {
+        console.error('Firebase /__/auth proxy error:', proxyErr);
+        return send(res, 502, 'Authentication helper temporarily unavailable', 'text/plain; charset=utf-8');
       }
     }
     if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }

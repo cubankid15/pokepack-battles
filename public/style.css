@@ -5262,6 +5262,12 @@ body[data-sleeve="masterball"] .zoom-card-back-art {
   color: #ffe866;
   text-shadow: 0 0 10px #ffd84a;
 }
+.btn.ghost.primary {
+  background: var(--yellow);
+  color: #1c1300;
+  border-color: #fff3a8;
+  font-weight: 800;
+}
 
 
 
