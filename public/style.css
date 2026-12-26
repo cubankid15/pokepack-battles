@@ -6195,12 +6195,67 @@ body[data-sleeve="masterball"] .zoom-card-back-art {
 }
 
 @media (max-width: 859px) {
+  .setup {
+    gap: 14px;
+    padding: 12px;
+  }
+  .setup-left h1 {
+    font-size: 20px;
+    margin: 0 0 2px;
+  }
+  .setup-left > p.muted {
+    font-size: 12px;
+    margin: 0 0 8px;
+    line-height: 1.3;
+  }
+  .setup-left .field {
+    margin-bottom: 8px;
+  }
+  .setup-right {
+    order: 2;
+  }
+  .battle-subnav {
+    margin-bottom: 8px;
+  }
+  .battle-subnav .seg {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    width: 100%;
+  }
+  .battle-subnav .seg::-webkit-scrollbar {
+    display: none;
+  }
+  .battle-subnav .seg button {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  #quickSets {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  #quickSets::-webkit-scrollbar {
+    display: none;
+  }
+  #quickSets button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .pity-bar {
+    margin: 6px 0 8px;
+    padding: 6px 9px;
+  }
   .battle-rules-toggle {
     display: flex;
+    margin-bottom: 8px;
   }
   .battle-adv-rules {
     display: none;
     padding: 10px;
+    margin-bottom: 8px;
     border-radius: 12px;
     background: rgba(8, 12, 26, .62);
     border: 1px solid rgba(255, 255, 255, .1);
