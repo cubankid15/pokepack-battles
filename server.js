@@ -1607,7 +1607,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/mail/trainers' && req.method === 'GET') {
       const askUid = cleanUid(url.searchParams.get('uid'));
       const list = Object.values(familyMailState.trainers)
-        .filter((t) => t && t.uid && t.uid !== askUid)
+        .filter((t) => t && t.uid && t.uid !== askUid && !String(t.uid).startsWith('qa_'))
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .slice(0, 60);
       return send(res, 200, { trainers: list });

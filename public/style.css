@@ -144,6 +144,7 @@ h2 { font-size: 18px; margin: 22px 0 10px; letter-spacing: -.2px; }
 .user-chip img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
 .user-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; min-width: 0; flex: 1 1 auto; }
 #cloudSyncDot { flex-shrink: 0; }
+#mailBtn { order: 3; }
 #helpBtn { order: 5; }
 #soundToggle { order: 6; }
 
@@ -2881,7 +2882,7 @@ body[data-sleeve="masterball"] .card .face.back {
     flex-shrink: 0;
     margin-left: auto;
   }
-  .bank-pill, .xp-pill, .daily-btn, #helpBtn, #soundToggle { order: 0; }
+  .bank-pill, .xp-pill, .daily-btn, #mailBtn, #helpBtn, #soundToggle { order: 0; }
   .bank-pill {
     padding: 4px 9px; font-size: 12.5px; gap: 5px; min-height: 30px;
     flex-wrap: wrap; max-width: 100%; white-space: normal;
