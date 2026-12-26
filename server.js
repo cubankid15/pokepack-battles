@@ -549,8 +549,145 @@ function pushGlobalHit(raw) {
   return hit;
 }
 
+// ---- ☁️ Permanent Cloud Run -> Firestore REST Persistence Mirror (Zero-Dependency) ----
+const FIREBASE_APPLET_CFG = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-applet-config.json'), 'utf8')) || {};
+  } catch {
+    return {};
+  }
+})();
+const FS_PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || FIREBASE_APPLET_CFG.projectId || '';
+const FS_DB_ID = FIREBASE_APPLET_CFG.firestoreDatabaseId || '(default)';
+const CLOUD_SYNC_ENABLED = Boolean(FS_PROJECT_ID && (process.env.K_SERVICE || process.env.FIRESTORE_REST_SYNC === '1'));
+
+let cachedGcpToken = { token: '', expiresAt: 0 };
+async function getCloudRunAccessToken() {
+  if (!CLOUD_SYNC_ENABLED) return '';
+  if (cachedGcpToken.token && Date.now() < cachedGcpToken.expiresAt) return cachedGcpToken.token;
+  try {
+    const res = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', {
+      headers: { 'Metadata-Flavor': 'Google' },
+      signal: AbortSignal.timeout(2200),
+    });
+    if (!res.ok) return '';
+    const json = await res.json();
+    if (!json?.access_token) return '';
+    cachedGcpToken = {
+      token: json.access_token,
+      expiresAt: Date.now() + Math.max(30, (Number(json.expires_in) || 300) - 60) * 1000,
+    };
+    return cachedGcpToken.token;
+  } catch {
+    return '';
+  }
+}
+
+function firestoreStateDocUrl(docId) {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FS_PROJECT_ID)}/databases/${encodeURIComponent(FS_DB_ID)}/documents/server_state/${encodeURIComponent(docId)}`;
+}
+
+async function firestoreReadStateDoc(docId) {
+  const token = await getCloudRunAccessToken();
+  if (!token) return null;
+  try {
+    const res = await fetch(firestoreStateDocUrl(docId), {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return null;
+    const doc = await res.json();
+    const f = doc?.fields;
+    if (!f) return null;
+    let rawJson = '';
+    if (f.json?.stringValue != null) {
+      rawJson = f.json.stringValue;
+    } else if (f.chunkCount?.integerValue) {
+      const cnt = Math.min(8, Number(f.chunkCount.integerValue) || 0);
+      for (let i = 0; i < cnt; i++) rawJson += (f[`chunk${i}`]?.stringValue || '');
+    }
+    return rawJson ? JSON.parse(rawJson) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function firestoreWriteStateDoc(docId, dataObj) {
+  const token = await getCloudRunAccessToken();
+  if (!token) return false;
+  try {
+    const rawJson = JSON.stringify(dataObj);
+    const fields = { updatedAt: { integerValue: String(Date.now()) } };
+    const CHUNK_LEN = 420000; // safe under Firestore 1 MiB UTF-8 per-field & doc limit
+    if (rawJson.length <= CHUNK_LEN) {
+      fields.json = { stringValue: rawJson };
+    } else {
+      const cnt = Math.min(2, Math.ceil(rawJson.length / CHUNK_LEN));
+      fields.chunkCount = { integerValue: String(cnt) };
+      for (let i = 0; i < cnt; i++) {
+        fields[`chunk${i}`] = { stringValue: rawJson.slice(i * CHUNK_LEN, (i + 1) * CHUNK_LEN) };
+      }
+    }
+    const res = await fetch(firestoreStateDocUrl(docId), {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(4500),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+const cloudSaveTimers = new Map();
+const cloudSaveBuilders = new Map();
+function scheduleCloudDocSave(docId, buildFn) {
+  cloudSaveBuilders.set(docId, buildFn);
+  if (!CLOUD_SYNC_ENABLED) return;
+  if (cloudSaveTimers.has(docId)) clearTimeout(cloudSaveTimers.get(docId));
+  cloudSaveTimers.set(docId, setTimeout(() => {
+    cloudSaveTimers.delete(docId);
+    const fn = cloudSaveBuilders.get(docId);
+    if (fn) firestoreWriteStateDoc(docId, fn()).catch(() => {});
+  }, 900));
+}
+
+async function flushAllCloudDocsNow() {
+  if (!CLOUD_SYNC_ENABLED) return;
+  const jobs = [];
+  for (const [docId, timer] of cloudSaveTimers.entries()) {
+    clearTimeout(timer);
+    cloudSaveTimers.delete(docId);
+    const fn = cloudSaveBuilders.get(docId);
+    if (fn) jobs.push(firestoreWriteStateDoc(docId, fn()));
+  }
+  if (jobs.length) await Promise.allSettled(jobs);
+}
+
 // ---- 🗓️ Weekly Community "Set of the Week" Pack-Off Leaderboard ----
+const WEEKLY_BOARDS_FILE = path.join(CACHE_DIR, 'weekly-boards.json');
 const weeklyBoards = new Map(); // weekSlot -> Array<{ trainer, totalVal, bestCard, bestPrice, bestImg, t }>
+try {
+  if (fs.existsSync(WEEKLY_BOARDS_FILE)) {
+    const savedW = JSON.parse(fs.readFileSync(WEEKLY_BOARDS_FILE, 'utf8'));
+    if (savedW && typeof savedW === 'object') {
+      for (const [k, arr] of Object.entries(savedW)) {
+        if (Array.isArray(arr)) weeklyBoards.set(Number(k), arr);
+      }
+    }
+  }
+} catch {}
+
+function persistWeeklyBoards() {
+  const obj = Object.fromEntries(weeklyBoards);
+  fsp.writeFile(WEEKLY_BOARDS_FILE, JSON.stringify(obj)).catch(() => {});
+  scheduleCloudDocSave('weekly_boards', () => Object.fromEntries(weeklyBoards));
+}
+
 function getWeeklyBoard(weekSlot) {
   let list = weeklyBoards.get(weekSlot);
   if (!list) {
@@ -564,7 +701,6 @@ function getWeeklyBoard(weekSlot) {
   return list;
 }
 
-// ---- 🏆 Global Graded "Pop Report" & POP 1 Tracker ----
 // ---- 🎨 Public Profile Wallpaper & Collector Level Registry ----
 const PROFILE_THEMES_FILE = path.join(CACHE_DIR, 'profile-themes.json');
 const profileThemesMap = new Map(); // uid -> { uid, playmat, level, rankName, xp, updatedAt }
@@ -588,11 +724,13 @@ function saveProfileTheme(body) {
   const rankName = String(body?.rankName || 'Rookie Ripper').trim().slice(0, 40);
   const rec = { uid, playmat, level, xp, rankName, updatedAt: Date.now() };
   profileThemesMap.set(uid, rec);
-  if (profileThemesMap.size > 5000) {
+  if (profileThemesMap.size > 1500) {
     const oldest = [...profileThemesMap.entries()].sort((a, b) => (a[1].updatedAt || 0) - (b[1].updatedAt || 0))[0];
     if (oldest) profileThemesMap.delete(oldest[0]);
   }
-  fsp.writeFile(PROFILE_THEMES_FILE, JSON.stringify(Object.fromEntries(profileThemesMap))).catch(() => {});
+  const serialized = Object.fromEntries(profileThemesMap);
+  fsp.writeFile(PROFILE_THEMES_FILE, JSON.stringify(serialized)).catch(() => {});
+  scheduleCloudDocSave('profile_themes', () => Object.fromEntries(profileThemesMap));
   return rec;
 }
 
@@ -610,10 +748,19 @@ try {
 } catch {}
 
 function persistFamilyMail() {
-  if (familyMailState.items.length > 2500) {
-    familyMailState.items = familyMailState.items.slice(-2000);
+  if (familyMailState.items.length > 800) {
+    familyMailState.items = familyMailState.items.slice(-650);
+  }
+  const trKeys = Object.keys(familyMailState.trainers);
+  if (trKeys.length > 350) {
+    const sorted = trKeys.sort((a, b) => (familyMailState.trainers[a]?.updatedAt || 0) - (familyMailState.trainers[b]?.updatedAt || 0));
+    for (const k of sorted.slice(0, trKeys.length - 300)) delete familyMailState.trainers[k];
   }
   fsp.writeFile(FAMILY_MAIL_FILE, JSON.stringify(familyMailState)).catch(() => {});
+  scheduleCloudDocSave('family_mail', () => ({
+    trainers: Object.fromEntries(Object.entries(familyMailState.trainers).filter(([k]) => !String(k).startsWith('qa_'))),
+    items: familyMailState.items.filter((m) => !String(m?.fromUid || '').startsWith('qa_') && !String(m?.toUid || '').startsWith('qa_')),
+  }));
 }
 
 function cleanUid(u) {
@@ -647,6 +794,7 @@ function sanitizeMailCard(c) {
       edges: String(c.subgrades.edges || '10').slice(0, 6),
       surface: String(c.subgrades.surface || '10').slice(0, 6),
     } : null,
+    centering: ['gem', 'mint', 'oc'].includes(c.centering) ? c.centering : undefined,
     gradeLabel: String(c.gradeLabel || '').slice(0, 70),
     img: safeHttpUrl(c.img) || (String(c.img || '').startsWith('/img/') ? String(c.img).slice(0, 220) : ''),
     large: safeHttpUrl(c.large) || (String(c.large || '').startsWith('/img/') ? String(c.large).slice(0, 220) : ''),
@@ -687,7 +835,26 @@ function registerMailTrainer(body) {
   return familyMailState.trainers[uid];
 }
 
+// ---- 🏆 Global Graded "Pop Report" & POP 1 Tracker ----
+const POP_REPORT_FILE = path.join(CACHE_DIR, 'pop-report.json');
 const popReportMap = new Map(); // key -> { key, cardId, cardName, setName, img, large, grader, gradeKey, gradeLabel, price, pop, firstTrainer, firstAt }
+try {
+  if (fs.existsSync(POP_REPORT_FILE)) {
+    const savedPop = JSON.parse(fs.readFileSync(POP_REPORT_FILE, 'utf8'));
+    if (savedPop && typeof savedPop === 'object') {
+      for (const [k, v] of Object.entries(savedPop)) {
+        if (v && typeof v === 'object') popReportMap.set(k, v);
+      }
+    }
+  }
+} catch {}
+
+function persistPopReport() {
+  const obj = Object.fromEntries(popReportMap);
+  fsp.writeFile(POP_REPORT_FILE, JSON.stringify(obj)).catch(() => {});
+  scheduleCloudDocSave('pop_report', () => Object.fromEntries(popReportMap));
+}
+
 function recordPopReport(raw) {
   const cardId = String(raw?.cardId || '').trim().slice(0, 64);
   const grader = ['PSA', 'BGS', 'CGC', 'TAG'].includes(String(raw?.grader || '').toUpperCase())
@@ -701,6 +868,7 @@ function recordPopReport(raw) {
     rec.pop += 1;
     if (price > rec.price) rec.price = price;
     rec.lastAt = Date.now();
+    persistPopReport();
     return { pop: rec.pop, isPop1: false, entry: rec };
   }
   rec = {
@@ -720,12 +888,101 @@ function recordPopReport(raw) {
     lastAt: Date.now(),
   };
   popReportMap.set(key, rec);
-  if (popReportMap.size > 4000) {
+  if (popReportMap.size > 1500) {
     const oldest = [...popReportMap.entries()].sort((a, b) => a[1].lastAt - b[1].lastAt)[0];
     if (oldest) popReportMap.delete(oldest[0]);
   }
+  persistPopReport();
   return { pop: 1, isPop1: true, entry: rec };
 }
+
+// Hydrate persistent state from Cloud Firestore on cold start (merges cleanly with any early mutations)
+const cloudHydrationPromise = (async () => {
+  if (!CLOUD_SYNC_ENABLED) return;
+  try {
+    const [mailDoc, popDoc, weeklyDoc, themesDoc] = await Promise.all([
+      firestoreReadStateDoc('family_mail'),
+      firestoreReadStateDoc('pop_report'),
+      firestoreReadStateDoc('weekly_boards'),
+      firestoreReadStateDoc('profile_themes'),
+    ]);
+    if (mailDoc && typeof mailDoc === 'object') {
+      if (mailDoc.trainers && typeof mailDoc.trainers === 'object') {
+        for (const [uid, tr] of Object.entries(mailDoc.trainers)) {
+          if (!tr || String(uid).startsWith('qa_')) continue;
+          const localTr = familyMailState.trainers[uid];
+          if (!localTr || (tr.updatedAt || 0) > (localTr.updatedAt || 0)) {
+            familyMailState.trainers[uid] = tr;
+          }
+        }
+      }
+      if (Array.isArray(mailDoc.items)) {
+        const byId = new Map(mailDoc.items.filter((m) => m && m.id).map((m) => [m.id, m]));
+        for (const localItem of familyMailState.items) {
+          if (!localItem?.id) continue;
+          const cloudItem = byId.get(localItem.id);
+          if (!cloudItem || (localItem.status !== 'pending' && cloudItem.status === 'pending')) {
+            byId.set(localItem.id, localItem);
+          }
+        }
+        familyMailState.items = [...byId.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).slice(-650);
+      }
+    }
+    if (popDoc && typeof popDoc === 'object') {
+      for (const [k, v] of Object.entries(popDoc)) {
+        if (!v || typeof v !== 'object') continue;
+        const cur = popReportMap.get(k);
+        if (!cur) popReportMap.set(k, v);
+        else {
+          cur.pop = Math.max(cur.pop || 1, v.pop || 1);
+          cur.price = Math.max(cur.price || 0, v.price || 0);
+          if ((v.firstAt || Infinity) < (cur.firstAt || Infinity)) {
+            cur.firstAt = v.firstAt;
+            cur.firstTrainer = v.firstTrainer || cur.firstTrainer;
+          }
+        }
+      }
+    }
+    if (weeklyDoc && typeof weeklyDoc === 'object') {
+      for (const [slotStr, arr] of Object.entries(weeklyDoc)) {
+        if (!Array.isArray(arr)) continue;
+        const slot = Number(slotStr);
+        const localBoard = weeklyBoards.get(slot) || [];
+        const mergedByTrainer = new Map();
+        for (const entry of [...arr, ...localBoard]) {
+          if (!entry?.trainer) continue;
+          const tk = entry.trainer.toLowerCase();
+          const prev = mergedByTrainer.get(tk);
+          if (!prev || (entry.totalVal || 0) > (prev.totalVal || 0)) mergedByTrainer.set(tk, entry);
+        }
+        const mergedList = [...mergedByTrainer.values()].sort((a, b) => (b.totalVal - a.totalVal) || ((a.t || 0) - (b.t || 0))).slice(0, 50);
+        weeklyBoards.set(slot, mergedList);
+      }
+    }
+    if (themesDoc && typeof themesDoc === 'object') {
+      for (const [uid, rec] of Object.entries(themesDoc)) {
+        if (!rec || typeof rec !== 'object') continue;
+        const cur = profileThemesMap.get(uid);
+        if (!cur || (rec.updatedAt || 0) > (cur.updatedAt || 0)) profileThemesMap.set(uid, rec);
+      }
+    }
+    console.log(`[cloud-state] Hydrated from Firestore (${FS_DB_ID}): mail=${familyMailState.items.length}, pop=${popReportMap.size}`);
+  } catch (e) {
+    console.warn('[cloud-state] Firestore hydration skipped:', e.message);
+  }
+})();
+
+async function ensureCloudStateHydrated() {
+  if (!CLOUD_SYNC_ENABLED) return;
+  await Promise.race([
+    cloudHydrationPromise,
+    new Promise((resolve) => setTimeout(resolve, 2500)),
+  ]);
+}
+
+process.on('SIGTERM', () => {
+  flushAllCloudDocsNow().finally(() => process.exit(0));
+});
 
 function makeTradeCode() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -1533,6 +1790,10 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (p.startsWith('/api/weekly') || p.startsWith('/api/popreport') || p.startsWith('/api/profile-theme') || p.startsWith('/api/mail/')) {
+      await ensureCloudStateHydrated();
+    }
+
     // ---- 🗓️ Weekly Community "Set of the Week" Pack-Off (/api/weekly) ----
     if (p === '/api/weekly' && req.method === 'GET') {
       const challenge = PokePacks.currentWeeklyChallenge();
@@ -1562,6 +1823,7 @@ const server = http.createServer(async (req, res) => {
       }
       board.sort((a, b) => (b.totalVal - a.totalVal) || (a.t - b.t));
       if (board.length > 50) board.length = 50;
+      persistWeeklyBoards();
       const rank = board.findIndex((x) => x.trainer.toLowerCase() === trainer.toLowerCase()) + 1;
       return send(res, 200, { ok: true, rank, challenge, leaderboard: board.slice(0, 25) });
     }

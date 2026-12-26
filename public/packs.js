@@ -266,9 +266,92 @@
     return +Math.max(rawScaled, floorBoost).toFixed(2);
   }
 
-  function graderPreview(basePrice, graderId = 'PSA', era = 'modern') {
+  const CENTERING_TIERS = {
+    gem: {
+      id: 'gem', rank: 3, ratio: '50/50', short: '🎯 50/50 Gem',
+      label: '50/50 Pristine Centering', mult10: 2.2, color: '#56f5ff',
+      tip: '2.2× Boost to PSA 10 & BGS Black Label!',
+    },
+    mint: {
+      id: 'mint', rank: 2, ratio: '55/45', short: '55/45 Mint',
+      label: '55/45 Mint Centering', mult10: 1.0, color: '#ffcb05',
+      tip: 'Standard PSA 10 / Gem Mint Odds',
+    },
+    oc: {
+      id: 'oc', rank: 1, ratio: '65/35', short: '65/35 OC',
+      label: '65/35 Off-Center', mult10: 0.38, color: '#ff8a8a',
+      tip: '0.38× Gem 10 Odds — Pull a better copy or sell raw!',
+    },
+  };
+
+  function rollCardCentering() {
+    const r = Math.random();
+    const sign = () => (Math.random() < 0.5 ? -1 : 1);
+    if (r < 0.25) {
+      return { id: 'gem', dx: +(sign() * 0.25).toFixed(2), dy: +(sign() * 0.2).toFixed(2) };
+    }
+    if (r < 0.78) {
+      return {
+        id: 'mint',
+        dx: +(sign() * (1.1 + Math.random() * 0.7)).toFixed(2),
+        dy: +(sign() * (0.8 + Math.random() * 0.6)).toFixed(2),
+      };
+    }
+    return {
+      id: 'oc',
+      dx: +(sign() * (3.1 + Math.random() * 1.1)).toFixed(2),
+      dy: +(sign() * (2.1 + Math.random() * 0.9)).toFixed(2),
+    };
+  }
+
+  function centeringMeta(cardOrEntry) {
+    if (cardOrEntry && typeof cardOrEntry === 'object' && CENTERING_TIERS[cardOrEntry.centering]) {
+      const base = CENTERING_TIERS[cardOrEntry.centering];
+      const defShift = base.id === 'gem' ? 0.2 : base.id === 'mint' ? 1.35 : 3.5;
+      return {
+        ...base,
+        dx: typeof cardOrEntry.centerDx === 'number' ? cardOrEntry.centerDx : defShift,
+        dy: typeof cardOrEntry.centerDy === 'number' ? cardOrEntry.centerDy : +(defShift * 0.72).toFixed(2),
+      };
+    }
+    // Deterministic fallback for pre-v9.5 Binder cards so every owned raw card is inspectable in the Loupe
+    const seedStr = typeof cardOrEntry === 'string'
+      ? cardOrEntry
+      : String(cardOrEntry?.id || cardOrEntry?.cardId || cardOrEntry?.name || 'card');
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const u = (h >>> 0) % 100;
+    const sx = ((h >>> 8) & 1) ? 1 : -1;
+    const sy = ((h >>> 12) & 1) ? 1 : -1;
+    if (u < 25) return { ...CENTERING_TIERS.gem, dx: +(sx * 0.2).toFixed(2), dy: +(sy * 0.2).toFixed(2) };
+    if (u < 78) return { ...CENTERING_TIERS.mint, dx: +(sx * 1.35).toFixed(2), dy: +(sy * 1.0).toFixed(2) };
+    return { ...CENTERING_TIERS.oc, dx: +(sx * 3.5).toFixed(2), dy: +(sy * 2.5).toFixed(2) };
+  }
+
+  function adjustTiersForCentering(baseTiers, centeringId) {
+    const cTier = CENTERING_TIERS[centeringId];
+    if (!cTier || cTier.mult10 === 1.0) return baseTiers;
+    const scaled = baseTiers.map((t) => {
+      const isTen = t.grade === 10 || t.blackLabel || t.pristine;
+      let w = t.weight;
+      if (isTen) {
+        w = t.weight * (t.blackLabel ? cTier.mult10 * 1.15 : cTier.mult10);
+      } else if (cTier.id === 'oc' && (t.grade <= 8.5)) {
+        w = t.weight * 1.35;
+      }
+      return { ...t, weight: Math.max(0.001, w) };
+    });
+    const sum = scaled.reduce((a, t) => a + t.weight, 0) || 1;
+    return scaled.map((t) => ({ ...t, weight: t.weight / sum }));
+  }
+
+  function graderPreview(basePrice, graderId = 'PSA', era = 'modern', centeringId = null) {
     const g = GRADERS[graderId] || GRADERS.PSA;
-    const tiers = g.eras[era] || g.eras.modern;
+    const rawTiers = g.eras[era] || g.eras.modern;
+    const tiers = adjustTiersForCentering(rawTiers, centeringId);
     const gemRate = tiers.filter((t) => t.grade === 10 || t.disp === '9.5').reduce((a, t) => a + t.weight, 0);
     const top = tiers[0];
     return {
@@ -280,34 +363,44 @@
       topMult: top.mult,
       topValue: calcSlabPrice(basePrice, top),
       tiers,
+      centering: centeringId ? CENTERING_TIERS[centeringId] || null : null,
     };
   }
 
-  function rollSubgradesFor(graderId, picked, tagScore) {
+  function rollSubgradesFor(graderId, picked, tagScore, centeringId = null) {
     if (graderId === 'BGS') {
       if (picked.blackLabel) return { centering: 10, corners: 10, edges: 10, surface: 10 };
       const num = parseFloat(picked.disp);
       if (picked.pristine) {
-        const arr = [10, 10, 10, 9.5].sort(() => Math.random() - 0.5);
+        const arr = centeringId === 'gem'
+          ? [10, ...[10, 10, 9.5].sort(() => Math.random() - 0.5)]
+          : [10, 10, 10, 9.5].sort(() => Math.random() - 0.5);
         return { centering: arr[0], corners: arr[1], edges: arr[2], surface: arr[3] };
       }
       const step = () => {
         const delta = pick([-0.5, 0, 0, 0.5]);
         return Math.min(10, Math.max(6, +(num + delta).toFixed(1)));
       };
-      return { centering: step(), corners: step(), edges: step(), surface: step() };
+      const centSub = centeringId === 'gem'
+        ? Math.min(10, Math.max(9.5, step()))
+        : centeringId === 'oc'
+          ? Math.min(8.5, step())
+          : step();
+      return { centering: centSub, corners: step(), edges: step(), surface: step() };
     }
     if (graderId === 'TAG' && tagScore != null) {
       const baseSub = Math.min(10, Math.max(7, +(tagScore / 100).toFixed(1)));
       const jitter = () => Math.min(10, Math.max(6.5, +(baseSub + (Math.random() - 0.5) * 0.4).toFixed(1)));
-      return { centering: jitter(), surface: jitter(), corners: jitter(), edges: jitter() };
+      const centSub = centeringId === 'gem' ? 10 : centeringId === 'oc' ? Math.min(8.6, jitter()) : jitter();
+      return { centering: centSub, surface: jitter(), corners: jitter(), edges: jitter() };
     }
     return null;
   }
 
-  function rollGrade(basePrice, graderId = 'PSA', era = 'modern') {
+  function rollGrade(basePrice, graderId = 'PSA', era = 'modern', centeringId = null) {
     const g = GRADERS[graderId] || GRADERS.PSA;
-    const tiers = g.eras[era] || g.eras.modern;
+    const rawTiers = g.eras[era] || g.eras.modern;
+    const tiers = adjustTiersForCentering(rawTiers, centeringId);
     let r = Math.random();
     let picked = tiers[Math.min(1, tiers.length - 1)];
     for (const row of tiers) {
@@ -321,7 +414,7 @@
     if (g.id === 'TAG' && picked.minPts != null) {
       tagScore = picked.minPts + Math.floor(Math.random() * (picked.maxPts - picked.minPts + 1));
     }
-    const subgrades = rollSubgradesFor(g.id, picked, tagScore);
+    const subgrades = rollSubgradesFor(g.id, picked, tagScore, centeringId);
     return {
       ...picked,
       grader: g.id,
@@ -747,6 +840,7 @@
 
   function packCard(c, reverse, rareSlot, setName, isGodPack, revStyle = null) {
     const info = reverse ? c.pRInfo : c.pNInfo;
+    const cent = rollCardCentering();
     return {
       card: {
         id: c.id,
@@ -767,6 +861,9 @@
       variant: reverse && revStyle ? revStyle.label : info.variant,
       source: info.source,
       breakdown: info.breakdown || null,
+      centering: cent.id,
+      centerDx: cent.dx,
+      centerDy: cent.dy,
     };
   }
 
@@ -1784,12 +1881,13 @@
   ];
 
   return {
-    TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
+    TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META, CENTERING_TIERS,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
     MASTER_SET_MILESTONES, PACK_ART_URLS, BOOSTER_BOX_URLS, BOOSTER_BUNDLE_URLS, WEEKLY_SETS, PLAYMATS, CARD_SLEEVES,
     ERA_PASSPORT_ERAS, ERA_PASSPORT_MILESTONES, MARKET_BOOMS, MARKET_DIPS, MARKET_SLAB_WAVES, BINDER_SKINS, GIFT_WRAPS,
     tierOf, eraOfSet, eraPassportIdOf, packThemeOf, packArtsOf, realPackArtUrl, realBoosterBoxUrl, realBoosterBundleUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
+    rollCardCentering, centeringMeta,
     currentFlashDeal, currentMarketMovers, isSetInMarketEvent, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
   };
 });

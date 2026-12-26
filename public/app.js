@@ -46,6 +46,7 @@
     cup: null,
     battleSub: 'packs',
     stackMode: true,
+    fastRip: false,
     stackCursor: 0,
     stackAutoTimer: null,
     clashSelected: [],
@@ -769,9 +770,63 @@
   function renderSetBrowser() {
     const erasEl = $('#setBrowserEras');
     const gridEl = $('#setBrowserGrid');
+    const dealsEl = $('#setBrowserDealsStrip');
     if (!erasEl || !gridEl) return;
     const q = ($('#setBrowserSearch')?.value || '').trim().toLowerCase();
     const curId = setBrowserTarget === 'modes' ? ($('#modeSetSelect')?.value || S.modes.setId) : ($('#setSelect')?.value || S.set?.id);
+
+    const mv = getMarketMovers();
+    const fd = getFlashDeal();
+    const pickSetFromBrowser = (sid) => {
+      if (!sid) return;
+      $('#setBrowserModal')?.classList.add('hidden');
+      if (setBrowserTarget === 'modes') {
+        const ms = $('#modeSetSelect');
+        if (ms) ms.value = sid;
+        S.modes.setId = sid;
+        initModesView();
+      } else {
+        const sel = $('#setSelect');
+        if (sel) sel.value = sid;
+        selectSet(sid);
+      }
+    };
+
+    const setDealInfo = (s) => {
+      const dip = mv?.dip && P.isSetInMarketEvent(s, mv.dip) ? mv.dip : null;
+      const boom = mv?.boom && P.isSetInMarketEvent(s, mv.boom) ? mv.boom : null;
+      const isFlash = fd?.discountSet?.id === s.id;
+      const isBuyback = fd?.buybackSet?.id === s.id;
+      const discPct = Math.max(dip ? dip.pct : 0, isFlash ? (fd.discountPct || 25) : 0);
+      const baseCost = P.suggestPackCost(s, 5, 0);
+      const effCost = discPct > 0 ? +(Math.round(baseCost * (1 - discPct / 100) * 2) / 2).toFixed(2) : baseCost;
+      const wished = hasWishlistInSet(s.name, s.id);
+      return { dip, boom, isFlash, isBuyback, discPct, baseCost, effCost, wished, isMover: !!(dip || boom || isFlash || isBuyback) };
+    };
+
+    if (dealsEl) {
+      const dipSets = mv?.dip ? S.sets.filter((s) => P.isSetInMarketEvent(s, mv.dip)).slice(0, 3) : [];
+      const boomSets = mv?.boom ? S.sets.filter((s) => P.isSetInMarketEvent(s, mv.boom)).slice(0, 2) : [];
+      const flashSet = S.sets.find((s) => s.id === fd?.discountSet?.id);
+      const chips = [];
+      if (flashSet) {
+        chips.push(`<button type="button" class="sb-deal-chip sale" data-sb-quick="${esc(flashSet.id)}">⚡ -25% Flash: <b>${esc(flashSet.name)}</b></button>`);
+      }
+      for (const ds of dipSets) {
+        if (ds.id === flashSet?.id) continue;
+        chips.push(`<button type="button" class="sb-deal-chip dip" data-sb-quick="${esc(ds.id)}">📉 -${mv.dip.pct}% Dip: <b>${esc(ds.name)}</b></button>`);
+      }
+      for (const bs of boomSets) {
+        chips.push(`<button type="button" class="sb-deal-chip boom" data-sb-quick="${esc(bs.id)}">📈 +${mv.boom.pct}% Boom: <b>${esc(bs.name)}</b></button>`);
+      }
+      dealsEl.innerHTML = chips.length
+        ? `<span class="sb-deals-lbl">🔥 Active Movers:</span>${chips.join('')}`
+        : '';
+      dealsEl.classList.toggle('hidden', !chips.length);
+      dealsEl.querySelectorAll('[data-sb-quick]').forEach((btn) => {
+        btn.onclick = () => pickSetFromBrowser(btn.dataset.sbQuick);
+      });
+    }
 
     // Compute live Binder unique counts per set name for Master Set progress bars
     const binder = load('ppb_binder', {});
@@ -783,12 +838,16 @@
       ownedBySet.get(sName).add(e.cardId || String(e.id || '').split('-')[0]);
     }
 
-    const eraCounts = { all: S.sets.length };
+    const eraCounts = { all: S.sets.length, deals: 0 };
     for (const s of S.sets) {
       const b = eraBucketOf(s.series);
       eraCounts[b] = (eraCounts[b] || 0) + 1;
+      if (setDealInfo(s).isMover) eraCounts.deals += 1;
     }
-    erasEl.innerHTML = ERA_BUCKETS
+    const dealsFilterBtn = eraCounts.deals > 0
+      ? `<button type="button" class="era-chip sb-era-deals ${setBrowserEra === 'deals' ? 'on' : ''}" data-sb-era="deals">🔥 Deals &amp; Booms (${eraCounts.deals})</button>`
+      : '';
+    erasEl.innerHTML = dealsFilterBtn + ERA_BUCKETS
       .filter((eb) => eb.id === 'all' || (eraCounts[eb.id] || 0) > 0)
       .map((eb) => `<button type="button" class="era-chip ${setBrowserEra === eb.id ? 'on' : ''}" data-sb-era="${eb.id}">${eb.label} (${eraCounts[eb.id] || 0})</button>`)
       .join('');
@@ -797,7 +856,11 @@
     });
 
     const filtered = S.sets.filter((s) => {
-      if (setBrowserEra !== 'all' && eraBucketOf(s.series) !== setBrowserEra) return false;
+      if (setBrowserEra === 'deals') {
+        if (!setDealInfo(s).isMover) return false;
+      } else if (setBrowserEra !== 'all' && eraBucketOf(s.series) !== setBrowserEra) {
+        return false;
+      }
       if (q && !`${s.name} ${s.series} ${(s.releaseDate || '').slice(0, 4)}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -809,29 +872,27 @@
       const owned = ownedBySet.get(s.name)?.size || 0;
       const tot = s.total || 0;
       const pct = tot ? Math.min(100, Math.round((owned / tot) * 100)) : 0;
-      const pkPrice = P.suggestPackCost(s, 5, 0);
-      return `<button type="button" class="sb-item ${s.id === curId ? 'active' : ''}" data-sb-pick="${esc(s.id)}">
+      const di = setDealInfo(s);
+      const badges = [];
+      if (di.dip) badges.push(`<span class="sb-badge dip">📉 -${di.dip.pct}% DIP</span>`);
+      else if (di.isFlash) badges.push(`<span class="sb-badge dip">⚡ -25% SALE</span>`);
+      if (di.boom) badges.push(`<span class="sb-badge boom">📈 +${di.boom.pct}% BOOM</span>`);
+      else if (di.isBuyback) badges.push(`<span class="sb-badge boom">🔥 +25% BUYBACK</span>`);
+      if (di.wished) badges.push(`<span class="sb-badge wish">⭐ WISHLIST</span>`);
+      const priceHtml = di.discPct > 0
+        ? `<span><s class="muted" style="font-size:10px">${money(di.baseCost)}</s> <b style="color:var(--win)">${money(di.effCost)}/pk</b></span>`
+        : `<b style="color:var(--yellow)">${money(di.baseCost)}/pk</b>`;
+      return `<button type="button" class="sb-item ${s.id === curId ? 'active' : ''} ${di.discPct > 0 ? 'has-dip' : di.boom ? 'has-boom' : ''}" data-sb-pick="${esc(s.id)}">
+        ${badges.length ? `<div class="sb-badges-row">${badges.join('')}</div>` : ''}
         <div class="sb-logo-box">${s.images?.logo ? `<img src="${esc(img(s.images.logo))}" alt="${esc(s.name)}" loading="lazy">` : `<b>${esc(s.name)}</b>`}</div>
         <div class="sb-name" title="${esc(s.name)}">${esc(s.name)}</div>
-        <div class="sb-meta"><span>${esc((s.releaseDate || '').slice(0, 4))} · ${tot} cards</span><b style="color:var(--yellow)">${money(pkPrice)}/pk</b></div>
+        <div class="sb-meta"><span>${esc((s.releaseDate || '').slice(0, 4))} · ${tot} cards</span>${priceHtml}</div>
         <div class="st-prog" title="${owned}/${tot} (${pct}% Master Set)"><div class="st-prog-fill" style="width:${pct}%"></div></div>
         <div class="sb-meta"><span>${owned ? `${owned}/${tot} (${pct}%)` : 'Not started'}</span><span>${esc(s.series || '')}</span></div>
       </button>`;
     }).join('');
     gridEl.querySelectorAll('[data-sb-pick]').forEach((btn) => {
-      btn.onclick = () => {
-        const sid = btn.dataset.sbPick;
-        $('#setBrowserModal')?.classList.add('hidden');
-        if (setBrowserTarget === 'modes') {
-          const ms = $('#modeSetSelect');
-          if (ms) ms.value = sid;
-          initModesView();
-        } else {
-          const sel = $('#setSelect');
-          if (sel) sel.value = sid;
-          selectSet(sid);
-        }
-      };
+      btn.onclick = () => pickSetFromBrowser(btn.dataset.sbPick);
     });
   }
   function renderMasterTrophiesStats() {
@@ -2477,6 +2538,16 @@
     }
   }
 
+  function updateBattleRulesSummary() {
+    const el = $('#battleRulesSummary');
+    if (!el) return;
+    const pks = `${S.cfg.packs} Pack${S.cfg.packs === 1 ? '' : 's'}`;
+    const stk = S.cfg.stakes === 'free' ? 'Free Play' : 'Bankroll';
+    const rl = S.cfg.rule === 'highest' ? 'Highest Hit' : 'Total Value';
+    const flp = S.cfg.mode === 'cpu' && S.cfg.flipMode === 'auto' ? ' · Auto-Flip' : '';
+    el.textContent = `${pks} · ${stk} · ${rl}${flp}`;
+  }
+
   function updateCostReadout() {
     const cost = S.cfg.cost || 5;
     const total = S.cfg.stakes === 'free' ? 0 : cost * S.cfg.packs;
@@ -2485,6 +2556,7 @@
     if (S.cfg.mode === 'cpu' && S.cfg.stakes === 'bankroll' && total > getBankroll()) {
       $('#entryTotalReadout').innerHTML = `<span style="color:#ff7b7b">${money(total)} (need ${money(total - getBankroll())} more — sell binder cards or switch to Free Play)</span>`;
     }
+    updateBattleRulesSummary();
   }
 
   function renderChasesInto({ wrapSel, titleSel, dateSel, toggleSel, gridSel, chases, title, dateLabel, expanded, targetId, onSelect }) {
@@ -4510,9 +4582,11 @@
     const binder = load('ppb_binder', {});
     const now = Date.now();
     let bestHere = null;
+    let gemUpgradeMsg = '';
     for (const p of pulls) {
       if (!bestHere || p.price > bestHere.price) bestHere = p;
       const key = p.card.id + (p.reverse ? '-rev' : '');
+      const existed = !!binder[key];
       const e = binder[key] || {
         id: key, cardId: p.card.id, name: p.card.name, number: p.card.number,
         set: p.card.setName || fallbackSetName, img: p.card.images?.small,
@@ -4520,7 +4594,22 @@
         rarity: p.card.rarity, reverse: p.reverse, variant: p.variant,
         tcgUrl: p.card.tcgUrl,
         price: p.price, basePrice: p.price, grade: 0, qty: 0, tier: p.tier,
+        centering: p.centering || 'mint',
+        centerDx: typeof p.centerDx === 'number' ? p.centerDx : 0,
+        centerDy: typeof p.centerDy === 'number' ? p.centerDy : 0,
       };
+      if (p.centering && P.CENTERING_TIERS?.[p.centering]) {
+        const curRank = P.CENTERING_TIERS[e.centering]?.rank || 0;
+        const newRank = P.CENTERING_TIERS[p.centering]?.rank || 0;
+        if (!existed || newRank > curRank) {
+          if (existed && p.centering === 'gem' && curRank < 3 && p.price >= 8 && !gemUpgradeMsg) {
+            gemUpgradeMsg = `🎯 Pulled a 50/50 Gem-Centered ${p.card.name} (2.2× PSA 10 Odds)!`;
+          }
+          e.centering = p.centering;
+          e.centerDx = typeof p.centerDx === 'number' ? p.centerDx : 0;
+          e.centerDy = typeof p.centerDy === 'number' ? p.centerDy : 0;
+        }
+      }
       e.qty++; e.last = now;
       if (!e.grade) { e.price = p.price; e.basePrice = p.price; }
       if (p.card.tcgUrl) e.tcgUrl = p.card.tcgUrl;
@@ -4528,6 +4617,7 @@
       markBinderDirty(key);
     }
     save('ppb_binder', binder);
+    if (gemUpgradeMsg) showToast(gemUpgradeMsg, 'win');
     // Keep personal Biggest Pull updated across all modes (Battle, Box, Hunt, Daily Pack)
     if (bestHere) {
       const st = loadStats();
@@ -4737,13 +4827,14 @@
     const setMeta = S.sets.find((s) => s.name === e.set);
     const era = P.eraOfSet(setMeta || e.set);
     const eraInfo = P.ERA_META[era];
+    const cent = P.centeringMeta ? P.centeringMeta(e) : null;
 
     $('#gradeTitle').textContent = 'Submit Card for Grading';
     $('#gradeCloseBtn').disabled = false;
     $('#gradeCloseBtn').textContent = 'Cancel';
 
     const opts = ['PSA', 'BGS', 'CGC', 'TAG'].map((gid) => {
-      const pv = P.graderPreview(basePrice, gid, era);
+      const pv = P.graderPreview(basePrice, gid, era, cent?.id);
       const canAfford = br >= pv.fee;
       const topLine = `<b>${pv.topLabel}:</b> ${pv.topMult}x (${money(pv.topValue)})`;
       const second = pv.tiers[1];
@@ -4754,13 +4845,17 @@
         <div class="grader-odds">
           <div>${topLine}</div>
           ${secLine}
-          <div><b>Gem+ Rate:</b> ${pv.gemRatePct}% (${eraInfo.id})</div>
+          <div><b>Gem+ Rate:</b> <span style="color:${cent?.id === 'gem' ? '#56f5ff' : cent?.id === 'oc' ? '#ff8a8a' : 'inherit'};font-weight:800">${pv.gemRatePct}%</span> (${eraInfo.id})</div>
         </div>
         <button class="btn primary small" data-submit-grader="${gid}" ${!canAfford ? 'disabled' : ''}>
           ${canAfford ? `Grade w/ ${pv.grader.name} (${money(pv.fee)})` : `Need ${money(pv.fee)}`}
         </button>
       </div>`;
     }).join('');
+
+    const centBadgeHtml = cent
+      ? `<span class="era-pill" style="border-color:${cent.color};color:${cent.color};margin-left:4px">🎯 ${esc(cent.label)} · ${esc(cent.tip)}</span>`
+      : '';
 
     $('#gradeStage').innerHTML = `
       <div class="grade-preview">
@@ -4769,7 +4864,7 @@
           <div style="font-weight:900;font-size:16px">${esc(e.name)}</div>
           <div class="muted small">${esc(e.set || '')}${e.number ? ' · #' + esc(e.number) : ''} · ${esc(e.rarity || '')}</div>
           <div class="small" style="margin-top:4px">Raw value: <b style="color:var(--win)">${money(basePrice)}</b> · Bankroll: <b>${money(br)}</b></div>
-          <div style="margin-top:5px"><span class="era-pill">${esc(eraInfo.label)} · ${esc(eraInfo.note)}</span></div>
+          <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:5px"><span class="era-pill">${esc(eraInfo.label)} · ${esc(eraInfo.note)}</span>${centBadgeHtml}</div>
         </div>
       </div>
       <div class="grader-grid">${opts}</div>`;
@@ -4787,12 +4882,15 @@
     const basePrice = e.basePrice ?? e.price;
     const fee = P.gradingFeeFor(basePrice, graderId);
     if (getBankroll() < fee) return;
+    const cent = P.centeringMeta ? P.centeringMeta(e) : null;
 
     addBankroll(-fee);
     if (e.qty > 1) { e.qty--; S.dirtyBinder.add(key); }
     else { delete binder[key]; S.dirtyBinder.delete(key); S.deletedBinder.add(key); }
 
-    const result = P.rollGrade(basePrice, graderId, era);
+    const result = P.rollGrade(basePrice, graderId, era, cent?.id);
+    if (result.grade === 10 || result.blackLabel || result.pristine) vibrate([35, 30, 80]);
+    else vibrate(18);
     const dispClean = String(result.disp).replace('.', '_');
     const suffix = `${graderId.toLowerCase()}${dispClean}${result.blackLabel ? 'bl' : result.pristine ? 'p' : ''}${result.tagScore ? '-' + result.tagScore : ''}`;
     const slabKey = `${key}-${suffix}`.slice(0, 80);
@@ -5220,11 +5318,11 @@
       S.binderSet = setList[0].name;
     }
     $('#showMissingBtn').classList.toggle('on', S.binderShowMissing);
-    $('#showMissingBtn').textContent = S.binderShowMissing ? 'Hide Missing' : 'Show Missing & Shop';
-    if ($('#binder9PocketBtn')) {
-      $('#binder9PocketBtn').classList.toggle('on', !!S.binderNinePocket);
-      $('#binder9PocketBtn').textContent = S.binderNinePocket ? '📖 9-Pocket: ON' : '📖 9-Pocket';
-    }
+    $('#showMissingBtn').textContent = S.binderShowMissing ? '✓ Hide Missing Checklist' : '🔍 Show Missing & Shop';
+    $('#binderMoreBtn')?.classList.toggle('on', S.binderShowMissing);
+    $('#binderGridModeBtn')?.classList.toggle('on', !S.binderNinePocket && !S.binderShelfMode);
+    $('#binder9PocketBtn')?.classList.toggle('on', !!S.binderNinePocket);
+    $('#binderShelfModeBtn')?.classList.toggle('on', !!S.binderShelfMode);
 
     const svVal = sealedVaultValue();
     $('#binderSummary').textContent = `${count} cards across ${setList.length} set${setList.length === 1 ? '' : 's'} · ${slabsCount} graded slab${slabsCount === 1 ? '' : 's'} · Binder ${money(total)}${svVal > 0 ? ` · Sealed ${money(svVal)}` : ''} · Net worth ${money(totalNetWorth())}`;
@@ -5264,7 +5362,7 @@
       $('#binderSections')?.classList.remove('hidden');
       S.binderSelectMode = false; S.binderSelected.clear();
       $('#selectModeBtn')?.classList.remove('on');
-      if ($('#selectModeBtn')) $('#selectModeBtn').textContent = '☑️ Bulk Sell / Grade';
+      if ($('#selectModeBtn')) $('#selectModeBtn').textContent = '☑️ Bulk / Grade';
       $('#massSellBar')?.classList.add('hidden');
       if (S.binderNinePocket) {
         renderNinePocketBinderSheet($('#binderSections'), [], 'Collector Ring Binder — Empty Sheet');
@@ -5360,7 +5458,6 @@
     const shelfBtn = $('#binderShelfModeBtn');
     if (shelfBtn) {
       shelfBtn.classList.toggle('on', !!S.binderShelfMode);
-      shelfBtn.textContent = S.binderShelfMode ? '🃏 Cards' : '📚 Shelf';
     }
     if (coverGrid) {
       if (S.binderShelfMode) {
@@ -5641,7 +5738,7 @@
       if (!binderMap[k]) S.binderSelected.delete(k);
     }
     $('#selectModeBtn')?.classList.toggle('on', S.binderSelectMode);
-    if ($('#selectModeBtn')) $('#selectModeBtn').textContent = S.binderSelectMode ? '✕ Exit Bulk Mode' : '☑️ Bulk Sell / Grade';
+    if ($('#selectModeBtn')) $('#selectModeBtn').textContent = S.binderSelectMode ? '✕ Exit Bulk' : '☑️ Bulk / Grade';
     renderMassSellBar(allVisibleOwned, binderMap);
 
     const cardLookup = new Map();
@@ -5677,6 +5774,8 @@
       const locked = lockedSet.has(e.id);
       const isSel = selMode && S.binderSelected.has(e.id);
       const mktBonus = marketSellBonusInfo(e);
+      const centMeta = (!sm && P.centeringMeta) ? P.centeringMeta(e) : null;
+      const showGemCent = !!(centMeta && centMeta.id === 'gem' && (Number(e.price) || 0) >= 4);
       const sellVal = effectiveSellPrice(e);
       const subMeta = isUnified && e.set
         ? `${esc(e.set)}${e.rarity ? ' · ' + esc(e.rarity) : ''}${e.reverse ? ' · Rev' : ''}`
@@ -5688,6 +5787,7 @@
           ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
           ${!selMode ? `<button type="button" class="lock-btn ${locked ? 'on' : ''}" data-lock="${esc(e.id)}" title="${locked ? 'Locked (protected from selling & Trade-Ups) — tap to unlock' : 'Lock card to protect from selling & Trade-Ups'}">${locked ? '🔒' : '🔓'}</button>` : ''}
           ${e.isPop1 ? `<span class="pop1-badge" title="World First POP 1 Graded Slab!">🏆 POP 1</span>` : ''}
+          ${showGemCent ? `<span class="gem-center-pill" title="50/50 Pristine Centering — 2.2× PSA 10 &amp; BGS Black Label Odds!">🎯 50/50</span>` : ''}
           ${mktBonus ? `<span class="hot-buyback-pill ${mktBonus.pct >= 30 ? 'market-boom-pill' : ''}" title="${esc(mktBonus.reason)}">${esc(mktBonus.tag)}</span>` : ''}
           ${wellTabs}
           ${revS ? revOverlayHTML(revS) : ''}
@@ -6253,14 +6353,17 @@
       </div>`;
     }).join('');
 
-    const queueThumbs = items.map(({ e, basePrice, era }) => `
+    const queueThumbs = items.map(({ e, basePrice, era }) => {
+      const cent = P.centeringMeta ? P.centeringMeta(e) : null;
+      return `
       <div class="bg-queue-item">
         <img src="${esc(img(e.img))}" alt="${esc(e.name)}">
         <div class="bg-qi-meta">
           <div class="bg-qi-name">${esc(e.name)}</div>
-          <div class="muted" style="font-size:10.5px">${money(basePrice)} · ${esc(era)}</div>
+          <div class="muted" style="font-size:10.5px">${money(basePrice)} · ${esc(era)}${cent ? ` · <span style="color:${cent.color};font-weight:800">${esc(cent.short)}</span>` : ''}</div>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     $('#batchGradeStage').innerHTML = `
       <div class="bg-queue-strip">${queueThumbs}</div>
@@ -6292,10 +6395,11 @@
       const e = binder[it.key];
       const basePrice = e.basePrice ?? e.price;
       const fee = P.gradingFeeFor(basePrice, graderId);
+      const cent = P.centeringMeta ? P.centeringMeta(e) : null;
       if (e.qty > 1) { e.qty--; S.dirtyBinder.add(it.key); }
       else { delete binder[it.key]; S.dirtyBinder.delete(it.key); S.deletedBinder.add(it.key); }
 
-      const res = P.rollGrade(basePrice, graderId, it.era);
+      const res = P.rollGrade(basePrice, graderId, it.era, cent?.id);
       const dispClean = String(res.disp).replace('.', '_');
       const suffix = `${graderId.toLowerCase()}${dispClean}${res.blackLabel ? 'bl' : res.pristine ? 'p' : ''}${res.tagScore ? '-' + res.tagScore : ''}`;
       const slabKey = `${it.key}-${suffix}`.slice(0, 80);
@@ -6674,6 +6778,11 @@
     loupeTip?.classList.add('hidden');
     if (loupeTip) loupeTip.innerHTML = '';
 
+    const binderEntryForLoupe = binderKey ? load('ppb_binder', {})[binderKey] : null;
+    const cardCent = (!grade && !isSealedShowcase && P.centeringMeta)
+      ? P.centeringMeta(binderEntryForLoupe || { id: binderKey || `${name || ''}-${number || ''}-${setName || ''}` })
+      : null;
+
     if (grade && slabWrap) {
       z?.classList.add('hidden');
       slab?.classList.add('hidden');
@@ -6690,8 +6799,10 @@
       slab?.classList.add('hidden');
       const foilCls = rawHolo || (revS ? `rev-foil rev-${esc(revS.id)}` : 'crisp-matte-card');
       const crispSrc = esc(hdImg(imgUrl || smallUrl, smallUrl || imgUrl));
-      const centeringOverlay = `<div class="zoom-centering-grid hidden" aria-hidden="true"><span class="cg-box cg-outer"></span><span class="cg-box cg-55"></span><span class="cg-box cg-50"></span><span class="cg-cross-h"></span><span class="cg-cross-v"></span><span class="cg-tag">50/50 · 55/45 LOUPE</span></div>`;
-      const frontRaw = `<div class="raw-zoom-card ${foilCls}">
+      const centStyle = cardCent ? `style="--cent-dx:${cardCent.dx}%;--cent-dy:${cardCent.dy}%"` : '';
+      const centTagText = cardCent ? `${cardCent.ratio} · ${cardCent.id === 'gem' ? 'PRISTINE 2.2×' : cardCent.id === 'mint' ? 'MINT 1.0×' : 'OFF-CENTER'}` : '50/50 · 55/45 LOUPE';
+      const centeringOverlay = `<div class="zoom-centering-grid hidden" aria-hidden="true"><span class="cg-box cg-outer"></span><span class="cg-box cg-55"></span><span class="cg-box cg-50"></span><span class="cg-cross-h"></span><span class="cg-cross-v"></span><span class="cg-tag">${esc(centTagText)}</span></div>`;
+      const frontRaw = `<div class="raw-zoom-card ${foilCls}" ${centStyle}>
         ${revS ? revOverlayHTML(revS) : ''}
         <img class="zoom-art" src="${crispSrc}" alt="${esc(name || '')}">
         ${centeringOverlay}
@@ -6749,22 +6860,27 @@
       const showCenter = !grade && !isSealedShowcase && !!$('#zoomFlipStage');
       centerBtn.classList.toggle('hidden', !showCenter);
       centerBtn.classList.remove('primary');
-      centerBtn.textContent = '🎯 Centering';
+      centerBtn.textContent = cardCent ? `🎯 ${cardCent.ratio} Loupe` : '🎯 Centering';
       if (showCenter) {
         centerBtn.onclick = () => {
           const gridEl = slabWrap?.querySelector('.zoom-centering-grid');
+          const rawCardEl = slabWrap?.querySelector('.raw-zoom-card');
           if (!gridEl) return;
           $('#zoomFlipStage')?.classList.remove('is-flipped');
           if (flipBtn) { flipBtn.classList.remove('primary'); flipBtn.textContent = '🔄 Flip Back'; }
           const active = !gridEl.classList.toggle('hidden');
+          rawCardEl?.classList.toggle('loupe-centering-on', active);
           centerBtn.classList.toggle('primary', active);
           if (loupeTip) {
             if (active) {
               const setMeta = S.sets.find((s) => s.name === setName);
               const era = P.eraOfSet ? P.eraOfSet(setMeta || setName || '') : 'modern';
-              const psaPv = P.graderPreview ? P.graderPreview(Math.max(0.25, Number(price) || 1), 'PSA', era) : null;
-              const bgsPv = P.graderPreview ? P.graderPreview(Math.max(0.25, Number(price) || 1), 'BGS', era) : null;
-              loupeTip.innerHTML = `🎯 <b>Pre-Grade Centering Loupe:</b> Cyan inner box = <b>50/50 Pristine</b> · Gold box = <b>55/45 PSA 10</b>${psaPv ? ` · Est. PSA 10: <b style="color:var(--win)">${money(psaPv.topValue)}</b> (${psaPv.gemRatePct}% Gem rate)` : ''}${bgsPv ? ` · BGS 10 BL: <b style="color:var(--yellow)">${money(bgsPv.topValue)}</b>` : ''}`;
+              const psaPv = P.graderPreview ? P.graderPreview(Math.max(0.25, Number(price) || 1), 'PSA', era, cardCent?.id) : null;
+              const bgsPv = P.graderPreview ? P.graderPreview(Math.max(0.25, Number(price) || 1), 'BGS', era, cardCent?.id) : null;
+              const verdictHtml = cardCent
+                ? `<b style="color:${cardCent.color}">🎯 ${esc(cardCent.label)}:</b> ${esc(cardCent.tip)}`
+                : `🎯 <b>Pre-Grade Centering Loupe:</b> Cyan = <b>50/50</b> · Gold = <b>55/45</b>`;
+              loupeTip.innerHTML = `${verdictHtml}${psaPv ? ` · PSA 10: <b style="color:var(--win)">${money(psaPv.topValue)}</b> (<b>${psaPv.gemRatePct}%</b> Gem rate)` : ''}${bgsPv ? ` · BGS 10 BL: <b style="color:var(--yellow)">${money(bgsPv.topValue)}</b>` : ''}`;
               loupeTip.classList.remove('hidden');
             } else {
               loupeTip.classList.add('hidden');
@@ -6867,6 +6983,28 @@
     return !!ar && !!ar.rippedWrapper && ar.flipped instanceof Set && ar.flipped.size >= (ar.pulls?.length || 0);
   }
 
+  function syncFastRipButtons() {
+    const on = !!S.fastRip;
+    for (const sel of ['#boxFastRipBtn', '#boxFastRipTopBtn']) {
+      const btn = $(sel);
+      if (!btn) continue;
+      btn.classList.toggle('primary', on);
+      btn.classList.toggle('ghost', !on);
+      btn.textContent = on ? '⚡ Fast Rip: ON' : '⚡ Fast Rip: Off';
+    }
+  }
+
+  function toggleFastRipMode() {
+    S.fastRip = !S.fastRip;
+    save('ppb_fast_rip', S.fastRip ? 1 : 0);
+    syncFastRipButtons();
+    vibrate(14);
+    if (S.fastRip && S.modes.activeRip && !isRipFullyRevealed(S.modes.activeRip)) {
+      boxFlipRemaining();
+    }
+    showToast(S.fastRip ? '⚡ Fast Rip ON — packs auto-tear & rapid-flip!' : '⚡ Fast Rip Off — manual foil tear & card peel', 'info');
+  }
+
   function syncAllStackModeButtons() {
     const label = S.stackMode ? '🃏 Grid View' : '🃏 Stack Pull';
     const arenaLabel = S.stackMode ? '🃏 Grid View' : '🃏 Stack';
@@ -6880,6 +7018,7 @@
       $('#boxStackModeBtn').classList.toggle('ghost', !S.stackMode);
       $('#boxStackModeBtn').textContent = label;
     }
+    syncFastRipButtons();
   }
 
   function mountActiveBoxRip({
@@ -6894,7 +7033,7 @@
     const arts = (prep && P.packArtsOf) ? P.packArtsOf(prep) : [];
     const packArt = arts.length ? arts[Math.abs(variantIdx) % arts.length] : null;
     const flipped = tactile ? new Set() : new Set(pulls.map((_, i) => i));
-    S.modes.activeRip = {
+    const ar = {
       uid: 'rip_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       pulls,
       setId: set.id,
@@ -6915,6 +7054,14 @@
       flipped,
       stackCursor: tactile ? 0 : pulls.length,
     };
+    S.modes.activeRip = ar;
+    if (tactile && S.fastRip) {
+      setTimeout(() => {
+        if (S.modes.activeRip === ar && S.fastRip && !isRipFullyRevealed(ar)) {
+          boxFlipRemaining();
+        }
+      }, 150);
+    }
   }
 
   function syncBoxStackClasses() {
@@ -7021,10 +7168,13 @@
 
     SFX.flip();
     if (yp.price >= 50 || yp.tier === 'special') {
+      vibrate([30, 25, 75]);
       showHitBanner('🔥 MASSIVE HIT!!', yp);
       triggerDramaReveal();
     } else {
       SFX.hit(yp.tier, yp.price);
+      if (yp.price >= 15 || yp.tier === 'ultra' || yp.tier === 'illustration') vibrate([18, 25, 40]);
+      else if (yp.tier === 'holo' || yp.tier === 'double') vibrate(12);
       if (isBigHit(yp)) {
         showHitBanner('You pulled', yp);
         if (yp.price >= BIG_HIT_USD) { Confetti.burst(85); Confetti.shake(); }
@@ -10279,11 +10429,12 @@
     $('#modePick').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
     $('#friendPanel').classList.toggle('hidden', mode !== 'friend');
     $('#cpuControls').classList.toggle('hidden', mode === 'friend');
-    $('#startBtn').textContent = mode === 'friend' ? 'Create Friend Room' : 'Start Battle';
+    $('#startBtn').textContent = mode === 'friend' ? 'Create Friend Room' : '⚔️ Start Battle';
     updateCostReadout();
   }
 
   function init() {
+    S.fastRip = !!load('ppb_fast_rip', 0);
     $('#soundToggle').textContent = SFX.isOn() ? '🔊' : '🔇';
     $('#soundToggle').onclick = () => { $('#soundToggle').textContent = SFX.toggle() ? '🔊' : '🔇'; };
     $('#playerName').value = load('ppb_name', '');
@@ -10335,14 +10486,23 @@
 
     document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.view)));
     seg('#modePick', 'm', setModeUI);
-    seg('#rulePick', 'r', (r) => { S.cfg.rule = r; });
+    seg('#rulePick', 'r', (r) => { S.cfg.rule = r; updateBattleRulesSummary(); });
     seg('#wagerPick', 'w', (w) => { S.cfg.wager = +w; });
     seg('#stakesPick', 'k', (k) => { S.cfg.stakes = k; updateCostReadout(); });
     seg('#packCount', 'n', (n) => { S.cfg.packs = +n; updateCostReadout(); });
-    seg('#flipMode', 'f', (f) => { S.cfg.flipMode = f; $('#speedField').style.opacity = f === 'auto' ? '1' : '.55'; });
+    seg('#flipMode', 'f', (f) => { S.cfg.flipMode = f; $('#speedField').style.opacity = f === 'auto' ? '1' : '.55'; updateBattleRulesSummary(); });
     seg('#speed', 's', (s) => { S.cfg.speed = s; });
     seg('#lbMetric', 'k', (k) => { S.lbMetric = k; renderLeaderboardView(); });
     $('#speedField').style.opacity = '.55';
+    updateBattleRulesSummary();
+    $('#battleRulesToggle')?.addEventListener('click', () => {
+      const adv = $('#battleAdvancedRules');
+      const btn = $('#battleRulesToggle');
+      if (!adv || !btn) return;
+      const open = adv.classList.toggle('open');
+      btn.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
 
     // Packs, Bundles, Booster Box & Chase Hunt wiring
     seg('#subModePick', 'sm', (sm) => { S.modes.sub = sm; S.modes.hunting = false; renderModesUI(); });
@@ -10358,6 +10518,8 @@
     $('#boxRipWrapperBtn')?.addEventListener('click', tearBoxPackWrapper);
     $('#boxFlipNextBtn')?.addEventListener('click', boxFlipNext);
     $('#boxFlipAllBtn')?.addEventListener('click', boxFlipRemaining);
+    $('#boxFastRipBtn')?.addEventListener('click', toggleFastRipMode);
+    $('#boxFastRipTopBtn')?.addEventListener('click', toggleFastRipMode);
     $('#boxStackModeBtn')?.addEventListener('click', () => {
       S.stackMode = !S.stackMode;
       syncAllStackModeButtons();
@@ -10645,6 +10807,8 @@
         $('#batchGradeModal')?.classList.add('hidden');
         $('#marketModal')?.classList.add('hidden');
         $('#mailModal')?.classList.add('hidden');
+        $('#binderMoreMenu')?.classList.add('hidden');
+        $('#binderMoreBtn')?.setAttribute('aria-expanded', 'false');
         if (wpPreviewId) stopWallpaperPreview(false);
         if (!$('#welcomeModal')?.classList.contains('hidden')) {
           save('ppb_onboarded_v1', 1);
@@ -10691,10 +10855,16 @@
     });
 
     // =========================================================================
-    // PokéPack 8.0+ Listeners: Live Bar, Binder Shelf, 9-Pocket, Market Movers, Family Mail, XP Pill, Trade-Up, Weekly, Pop Report
+    // PokéPack 8.0+ Listeners: Live Bar, Binder Segmented View & More Menu, Market Movers, Family Mail, XP Pill, Trade-Up, Weekly, Pop Report
     // =========================================================================
     $('#liveBar')?.querySelectorAll('.lb-tab').forEach((btn) => {
       btn.addEventListener('click', () => setLiveBarMode(btn.dataset.lbm));
+    });
+    $('#binderGridModeBtn')?.addEventListener('click', () => {
+      if (!S.binderNinePocket && !S.binderShelfMode) return;
+      S.binderNinePocket = false;
+      S.binderShelfMode = false;
+      renderBinder();
     });
     $('#binder9PocketBtn')?.addEventListener('click', () => {
       S.binderNinePocket = !S.binderNinePocket;
@@ -10714,8 +10884,26 @@
       if (S.binderShelfMode) {
         S.binderNinePocket = false;
         S.binderFilter = 'all';
+        $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'all'));
       }
       renderBinder();
+    });
+    const closeBinderMore = () => {
+      $('#binderMoreMenu')?.classList.add('hidden');
+      $('#binderMoreBtn')?.setAttribute('aria-expanded', 'false');
+    };
+    $('#binderMoreBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = $('#binderMoreMenu');
+      if (!menu) return;
+      const nowOpen = !menu.classList.toggle('hidden');
+      $('#binderMoreBtn')?.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+    });
+    $('#binderMoreMenu')?.addEventListener('click', () => {
+      setTimeout(closeBinderMore, 10);
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest?.('#binderMoreWrap')) closeBinderMore();
     });
     $('#marketCloseBtn')?.addEventListener('click', () => $('#marketModal')?.classList.add('hidden'));
     $('#marketModal')?.addEventListener('click', (e) => {

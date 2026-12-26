@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9.4.1" />
+  <link rel="stylesheet" href="style.css?v=9.5" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -104,20 +104,11 @@
           <h1>Pack Battle</h1>
           <p class="muted">Tear open packs and flip cards with your finger or mouse. Highest value wins &mdash; winner takes <b>every</b> card.</p>
 
-          <div class="field-row">
-            <div class="field">
-              <span>Opponent</span>
-              <div class="seg" id="modePick">
-                <button data-m="cpu" class="on">VS CPU</button>
-                <button data-m="friend">VS Friend</button>
-              </div>
-            </div>
-            <div class="field">
-              <span>Win Rule</span>
-              <div class="seg" id="rulePick">
-                <button data-r="total" class="on">Total Value</button>
-                <button data-r="highest">Highest Hit</button>
-              </div>
+          <div class="field">
+            <span>Opponent</span>
+            <div class="seg" id="modePick">
+              <button data-m="cpu" class="on">VS CPU</button>
+              <button data-m="friend">VS Friend</button>
             </div>
           </div>
 
@@ -156,18 +147,51 @@
             </div>
           </div>
 
-          <div class="field-row">
-            <div class="field">
-              <span>Packs each</span>
-              <div class="seg" id="packCount">
-                <button data-n="1">1</button><button data-n="3" class="on">3</button><button data-n="5">5</button><button data-n="10">10</button>
+          <button id="battleRulesToggle" type="button" class="battle-rules-toggle" aria-expanded="false">
+            <span>⚙️ Match Rules: <b id="battleRulesSummary">3 Packs · Bankroll · Total Value</b></span>
+            <span class="brt-caret">▾</span>
+          </button>
+
+          <div id="battleAdvancedRules" class="battle-adv-rules">
+            <div class="field-row">
+              <div class="field">
+                <span>Packs each</span>
+                <div class="seg" id="packCount">
+                  <button data-n="1">1</button><button data-n="3" class="on">3</button><button data-n="5">5</button><button data-n="10">10</button>
+                </div>
+              </div>
+              <div class="field">
+                <span>Stakes</span>
+                <div class="seg" id="stakesPick">
+                  <button data-k="bankroll" class="on">Bankroll</button>
+                  <button data-k="free">Free Play</button>
+                </div>
               </div>
             </div>
+
             <div class="field">
-              <span>Stakes</span>
-              <div class="seg" id="stakesPick">
-                <button data-k="bankroll" class="on">Bankroll</button>
-                <button data-k="free">Free Play</button>
+              <span>Win Rule</span>
+              <div class="seg" id="rulePick">
+                <button data-r="total" class="on">Total Value</button>
+                <button data-r="highest">Highest Hit</button>
+              </div>
+            </div>
+
+            <div id="cpuControls">
+              <div class="field-row">
+                <div class="field">
+                  <span>Card reveal</span>
+                  <div class="seg" id="flipMode">
+                    <button data-f="manual" class="on">Flip Yourself</button>
+                    <button data-f="auto">Auto-Flip</button>
+                  </div>
+                </div>
+                <div class="field" id="speedField">
+                  <span>Auto speed</span>
+                  <div class="seg" id="speed">
+                    <button data-s="slow">Slow</button><button data-s="normal" class="on">Normal</button><button data-s="fast">Fast</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -182,25 +206,7 @@
             <div class="pity-track"><div id="pityFill" class="pity-fill" style="width:0%"></div></div>
           </div>
 
-          <div id="cpuControls">
-            <div class="field-row">
-              <div class="field">
-                <span>Card reveal</span>
-                <div class="seg" id="flipMode">
-                  <button data-f="manual" class="on">Flip Yourself</button>
-                  <button data-f="auto">Auto-Flip</button>
-                </div>
-              </div>
-              <div class="field" id="speedField">
-                <span>Auto speed</span>
-                <div class="seg" id="speed">
-                  <button data-s="slow">Slow</button><button data-s="normal" class="on">Normal</button><button data-s="fast">Fast</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <button id="startBtn" class="btn primary big" disabled>Start Battle</button>
+          <button id="startBtn" class="btn primary big" disabled>⚔️ Start Battle</button>
           <p id="setStatus" class="muted small"></p>
         </div>
 
@@ -574,6 +580,7 @@
               <button id="boxRip1Btn" class="btn primary hidden">✂️ Rip Next Pack</button>
               <button id="boxRip6Btn" class="btn small hidden">⚡ Instant Rip 6</button>
               <button id="boxRipAllBtn" class="btn green small hidden">⚡ Open All Left</button>
+              <button id="boxFastRipTopBtn" type="button" class="btn small ghost" title="Auto-tear foil &amp; rapid-flip cards so you can rip packs one-by-one 3× faster!">⚡ Fast Rip: Off</button>
             </div>
           </div>
           <div id="boxTrayWrap" class="box-tray-wrap hidden"></div>
@@ -588,6 +595,7 @@
                 <button id="boxRipWrapperBtn" type="button" class="btn primary small hidden">✂️ Rip Pack!</button>
                 <button id="boxFlipNextBtn" type="button" class="btn small hidden">Flip Next</button>
                 <button id="boxFlipAllBtn" type="button" class="btn small hidden">Flip All</button>
+                <button id="boxFastRipBtn" type="button" class="btn small ghost" title="Auto-tear foil &amp; rapid-flip cards so you can rip packs one-by-one 3× faster!">⚡ Fast Rip</button>
                 <button id="boxStackModeBtn" type="button" class="btn small primary" title="Toggle TCG Pocket single-stack card pull vs 10-card grid">🃏 Grid View</button>
                 <button id="boxNextPackBtn" type="button" class="btn green small hidden">▶ Next Pack</button>
               </div>
@@ -820,8 +828,34 @@
             <p class="muted" id="binderSummary"></p>
           </div>
           <div class="binder-tools">
-            <input id="binderSearch" type="text" placeholder="Search cards…" class="binder-search" />
-            <div class="seg" id="binderFilter">
+            <div class="binder-tools-row">
+              <input id="binderSearch" type="text" placeholder="Search cards…" class="binder-search" />
+              <select id="binderSort">
+                <option value="value">Sort: Value</option>
+                <option value="number">Sort: Set #</option>
+                <option value="graded">Sort: Graded</option>
+                <option value="recent">Sort: Recent</option>
+                <option value="name">Sort: Name</option>
+              </select>
+              <div class="seg binder-view-seg" id="binderViewSeg" role="group" aria-label="Binder layout mode">
+                <button id="binderGridModeBtn" type="button" class="on" title="Standard Card Grid">☷ Grid</button>
+                <button id="binder9PocketBtn" type="button" title="Flip through your cards in a stitched 3×3 (9-Pocket) leather collector ring binder!">📖 9-Pocket</button>
+                <button id="binderShelfModeBtn" type="button" title="Visual physical Set Binder Covers">📚 Shelf</button>
+              </div>
+              <button id="sellDupesBtn" class="btn primary small">Sell Dupes</button>
+              <button id="selectModeBtn" class="btn small" title="Select multiple cards to Bulk-Sell under a price or Batch Grade up to 10 cards">☑️ Bulk / Grade</button>
+              <div class="binder-more-wrap" id="binderMoreWrap">
+                <button id="binderMoreBtn" type="button" class="btn small ghost" aria-haspopup="true" aria-expanded="false" title="More Binder tools (Missing Checklist, Profile, Flex PNG, Reset)">⋯ More</button>
+                <div id="binderMoreMenu" class="binder-more-menu hidden" role="menu">
+                  <button id="showMissingBtn" type="button" class="bmm-item" role="menuitem">🔍 Show Missing &amp; Shop</button>
+                  <button id="myProfileBtn" type="button" class="bmm-item" role="menuitem">🏆 My Profile Showcase</button>
+                  <button id="flexCardBtn" type="button" class="bmm-item" role="menuitem">📸 Share Flex PNG</button>
+                  <div class="bmm-sep"></div>
+                  <button id="clearBinder" type="button" class="bmm-item danger" role="menuitem">⚠️ Reset Binder…</button>
+                </div>
+              </div>
+            </div>
+            <div class="seg binder-filter-seg" id="binderFilter">
               <button data-bf="all" class="on">All</button>
               <button data-bf="graded">Slabs</button>
               <button data-bf="raw">Raw</button>
@@ -830,21 +864,6 @@
               <button data-bf="sealed">💼 Sealed <span id="binderSealedBadge" class="mini-count hidden">0</span></button>
               <button data-bf="eras">🌍 Eras <span id="binderEraBadge" class="mini-count hidden">0</span></button>
             </div>
-            <select id="binderSort">
-              <option value="value">Sort: Value</option>
-              <option value="number">Sort: Set #</option>
-              <option value="graded">Sort: Graded</option>
-              <option value="recent">Sort: Recent</option>
-              <option value="name">Sort: Name</option>
-            </select>
-            <button id="binder9PocketBtn" class="btn small" title="Flip through your cards in a stitched 3×3 (9-Pocket) leather collector ring binder!">📖 9-Pocket</button>
-            <button id="binderShelfModeBtn" class="btn small" title="Switch between visual physical Set Binder Covers and Cards View">📚 Shelf</button>
-            <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
-            <button id="selectModeBtn" class="btn small" title="Select multiple cards to Bulk-Sell under a price or Batch Grade up to 10 cards">☑️ Bulk Sell / Grade</button>
-            <button id="myProfileBtn" class="btn small" title="Preview your Public Trainer Profile & 3D Display Case">🏆 My Profile</button>
-            <button id="flexCardBtn" class="btn small" title="Generate a shareable PNG Flex Card of your Trophy Showcase & Net Worth">📸 Flex PNG</button>
-            <button id="sellDupesBtn" class="btn primary small">Sell Dupes</button>
-            <button id="clearBinder" class="btn ghost small">Reset</button>
           </div>
         </div>
         <div id="showcaseWrap" class="showcase-wrap hidden"></div>
@@ -1118,6 +1137,7 @@
         <button id="setBrowserCloseBtn" class="btn ghost small" aria-label="Close set browser">✕</button>
       </div>
       <input id="setBrowserSearch" type="text" class="sb-search" placeholder="🔍 Search sets (e.g. Crown Zenith, 151, Evolving Skies, Base, Hidden Fates…)" autocomplete="off" />
+      <div id="setBrowserDealsStrip" class="sb-deals-strip"></div>
       <div id="setBrowserEras" class="sb-eras"></div>
       <div id="setBrowserGrid" class="sb-grid"></div>
     </div>
@@ -1182,8 +1202,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=9.4"></script>
-  <script type="module" src="cloud.js?v=9.4"></script>
-  <script src="app.js?v=9.4"></script>
+  <script src="packs.js?v=9.5"></script>
+  <script type="module" src="cloud.js?v=9.5"></script>
+  <script src="app.js?v=9.5"></script>
 </body>
 </html>

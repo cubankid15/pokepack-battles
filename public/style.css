@@ -6064,6 +6064,276 @@ body[data-sleeve="masterball"] .zoom-card-back-art {
   }
 }
 
+/* ==================== v9.5: Clean Binder Toolbar, Quick Battle Mobile Setup, Set Browser Movers & Centering ==================== */
+
+/* ---------- 1. Decluttered Binder Toolbar & ⋯ More Menu ---------- */
+.binder-head {
+  align-items: flex-start;
+}
+.binder-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+.binder-tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.binder-view-seg button {
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.binder-filter-seg {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.binder-filter-seg::-webkit-scrollbar {
+  display: none;
+}
+.binder-filter-seg button {
+  white-space: nowrap;
+}
+.binder-more-wrap {
+  position: relative;
+}
+#binderMoreBtn.on {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+.binder-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 215px;
+  padding: 6px;
+  border-radius: 13px;
+  background: rgba(11, 15, 32, .98);
+  border: 1.5px solid rgba(110, 168, 255, .36);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, .72);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bmm-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: background .12s, color .12s;
+}
+.bmm-item:hover {
+  background: rgba(255, 255, 255, .09);
+  color: #fff;
+}
+.bmm-item.on {
+  background: rgba(255, 203, 5, .16);
+  color: var(--yellow);
+}
+.bmm-item.danger {
+  color: #ff8585;
+}
+.bmm-item.danger:hover {
+  background: rgba(255, 71, 87, .16);
+  color: #ffb3b3;
+}
+.bmm-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, .1);
+  margin: 3px 4px;
+}
+
+/* ---------- 2. Above-the-Fold Quick Battle Setup on Mobile ---------- */
+.battle-rules-toggle {
+  display: none;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: rgba(15, 22, 46, .88);
+  border: 1px solid rgba(110, 168, 255, .34);
+  color: #d7e3ff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.battle-rules-toggle b {
+  color: var(--yellow);
+}
+.battle-rules-toggle .brt-caret {
+  transition: transform .18s ease;
+  font-size: 13px;
+  color: var(--muted);
+}
+.battle-rules-toggle.open .brt-caret {
+  transform: rotate(180deg);
+}
+.battle-adv-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 859px) {
+  .battle-rules-toggle {
+    display: flex;
+  }
+  .battle-adv-rules {
+    display: none;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(8, 12, 26, .62);
+    border: 1px solid rgba(255, 255, 255, .1);
+  }
+  .battle-adv-rules.open {
+    display: flex;
+  }
+  .binder-tools {
+    width: 100%;
+    align-items: stretch;
+  }
+  .binder-tools-row {
+    justify-content: flex-start;
+  }
+  .binder-tools-row .binder-search {
+    flex: 1 1 150px;
+    min-width: 130px;
+  }
+}
+
+/* ---------- 3. Market Movers & Flash Deals Inside 130+ Set Browser ---------- */
+.sb-deals-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 2px 4px;
+  scrollbar-width: none;
+}
+.sb-deals-strip::-webkit-scrollbar {
+  display: none;
+}
+.sb-deals-lbl {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--yellow);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sb-deal-chip {
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform .12s, border-color .14s;
+}
+.sb-deal-chip:hover {
+  transform: translateY(-1px);
+}
+.sb-deal-chip.dip, .sb-deal-chip.sale {
+  background: rgba(53, 208, 127, .18);
+  border-color: rgba(53, 208, 127, .55);
+  color: #b9f6ca;
+}
+.sb-deal-chip.boom {
+  background: rgba(255, 203, 5, .16);
+  border-color: rgba(255, 203, 5, .52);
+  color: #fff0a8;
+}
+.era-chip.sb-era-deals {
+  border-color: rgba(53, 208, 127, .5);
+  color: #8ef5be;
+}
+.sb-item {
+  position: relative;
+}
+.sb-item.has-dip {
+  border-color: rgba(53, 208, 127, .48);
+  background: linear-gradient(160deg, rgba(16, 46, 38, .46), rgba(14, 19, 38, .92));
+}
+.sb-item.has-boom {
+  border-color: rgba(255, 203, 5, .45);
+}
+.sb-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 2px;
+}
+.sb-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  letter-spacing: .3px;
+}
+.sb-badge.dip {
+  background: rgba(53, 208, 127, .22);
+  border: 1px solid rgba(53, 208, 127, .55);
+  color: #7ef7b4;
+}
+.sb-badge.boom {
+  background: rgba(255, 168, 0, .2);
+  border: 1px solid rgba(255, 203, 5, .55);
+  color: #ffe27a;
+}
+.sb-badge.wish {
+  background: rgba(255, 107, 157, .22);
+  border: 1px solid rgba(255, 107, 157, .55);
+  color: #ffc2d9;
+}
+
+/* ---------- 4. Pre-Grade Centering Loupe Shift & Gem 50/50 Binder Badge ---------- */
+.raw-zoom-card .zoom-art {
+  transition: transform .22s cubic-bezier(.22, .85, .36, 1);
+}
+.raw-zoom-card.loupe-centering-on .zoom-art {
+  transform: translate(var(--cent-dx, 0%), var(--cent-dy, 0%));
+}
+.gem-center-pill {
+  position: absolute;
+  bottom: 5px;
+  left: 5px;
+  z-index: 4;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(7, 20, 34, .86);
+  border: 1px solid rgba(86, 245, 255, .75);
+  color: #7ef9ff;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: .3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .55);
+  pointer-events: none;
+}
+
+
 
 
 
