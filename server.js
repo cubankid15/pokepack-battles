@@ -596,6 +596,97 @@ function saveProfileTheme(body) {
   return rec;
 }
 
+// ---- 🎁 Family Gift Drops & Async Offline Trade Mail Registry ----
+const FAMILY_MAIL_FILE = path.join(CACHE_DIR, 'family-mail.json');
+const familyMailState = { trainers: {}, items: [] }; // trainers: uid -> { uid, name, photoURL, showcase, updatedAt }, items: MailItem[]
+try {
+  if (fs.existsSync(FAMILY_MAIL_FILE)) {
+    const savedMail = JSON.parse(fs.readFileSync(FAMILY_MAIL_FILE, 'utf8'));
+    if (savedMail && typeof savedMail === 'object') {
+      if (savedMail.trainers && typeof savedMail.trainers === 'object') familyMailState.trainers = savedMail.trainers;
+      if (Array.isArray(savedMail.items)) familyMailState.items = savedMail.items;
+    }
+  }
+} catch {}
+
+function persistFamilyMail() {
+  if (familyMailState.items.length > 2500) {
+    familyMailState.items = familyMailState.items.slice(-2000);
+  }
+  fsp.writeFile(FAMILY_MAIL_FILE, JSON.stringify(familyMailState)).catch(() => {});
+}
+
+function cleanUid(u) {
+  return String(u || '').replace(/[^a-zA-Z0-9._:-]/g, '').slice(0, 128);
+}
+
+function sanitizeMailCard(c) {
+  if (!c || typeof c !== 'object') return null;
+  return {
+    id: String(c.id || c.cardId || 'card').slice(0, 84),
+    cardId: String(c.cardId || String(c.id || 'card').split('-')[0]).slice(0, 64),
+    name: String(c.name || 'Pokémon Card').trim().slice(0, 110),
+    number: String(c.number || '').trim().slice(0, 32),
+    set: String(c.set || '').trim().slice(0, 110),
+    rarity: String(c.rarity || '').trim().slice(0, 80),
+    variant: String(c.variant || '').trim().slice(0, 70),
+    reverse: !!c.reverse,
+    tier: String(c.tier || 'rare').slice(0, 24),
+    price: Math.max(0, Math.min(1000000, +(Number(c.price) || 0).toFixed(2))),
+    basePrice: Math.max(0, Math.min(1000000, +(Number(c.basePrice ?? c.price) || 0).toFixed(2))),
+    grade: Math.max(0, Math.min(10, Math.floor(Number(c.grade) || 0))),
+    disp: c.disp ? String(c.disp).slice(0, 12) : null,
+    grader: ['PSA', 'BGS', 'CGC', 'TAG'].includes(String(c.grader || '').toUpperCase()) ? String(c.grader).toUpperCase() : null,
+    blackLabel: !!c.blackLabel,
+    pristine: !!c.pristine,
+    tagScore: c.tagScore ? Math.max(0, Math.min(1000, Math.floor(Number(c.tagScore) || 0))) : null,
+    cert: c.cert ? String(c.cert).slice(0, 24) : null,
+    subgrades: (c.subgrades && typeof c.subgrades === 'object') ? {
+      centering: String(c.subgrades.centering || '10').slice(0, 6),
+      corners: String(c.subgrades.corners || '10').slice(0, 6),
+      edges: String(c.subgrades.edges || '10').slice(0, 6),
+      surface: String(c.subgrades.surface || '10').slice(0, 6),
+    } : null,
+    gradeLabel: String(c.gradeLabel || '').slice(0, 70),
+    img: safeHttpUrl(c.img) || (String(c.img || '').startsWith('/img/') ? String(c.img).slice(0, 220) : ''),
+    large: safeHttpUrl(c.large) || (String(c.large || '').startsWith('/img/') ? String(c.large).slice(0, 220) : ''),
+    tcgUrl: safeHttpUrl(c.tcgUrl),
+  };
+}
+
+function sanitizeMailSealed(s) {
+  if (!s || typeof s !== 'object') return null;
+  const kind = ['pack', 'bundle', 'box'].includes(s.kind) ? s.kind : 'pack';
+  return {
+    setId: String(s.setId || 'sv3pt5').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32),
+    setName: String(s.setName || '151').trim().slice(0, 100),
+    kind,
+    packs: kind === 'box' ? 36 : kind === 'bundle' ? 6 : 1,
+    basePrice: Math.max(1, Math.min(250000, +(Number(s.basePrice) || 5).toFixed(2))),
+    paid: Math.max(0, Math.min(250000, +(Number(s.paid ?? s.basePrice) || 5).toFixed(2))),
+    logo: safeHttpUrl(s.logo) || (String(s.logo || '').startsWith('/img/') ? String(s.logo).slice(0, 220) : ''),
+  };
+}
+
+function registerMailTrainer(body) {
+  const uid = cleanUid(body?.uid);
+  if (!uid) return null;
+  const prev = familyMailState.trainers[uid] || {};
+  const showcase = Array.isArray(body?.showcase)
+    ? body.showcase.slice(0, 6).map(sanitizeMailCard).filter(Boolean)
+    : (prev.showcase || []);
+  familyMailState.trainers[uid] = {
+    uid,
+    name: cleanName(body?.name || prev.name || 'Trainer', 'Trainer').slice(0, 36),
+    photoURL: safeHttpUrl(body?.photoURL) || prev.photoURL || '',
+    level: Math.max(1, Math.min(50, Math.floor(Number(body?.level || prev.level) || 1))),
+    showcase,
+    updatedAt: Date.now(),
+  };
+  persistFamilyMail();
+  return familyMailState.trainers[uid];
+}
+
 const popReportMap = new Map(); // key -> { key, cardId, cardName, setName, img, large, grader, gradeKey, gradeLabel, price, pop, firstTrainer, firstAt }
 function recordPopReport(raw) {
   const cardId = String(raw?.cardId || '').trim().slice(0, 64);
@@ -1504,6 +1595,192 @@ const server = http.createServer(async (req, res) => {
     if (ptMatch && req.method === 'GET') {
       const rec = profileThemesMap.get(ptMatch[1]) || null;
       return send(res, 200, { theme: rec });
+    }
+
+    // ---- 🎁 Family Gift Drops & Async Offline Trade Mail API (/api/mail/*) ----
+    if (p === '/api/mail/register' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const tr = registerMailTrainer(body);
+      if (!tr) return send(res, 400, { error: 'Invalid trainer uid' });
+      return send(res, 200, { ok: true, trainer: tr });
+    }
+    if (p === '/api/mail/trainers' && req.method === 'GET') {
+      const askUid = cleanUid(url.searchParams.get('uid'));
+      const list = Object.values(familyMailState.trainers)
+        .filter((t) => t && t.uid && t.uid !== askUid)
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .slice(0, 60);
+      return send(res, 200, { trainers: list });
+    }
+    if (p === '/api/mail/inbox' && req.method === 'GET') {
+      const uid = cleanUid(url.searchParams.get('uid'));
+      if (!uid) return send(res, 200, { incoming: [], outgoing: [], unreadCount: 0 });
+      const incoming = familyMailState.items
+        .filter((m) => m.toUid === uid && m.status !== 'cancelled')
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 50);
+      const outgoing = familyMailState.items
+        .filter((m) => m.fromUid === uid && m.kind === 'trade_offer')
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, 30);
+      const unreadCount = incoming.filter((m) => m.status === 'pending').length;
+      return send(res, 200, { incoming, outgoing, unreadCount });
+    }
+    if (p === '/api/mail/gift' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const fromUid = cleanUid(body.fromUid);
+      const toUid = cleanUid(body.toUid);
+      if (!fromUid || !toUid) return send(res, 400, { error: 'Missing sender or recipient' });
+      if (fromUid === toUid) return send(res, 400, { error: 'Pick a family member or friend to gift!' });
+      const giftType = ['booster_pack', 'binder_card', 'sealed_item'].includes(body.giftType) ? body.giftType : 'booster_pack';
+      const wrapTheme = ['gold', 'pikachu', 'masterball', 'charizard'].includes(body.wrapTheme) ? body.wrapTheme : 'gold';
+      let payload = null;
+      if (giftType === 'booster_pack') {
+        payload = {
+          setId: String(body.setId || 'sv3pt5').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32),
+          setName: String(body.setName || '151').trim().slice(0, 100),
+          packCost: Math.max(1, Math.min(2500, +(Number(body.packCost) || 5).toFixed(2))),
+        };
+      } else if (giftType === 'binder_card') {
+        payload = { card: sanitizeMailCard(body.card) };
+        if (!payload.card) return send(res, 400, { error: 'Invalid card payload' });
+      } else if (giftType === 'sealed_item') {
+        payload = { sealed: sanitizeMailSealed(body.sealed) };
+        if (!payload.sealed) return send(res, 400, { error: 'Invalid sealed item payload' });
+      }
+      const item = {
+        id: 'mail_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex'),
+        kind: 'gift',
+        giftType,
+        wrapTheme,
+        fromUid,
+        fromName: cleanName(body.fromName, 'Trainer').slice(0, 36),
+        toUid,
+        toName: cleanName(body.toName, 'Trainer').slice(0, 36),
+        note: String(body.note || '').trim().slice(0, 160),
+        payload,
+        status: 'pending',
+        createdAt: Date.now(),
+      };
+      familyMailState.items.push(item);
+      persistFamilyMail();
+      return send(res, 200, { ok: true, item });
+    }
+    if (p === '/api/mail/trade-offer' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const fromUid = cleanUid(body.fromUid);
+      const toUid = cleanUid(body.toUid);
+      if (!fromUid || !toUid || fromUid === toUid) return send(res, 400, { error: 'Pick another trainer to trade with!' });
+      const offeredCards = Array.isArray(body.offeredCards)
+        ? body.offeredCards.slice(0, 3).map(sanitizeMailCard).filter(Boolean)
+        : [];
+      const offeredCash = Math.max(0, Math.min(2500, +(Number(body.offeredCash) || 0).toFixed(2)));
+      if (!offeredCards.length && offeredCash <= 0) return send(res, 400, { error: 'Add at least 1 card or cash to offer!' });
+      const requestedCard = sanitizeMailCard(body.requestedCard);
+      if (!requestedCard) return send(res, 400, { error: 'Pick a target card from their Showcase!' });
+      const item = {
+        id: 'trade_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex'),
+        kind: 'trade_offer',
+        fromUid,
+        fromName: cleanName(body.fromName, 'Trainer').slice(0, 36),
+        toUid,
+        toName: cleanName(body.toName, 'Trainer').slice(0, 36),
+        note: String(body.note || '').trim().slice(0, 160),
+        offeredCards,
+        offeredCash,
+        requestedCard,
+        status: 'pending',
+        createdAt: Date.now(),
+      };
+      familyMailState.items.push(item);
+      persistFamilyMail();
+      return send(res, 200, { ok: true, item });
+    }
+    if (p === '/api/mail/claim' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const uid = cleanUid(body.uid);
+      const mailId = String(body.mailId || '').slice(0, 80);
+      const item = familyMailState.items.find((m) => m.id === mailId && m.toUid === uid);
+      if (!item) return send(res, 404, { error: 'Parcel not found' });
+      if (item.status !== 'pending') return send(res, 400, { error: 'Already claimed!' });
+      if (!['gift', 'trade_payout', 'trade_refund'].includes(item.kind)) {
+        return send(res, 400, { error: 'Use Accept/Decline for trade offers' });
+      }
+      item.status = 'claimed';
+      item.claimedAt = Date.now();
+      persistFamilyMail();
+      return send(res, 200, { ok: true, item });
+    }
+    if (p === '/api/mail/trade-respond' && req.method === 'POST') {
+      const body = await readJSON(req);
+      const uid = cleanUid(body.uid);
+      const mailId = String(body.mailId || '').slice(0, 80);
+      const action = String(body.action || ''); // 'accept' | 'decline' | 'cancel'
+      const offer = familyMailState.items.find((m) => m.id === mailId && m.kind === 'trade_offer');
+      if (!offer) return send(res, 404, { error: 'Trade offer not found' });
+      if (offer.status !== 'pending') return send(res, 400, { error: `Trade already ${offer.status}` });
+
+      if (action === 'cancel') {
+        if (offer.fromUid !== uid) return send(res, 403, { error: 'Only sender can cancel' });
+        offer.status = 'cancelled';
+        offer.resolvedAt = Date.now();
+        persistFamilyMail();
+        return send(res, 200, {
+          ok: true,
+          refundCards: offer.offeredCards || [],
+          refundCash: offer.offeredCash || 0,
+        });
+      }
+
+      if (offer.toUid !== uid) return send(res, 403, { error: 'Not recipient of this trade' });
+
+      if (action === 'decline') {
+        offer.status = 'declined';
+        offer.resolvedAt = Date.now();
+        // Send escrowed cards & cash safely back to original sender's inbox!
+        familyMailState.items.push({
+          id: 'refund_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex'),
+          kind: 'trade_refund',
+          fromUid: offer.toUid,
+          fromName: offer.toName,
+          toUid: offer.fromUid,
+          toName: offer.fromName,
+          note: `${offer.toName} declined the trade offer — your escrowed items are returned!`,
+          payload: { cards: offer.offeredCards || [], cash: offer.offeredCash || 0 },
+          status: 'pending',
+          createdAt: Date.now(),
+        });
+        persistFamilyMail();
+        return send(res, 200, { ok: true, status: 'declined' });
+      }
+
+      if (action === 'accept') {
+        const fulfilledCard = sanitizeMailCard(body.fulfilledCard);
+        if (!fulfilledCard) return send(res, 400, { error: 'Missing requested card to complete trade' });
+        offer.status = 'accepted';
+        offer.resolvedAt = Date.now();
+        // Deliver the recipient's traded card into the original sender's claimable inbox!
+        familyMailState.items.push({
+          id: 'payout_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex'),
+          kind: 'trade_payout',
+          fromUid: offer.toUid,
+          fromName: offer.toName,
+          toUid: offer.fromUid,
+          toName: offer.fromName,
+          note: `🎉 ${offer.toName} accepted your trade! Claim your ${fulfilledCard.name}!`,
+          payload: { cards: [fulfilledCard], cash: 0 },
+          status: 'pending',
+          createdAt: Date.now(),
+        });
+        persistFamilyMail();
+        return send(res, 200, {
+          ok: true,
+          status: 'accepted',
+          receiveCards: offer.offeredCards || [],
+          receiveCash: offer.offeredCash || 0,
+        });
+      }
+      return send(res, 400, { error: 'Invalid trade action' });
     }
 
     let m = p.match(/^\/api\/cards\/([a-z0-9.\-]+)$/i);

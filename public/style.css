@@ -5269,5 +5269,800 @@ body[data-sleeve="masterball"] .zoom-card-back-art {
   font-weight: 800;
 }
 
+/* ==================== v9.4: 9-Pocket Ring Binder, Market Movers & Family Gift/Trade Mail ==================== */
+
+/* ---------- Topbar Mail Icon & Pulsing Gift Badge ---------- */
+.mail-icon-btn {
+  position: relative;
+}
+.mail-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff3b5c, #ff8a00);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 15px;
+  text-align: center;
+  border: 1.5px solid #0b0f22;
+  box-shadow: 0 2px 8px rgba(255, 59, 92, .65);
+  pointer-events: none;
+  animation: mailPulse 2.1s ease-in-out infinite;
+}
+@keyframes mailPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+.lb-gift-quick {
+  padding: 3px 7px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+
+/* ---------- Market Movers Chips & Card Boom Pill ---------- */
+.market-pill-chip {
+  border-color: rgba(126, 249, 255, .45) !important;
+  background: linear-gradient(135deg, rgba(46, 213, 115, .16), rgba(110, 168, 255, .18)) !important;
+  color: #b9f6ca !important;
+}
+.hot-buyback-pill.market-boom-pill {
+  background: linear-gradient(135deg, #0fb981, #059669);
+  border-color: #a7f3d0;
+  color: #ecfdf5;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, .6);
+}
+
+/* ---------- 📖 9-Pocket Page-Flip Stitched Leather Ring Binder ---------- */
+#binder9PocketBtn.on {
+  background: linear-gradient(135deg, #ffcb05, #ff9800);
+  color: #1c1200;
+  border-color: #fff1a8;
+  font-weight: 900;
+}
+.nine-pocket-binder {
+  --np-leather: linear-gradient(145deg, #4b1019, #24070d 62%, #3a0b14);
+  --np-stitch: #ff9d5c;
+  --np-accent: #ffcb05;
+  position: relative;
+  background: var(--np-leather);
+  border-radius: 22px;
+  padding: 16px;
+  border: 2px solid rgba(255, 255, 255, .16);
+  box-shadow:
+    0 22px 50px rgba(0, 0, 0, .65),
+    inset 0 1px 0 rgba(255, 255, 255, .22),
+    inset 0 -4px 14px rgba(0, 0, 0, .55);
+  overflow: hidden;
+}
+.nine-pocket-binder::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--np-stitch) 68%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+.np-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 4px 6px 12px;
+}
+.np-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.np-leather-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .42);
+  border: 1px solid color-mix(in srgb, var(--np-accent) 55%, transparent);
+  color: var(--np-accent);
+}
+.np-heading {
+  font-size: 15px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .6);
+}
+.np-skins {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, .35);
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, .12);
+}
+.np-skin-chip {
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, .06);
+  color: #d7def7;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all .15s;
+}
+.np-skin-chip:hover {
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+}
+.np-skin-chip.on {
+  background: rgba(255, 203, 5, .22);
+  border-color: var(--np-accent);
+  color: var(--np-accent);
+}
+.np-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.np-pager select {
+  background: rgba(7, 11, 24, .82);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 9px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  max-width: 185px;
+}
+.np-interior {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  perspective: 1400px;
+}
+.binder-rings-col {
+  width: 32px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: center;
+  padding: 24px 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .55), rgba(255, 255, 255, .06) 52%, rgba(0, 0, 0, .48));
+  border-radius: 12px 0 0 12px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-right: 0;
+}
+.binder-ring {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f8fafc 0%, #94a3b8 35%, #e2e8f0 55%, #475569 100%);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, .75),
+    inset 0 1px 2px #fff;
+  transform: translateX(7px);
+  z-index: 4;
+}
+.binder-ring::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #090c18;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .95), 0 0 0 1.5px rgba(255, 255, 255, .24);
+}
+.binder-ring .ring-latch {
+  position: absolute;
+  left: 45%;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(15, 23, 42, .45);
+}
+.nine-pocket-sheet {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(255, 255, 255, .07), transparent 55%),
+    linear-gradient(160deg, rgba(16, 20, 34, .94), rgba(8, 11, 20, .97));
+  border-radius: 6px 16px 16px 6px;
+  border: 1.5px solid rgba(255, 255, 255, .2);
+  box-shadow:
+    -6px 0 16px rgba(0, 0, 0, .55),
+    0 12px 30px rgba(0, 0, 0, .5),
+    inset 0 0 0 1px rgba(255, 255, 255, .06);
+  transform-origin: left center;
+}
+.nine-pocket-sheet.turn-next {
+  animation: binderTurnNext .36s cubic-bezier(.22, .85, .36, 1);
+}
+.nine-pocket-sheet.turn-prev {
+  animation: binderTurnPrev .36s cubic-bezier(.22, .85, .36, 1);
+}
+@keyframes binderTurnNext {
+  0% { opacity: .45; transform: rotateY(-24deg) scale(.985); }
+  100% { opacity: 1; transform: rotateY(0deg) scale(1); }
+}
+@keyframes binderTurnPrev {
+  0% { opacity: .45; transform: rotateY(22deg) translateX(-10px) scale(.985); }
+  100% { opacity: 1; transform: rotateY(0deg) translateX(0) scale(1); }
+}
+.nine-pocket-cell {
+  position: relative;
+  border-radius: 12px;
+  padding: 7px;
+  background: rgba(255, 255, 255, .03);
+  border: 1.5px dashed rgba(255, 255, 255, .17);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, .55);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nine-pocket-cell .bcard {
+  flex: 1;
+  margin: 0;
+}
+.pocket-slot-num {
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  z-index: 6;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, .48);
+  background: rgba(6, 9, 18, .66);
+  padding: 1px 5px;
+  border-radius: 5px;
+  pointer-events: none;
+}
+.pocket-gloss {
+  position: absolute;
+  inset: 2px;
+  border-radius: 10px;
+  pointer-events: none;
+  z-index: 5;
+  border-top: 2px solid rgba(255, 255, 255, .22);
+  background: linear-gradient(132deg, rgba(255, 255, 255, .11) 0%, rgba(255, 255, 255, .02) 26%, transparent 45%, rgba(255, 255, 255, .05) 88%, transparent 100%);
+}
+.nine-pocket-cell.empty-pocket {
+  min-height: 220px;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 8, 18, .55);
+}
+.empty-pocket-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+  padding: 14px 8px;
+  color: rgba(255, 255, 255, .26);
+}
+.ep-brand {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+.ep-num {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 18px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, .2);
+}
+.ep-hint {
+  font-size: 10.5px;
+  line-height: 1.3;
+  max-width: 140px;
+}
+.np-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 6px 2px;
+}
+
+/* ---------- 📈 Dynamic TCG Market Movers Terminal Modal ---------- */
+.market-modal-card {
+  max-width: 920px;
+  width: 100%;
+}
+.mkt-cycle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: rgba(12, 18, 38, .85);
+  border: 1px solid rgba(110, 168, 255, .28);
+  font-size: 12.5px;
+  margin-bottom: 12px;
+}
+.mkt-countdown {
+  color: var(--yellow);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+.mkt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.mkt-card {
+  border-radius: 14px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(14, 20, 42, .9);
+  border: 1.5px solid rgba(255, 255, 255, .14);
+}
+.mkt-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.mkt-card p {
+  margin: 0;
+  line-height: 1.35;
+}
+.mkt-card.mkt-boom {
+  border-color: rgba(53, 208, 127, .52);
+  background: linear-gradient(155deg, rgba(16, 52, 42, .55), rgba(12, 18, 38, .94));
+}
+.mkt-card.mkt-dip {
+  border-color: rgba(110, 168, 255, .55);
+  background: linear-gradient(155deg, rgba(20, 44, 84, .55), rgba(12, 18, 38, .94));
+}
+.mkt-card.mkt-wave {
+  border-color: rgba(255, 203, 5, .52);
+  background: linear-gradient(155deg, rgba(64, 46, 14, .5), rgba(12, 18, 38, .94));
+}
+.mkt-kicker {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  color: var(--yellow);
+}
+.mkt-boom .mkt-kicker { color: #5ef2a8; }
+.mkt-dip .mkt-kicker { color: #8ec5ff; }
+.mkt-tags, .mkt-dip-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mkt-set-tag {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(53, 208, 127, .16);
+  border: 1px solid rgba(53, 208, 127, .38);
+  color: #b9f6ca;
+}
+.mkt-stat-box {
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, .3);
+  color: #dce4ff;
+  margin-top: auto;
+}
+.mkt-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mkt-holdings-sec {
+  border-radius: 13px;
+  padding: 11px 12px;
+  background: rgba(10, 15, 32, .82);
+  border: 1px solid rgba(255, 255, 255, .12);
+}
+.mkt-holdings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.mkt-holdings-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.mkt-hold-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+.mkt-hold-row img {
+  width: 34px;
+  height: 46px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+/* ---------- 💌 Family Gift Drops & Offline Trade Mailbox Modal ---------- */
+.mail-modal-card {
+  max-width: 820px;
+  width: 100%;
+}
+.mail-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  padding-bottom: 9px;
+}
+.mail-tab-btn {
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(14, 20, 42, .85);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mail-tab-btn.on {
+  background: linear-gradient(135deg, rgba(255, 203, 5, .24), rgba(255, 105, 135, .2));
+  border-color: var(--yellow);
+  color: #fff;
+}
+.mail-tab-pill {
+  background: #ff3b5c;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.mail-tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gift-parcel-card {
+  --gw-grad: linear-gradient(135deg, #8f6200, #ffd84a 48%, #b8222e);
+  --gw-border: #fff0a6;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 15px;
+  background:
+    linear-gradient(145deg, rgba(12, 16, 34, .78), rgba(10, 14, 28, .88)),
+    var(--gw-grad);
+  border: 2px solid var(--gw-border);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+  overflow: hidden;
+}
+.gift-parcel-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--gw-grad);
+  opacity: .22;
+  pointer-events: none;
+}
+.gift-parcel-card.is-claimed {
+  opacity: .68;
+  border-style: dashed;
+}
+.gp-ribbon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  background: var(--gw-grad);
+}
+.gp-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 200px;
+}
+.gp-badge {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  color: var(--yellow);
+}
+.gp-title {
+  font-size: 14.5px;
+  margin-top: 2px;
+  color: #fff;
+}
+.gp-note {
+  font-size: 12px;
+  font-style: italic;
+  color: #e2e8ff;
+  margin-top: 4px;
+}
+.gp-actions {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+}
+.mail-signin-card, .trade-mail-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: rgba(14, 20, 44, .88);
+  border: 1px solid rgba(110, 168, 255, .32);
+}
+.trade-mail-card.is-claimed {
+  opacity: .65;
+}
+.tm-sides {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.tm-side {
+  flex: 1;
+  min-width: 170px;
+}
+.tm-arrow {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--yellow);
+}
+.tm-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+.tm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .07);
+  border: 1px solid rgba(255, 255, 255, .14);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.tm-chip img {
+  width: 20px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: 2px;
+}
+.tm-chip.cash {
+  background: rgba(53, 208, 127, .18);
+  border-color: rgba(53, 208, 127, .48);
+  color: #8ef5be;
+}
+.tm-chip.target {
+  border-color: rgba(255, 203, 5, .5);
+}
+.mail-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.mail-row-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.mail-wrap-chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.mail-wrap-chip {
+  border: 1.5px solid rgba(255, 255, 255, .2);
+  background: rgba(14, 20, 42, .9);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 5px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.mail-wrap-chip.on {
+  background: var(--gw-grad);
+  color: #140d00;
+  border-color: #fff;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .45);
+}
+.mail-pack-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(10, 15, 32, .82);
+  border: 1px solid rgba(255, 255, 255, .14);
+}
+.mail-pack-thumb {
+  width: 56px;
+  height: 92px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .65));
+}
+.mail-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  max-height: 235px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 11px;
+  background: rgba(7, 10, 22, .75);
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+.mail-pick-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  background: rgba(20, 27, 54, .82);
+  border: 1.5px solid rgba(255, 255, 255, .12);
+  color: #fff;
+  cursor: pointer;
+  text-align: center;
+}
+.mail-pick-card img {
+  width: 68px;
+  height: 94px;
+  object-fit: contain;
+  border-radius: 5px;
+}
+.mail-pick-card.on {
+  border-color: var(--yellow);
+  background: rgba(255, 203, 5, .16);
+  box-shadow: 0 0 0 1px var(--yellow);
+}
+.mpc-name {
+  font-size: 11px;
+  font-weight: 800;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mpc-val {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--win);
+}
+.mail-send-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mail-send-foot input[type="text"] {
+  flex: 1;
+  min-width: 180px;
+}
+
+/* Mobile polish for 3x3 9-Pocket Sheet & Modals on 393px iPhones */
+@media (max-width: 640px) {
+  .nine-pocket-binder {
+    padding: 10px 8px;
+    border-radius: 16px;
+  }
+  .nine-pocket-binder::before {
+    inset: 4px;
+    border-radius: 13px;
+  }
+  .np-skin-lbl {
+    display: none;
+  }
+  .binder-rings-col {
+    width: 16px;
+  }
+  .binder-ring {
+    width: 18px;
+    height: 13px;
+    transform: translateX(4px);
+  }
+  .binder-ring::after {
+    width: 7px;
+    height: 7px;
+    right: -3px;
+  }
+  .nine-pocket-sheet {
+    gap: 5px;
+    padding: 7px 6px;
+  }
+  .nine-pocket-cell {
+    padding: 3px;
+    border-radius: 8px;
+  }
+  .nine-pocket-cell.empty-pocket {
+    min-height: 138px;
+  }
+  .nine-pocket-cell .bcard {
+    padding: 4px;
+  }
+  .nine-pocket-cell .bcard .meta {
+    font-size: 9.5px;
+  }
+  .nine-pocket-cell .bcard .bcard-actions .btn.xs {
+    font-size: 9px;
+    padding: 3px 4px;
+  }
+  .ep-num {
+    font-size: 13px;
+  }
+  .ep-hint {
+    font-size: 9px;
+  }
+}
+
+
 
 

@@ -35,6 +35,9 @@
     massSellType: 'raw',      // 'raw' | 'slabs' | 'both'
     massSellSlabMode: 'non10', // 'non10' | 'all'
     massSellProtectShowcase: true,
+    binderNinePocket: false,
+    binderPage: 0,
+    binderPageTurnDir: '',
     chasesExpanded: false,
     lastChases: null,
     modeChasesExpanded: false,
@@ -394,17 +397,30 @@
     return { pulls, triggeredHot: false };
   }
 
-  // ---------------- Live 10-Min Card Shop Flash Deals & +25% Hot Buyback ----------------
+  // ---------------- Live 10-Min Flash Deals & 20-Min Dynamic TCG Market Movers ----------------
   let lastFlashSlot = -1;
+  let lastMarketSlot = -1;
   function getFlashDeal() {
     return P.currentFlashDeal(Date.now());
+  }
+  function getMarketMovers() {
+    return P.currentMarketMovers ? P.currentMarketMovers(Date.now()) : null;
+  }
+  function isSetInDip(setOrPrep) {
+    const mv = getMarketMovers();
+    const setObj = setOrPrep?.set || setOrPrep;
+    if (!mv?.dip || !setObj) return null;
+    return P.isSetInMarketEvent(setObj, mv.dip) ? mv.dip : null;
   }
   function effectivePackCost(prep) {
     if (!prep) return 5;
     const base = prep.suggestedCost || 5;
     const fd = getFlashDeal();
-    if (fd.discountSet?.id === prep.set?.id) {
-      return +(Math.round(base * (1 - fd.discountPct / 100) * 2) / 2).toFixed(2);
+    let bestDisc = fd.discountSet?.id === prep.set?.id ? fd.discountPct : 0;
+    const dip = isSetInDip(prep);
+    if (dip && dip.pct > bestDisc) bestDisc = dip.pct;
+    if (bestDisc > 0) {
+      return +(Math.round(base * (1 - bestDisc / 100) * 2) / 2).toFixed(2);
     }
     return base;
   }
@@ -415,13 +431,76 @@
     const cid = String(entry.cardId || entry.id || '').toLowerCase();
     return s === fd.buybackSet.name.toLowerCase() || cid.startsWith(fd.buybackSet.id.toLowerCase() + '-');
   }
+  function marketSellBonusInfo(entry) {
+    if (!entry) return null;
+    const mv = getMarketMovers();
+    let bestPct = 0;
+    let tag = '';
+    let reason = '';
+    if (isHotBuybackEntry(entry)) {
+      bestPct = 25;
+      tag = '🔥 +25%';
+      reason = 'Card Shop Hot Buyback (+25%)';
+    }
+    if (mv) {
+      const cid = String(entry.cardId || entry.id || '').split('-')[0].toLowerCase();
+      const setObj = S.sets.find((s) => s.name === entry.set || s.id === cid) || { id: cid, name: entry.set || '' };
+      if (P.isSetInMarketEvent(setObj, mv.boom) && mv.boom.pct > bestPct) {
+        bestPct = mv.boom.pct;
+        tag = `📈 +${mv.boom.pct}%`;
+        reason = `${mv.boom.emoji} ${mv.boom.short} (+${mv.boom.pct}% Market Boom!)`;
+      }
+      if ((Number(entry.grade) || 0) > 0 && mv.slabWave) {
+        const sm = typeof slabMeta === 'function' ? slabMeta(entry) : null;
+        const gr = entry.grader || sm?.grader || '';
+        if (gr === mv.slabWave.grader && mv.slabWave.pct > bestPct) {
+          bestPct = mv.slabWave.pct;
+          tag = `${mv.slabWave.emoji} +${mv.slabWave.pct}%`;
+          reason = `${mv.slabWave.short} (+${mv.slabWave.pct}% on ${gr} Slabs!)`;
+        }
+      }
+    }
+    return bestPct > 0 ? { pct: bestPct, tag, reason } : null;
+  }
   function effectiveSellPrice(entry) {
     const base = Number(entry?.price) || 0;
-    if (isHotBuybackEntry(entry)) return +(base * 1.25).toFixed(2);
+    const bonus = marketSellBonusInfo(entry);
+    if (bonus) return +(base * (1 + bonus.pct / 100)).toFixed(2);
     return base;
+  }
+  function renderMarketTicker() {
+    const el = $('#marketTicker');
+    const mv = getMarketMovers();
+    if (!el || !mv) return;
+    const secs = Math.max(0, Math.floor(mv.msLeft / 1000));
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+    if (lastMarketSlot !== mv.slot) {
+      lastMarketSlot = mv.slot;
+      el.innerHTML = `
+        <div class="ft-items">
+          <button type="button" class="ft-chip hot-buy" id="mtBoomBtn" title="${esc(mv.boom.headline)}">${mv.boom.emoji} BOOM +${mv.boom.pct}%: ${esc(mv.boom.short)}</button>
+          <button type="button" class="ft-chip flash-sale" id="mtDipBtn" title="${esc(mv.dip.headline)}">📉 DIP -${mv.dip.pct}%: ${esc(mv.dip.short)}</button>
+          <button type="button" class="ft-chip" id="mtTerminalBtn" title="Open full TCG Market Movers Terminal">📊 Market Board · ${mv.slabWave.emoji} ${esc(mv.slabWave.grader)} +${mv.slabWave.pct}%</button>
+        </div>
+        <span class="ft-timer" id="mtTimer">${mm}:${ss}</span>`;
+      $('#mtBoomBtn')?.addEventListener('click', openMarketModal);
+      $('#mtDipBtn')?.addEventListener('click', openMarketModal);
+      $('#mtTerminalBtn')?.addEventListener('click', openMarketModal);
+      if (S.prep) {
+        S.cfg.cost = effectivePackCost(S.prep);
+        updateCostReadout();
+      }
+      if ($('#view-binder')?.classList.contains('active')) renderBinder();
+      if ($('#view-modes')?.classList.contains('active') && S.modes.sub === 'box') renderBoxUI({ preserveRipDOM: true });
+    } else {
+      const tm = $('#mtTimer');
+      if (tm) tm.textContent = `${mm}:${ss}`;
+    }
   }
   function renderFlashTicker() {
     const el = $('#flashTicker');
+    renderMarketTicker();
     if (!el) return;
     const fd = getFlashDeal();
     const secs = Math.max(0, Math.floor(fd.msLeft / 1000));
@@ -430,10 +509,12 @@
     if (lastFlashSlot !== fd.slot) {
       lastFlashSlot = fd.slot;
       const saleWish = hasWishlistInSet(fd.discountSet.name, fd.discountSet.id);
+      const mv = getMarketMovers();
       el.innerHTML = `
         <div class="ft-items">
           <button type="button" class="ft-chip flash-sale" id="ftSaleBtn" title="Jump to this discounted set!">⚡ 25% OFF ${esc(fd.discountSet.name)} Packs${saleWish ? ' · ⭐ WISHLIST!' : ''}</button>
           <button type="button" class="ft-chip hot-buy" id="ftBuyBtn" title="Open Binder to sell with +25% bonus!">🔥 +25% Buyback: ${esc(fd.buybackSet.name)}</button>
+          ${mv ? `<button type="button" class="ft-chip market-pill-chip" id="ftMktBtn" title="Open TCG Market Movers Terminal">📈 ${mv.boom.emoji} +${mv.boom.pct}% Boom / -${mv.dip.pct}% Dip</button>` : ''}
         </div>
         <span class="ft-timer" id="ftTimer">${mm}:${ss}</span>`;
       $('#ftSaleBtn')?.addEventListener('click', () => {
@@ -448,6 +529,7 @@
       $('#ftBuyBtn')?.addEventListener('click', () => {
         switchTab('binder');
       });
+      $('#ftMktBtn')?.addEventListener('click', openMarketModal);
       if (S.prep) {
         S.cfg.cost = effectivePackCost(S.prep);
         updateCostReadout();
@@ -795,11 +877,13 @@
   function setLiveBarMode(mode) {
     const bar = $('#liveBar');
     if (!bar) return;
-    const m = mode === 'hits' ? 'hits' : 'deals';
+    const m = mode === 'hits' ? 'hits' : mode === 'market' ? 'market' : 'deals';
     bar.dataset.mode = m;
     bar.querySelectorAll('.lb-tab').forEach((b) => b.classList.toggle('on', b.dataset.lbm === m));
     $('#flashTicker')?.classList.toggle('hidden', m !== 'deals');
+    $('#marketTicker')?.classList.toggle('hidden', m !== 'market');
     $('#globalHitTicker')?.classList.toggle('hidden', m !== 'hits');
+    if (m === 'market') renderMarketTicker();
   }
   function renderGlobalHitTicker() {
     const wrap = $('#globalHitTicker');
@@ -1019,6 +1103,22 @@
     const copyBtn = $('#profileCopyLinkBtn');
     if (copyBtn) {
       copyBtn.textContent = activeProfileUid ? '🔗 Share Profile' : '🔗 Sign In to Share';
+    }
+    const giftBtn = $('#profileGiftBtn');
+    if (giftBtn) {
+      const canGiftOther = !isMe && !!data.uid && data.uid !== 'local';
+      giftBtn.classList.toggle('hidden', !canGiftOther);
+      if (canGiftOther) {
+        giftBtn.onclick = () => {
+          $('#profileModal')?.classList.add('hidden');
+          openMailModal('send', {
+            uid: data.uid,
+            name: data.displayName || 'Trainer',
+            photoURL: data.photoURL || '',
+            showcase: Array.isArray(data.showcase) ? data.showcase : [],
+          });
+        };
+      }
     }
     const nameStr = data.displayName || 'Trainer';
     const avHtml = data.photoURL
@@ -1778,6 +1878,25 @@
         }
         tone(460, 0.045, 'triangle', 0.045);
       },
+      pageTurn() {
+        const c = ensure();
+        if (!c) return;
+        const len = Math.floor(c.sampleRate * 0.14);
+        const buf = c.createBuffer(1, len, c.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          const t = i / len;
+          const env = Math.sin(Math.PI * t) * (1 - t * 0.45);
+          d[i] = (Math.random() * 2 - 1) * env;
+        }
+        const src = c.createBufferSource(); src.buffer = buf;
+        const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1;
+        f.frequency.setValueAtTime(680, c.currentTime);
+        f.frequency.exponentialRampToValueAtTime(1950, c.currentTime + 0.13);
+        const g = c.createGain(); g.gain.value = 0.11;
+        src.connect(f); f.connect(g); g.connect(c.destination); src.start();
+        tone(310, 0.04, 'sine', 0.035, 0.01);
+      },
       cash() { tone(880, 0.09, 'sine', 0.06, 0); tone(1320, 0.14, 'sine', 0.06, 0.07); },
       crack() {
         const c = ensure(); if (!c) return;
@@ -2151,6 +2270,7 @@
       } else {
         S.syncRetryMs = 3000;
         setSyncIndicator('synced');
+        if (typeof registerMyMailDirectory === 'function') registerMyMailDirectory();
       }
     } catch (e) {
       console.warn('Cloud sync failed (will retry automatically):', e);
@@ -5101,6 +5221,10 @@
     }
     $('#showMissingBtn').classList.toggle('on', S.binderShowMissing);
     $('#showMissingBtn').textContent = S.binderShowMissing ? 'Hide Missing' : 'Show Missing & Shop';
+    if ($('#binder9PocketBtn')) {
+      $('#binder9PocketBtn').classList.toggle('on', !!S.binderNinePocket);
+      $('#binder9PocketBtn').textContent = S.binderNinePocket ? '📖 9-Pocket: ON' : '📖 9-Pocket';
+    }
 
     const svVal = sealedVaultValue();
     $('#binderSummary').textContent = `${count} cards across ${setList.length} set${setList.length === 1 ? '' : 's'} · ${slabsCount} graded slab${slabsCount === 1 ? '' : 's'} · Binder ${money(total)}${svVal > 0 ? ` · Sealed ${money(svVal)}` : ''} · Net worth ${money(totalNetWorth())}`;
@@ -5142,7 +5266,11 @@
       $('#selectModeBtn')?.classList.remove('on');
       if ($('#selectModeBtn')) $('#selectModeBtn').textContent = '☑️ Bulk Sell / Grade';
       $('#massSellBar')?.classList.add('hidden');
-      $('#binderSections').innerHTML = '<div class="empty">Win a pack battle, open a Daily Mystery Pack, or rip a Booster Box to start filling your Set Binders!</div>';
+      if (S.binderNinePocket) {
+        renderNinePocketBinderSheet($('#binderSections'), [], 'Collector Ring Binder — Empty Sheet');
+      } else {
+        $('#binderSections').innerHTML = '<div class="empty">Win a pack battle, open Prof. Oak\'s 💌 Gift Pack, or rip a Booster Box to start filling your Set Binders!</div>';
+      }
       return;
     }
     shelf.classList.toggle('hidden', !setList.length);
@@ -5497,9 +5625,13 @@
     const secWrap = $('#binderSections');
     if (!visibleSets.length) {
       renderMassSellBar([], binderMap);
-      secWrap.innerHTML = S.binderFilter === 'locked'
-        ? '<div class="empty">No locked cards yet — tap the 🔓 icon on any card in your Binder to lock &amp; protect it from accidental selling or Trade-Ups!</div>'
-        : '<div class="empty">No cards match that filter.</div>';
+      if (S.binderNinePocket) {
+        renderNinePocketBinderSheet(secWrap, [], 'Collector Ring Binder — No Matching Cards');
+      } else {
+        secWrap.innerHTML = S.binderFilter === 'locked'
+          ? '<div class="empty">No locked cards yet — tap the 🔓 icon on any card in your Binder to lock &amp; protect it from accidental selling or Trade-Ups!</div>'
+          : '<div class="empty">No cards match that filter.</div>';
+      }
       return;
     }
 
@@ -5515,107 +5647,117 @@
     const cardLookup = new Map();
     const brNow = getBankroll();
     const selMode = S.binderSelectMode;
-    secWrap.innerHTML = visibleSets.map((st) => {
-      const pct = st.totalInSet ? Math.min(100, Math.round((st.uniqueIds / st.totalInSet) * 100)) : 0;
-      const cap = st.unified ? (S.binderLimit || 80) : Math.max(250, S.binderLimit || 80);
-      const shownList = st.visible.length > cap ? st.visible.slice(0, cap) : st.visible;
-      const hiddenCount = st.visible.length - shownList.length;
-      const cardsHtml = shownList.map((e) => {
-        cardLookup.set(e.id, e);
-        if (e.missing) {
-          const canBuy = brNow >= e.price;
-          const wished = isWishlisted(e.cardId);
-          return `<div class="bcard missing">
-            <div class="bframe" data-zoom-id="${esc(e.id)}">
-              <button type="button" class="wish-star ${wished ? 'on' : ''}" data-wish-miss="${esc(e.id)}" title="${wished ? 'Remove from Wishlist' : 'Add to Chase Wishlist'}">${wished ? '★' : '☆'}</button>
-              <span class="missing-pill">MISSING</span>
-              <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
-              <img data-src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
-            </div>
-            <div class="meta"><span class="n">#${esc(e.number || '')} ${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
-            <div class="meta"><span class="n">${esc(e.rarity || '')}</span></div>
-            <div class="bcard-actions">
-              <button class="btn xs primary" data-buy-missing="${esc(e.id)}" ${!canBuy ? 'disabled title="Need more bankroll"' : ''}>Buy ${money(e.price)}</button>
-            </div>
-          </div>`;
-        }
-        const sm = slabMeta(e);
-        const slabCaseCls = sm ? `is-slab-card slab-case-${sm.grader.toLowerCase()} ${sm.cardCls || ''}` : '';
-        const wellTabs = sm ? '<span class="mini-slab-tab tl"></span><span class="mini-slab-tab tr"></span><span class="mini-slab-tab bl"></span><span class="mini-slab-tab br"></span><span class="mini-slab-sheen"></span>' : '';
-        const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity), !!e.reverse, e.set) : '';
-        const revS = (!sm && e.reverse) ? resolveRevStyle(e) : null;
-        const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
-        const outerHoloCls = (rawHolo && !rawHolo.startsWith('art-holo')) ? 'raw-' + rawHolo : '';
-        const pinned = showcaseSet.has(e.id);
-        const locked = lockedSet.has(e.id);
-        const isSel = selMode && S.binderSelected.has(e.id);
-        const isHotBuy = isHotBuybackEntry(e);
-        const sellVal = effectiveSellPrice(e);
-        const subMeta = st.unified && e.set
-          ? `${esc(e.set)}${e.rarity ? ' · ' + esc(e.rarity) : ''}${e.reverse ? ' · Rev' : ''}`
-          : `${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}`;
-        return `<div class="bcard ${slabCaseCls} ${outerHoloCls} ${locked ? 'is-locked-card' : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
-          ${selMode ? `<span class="sel-check">${locked ? '🔒' : (isSel ? '✓' : '')}</span>` : ''}
-          ${sm ? compactSlabHeaderHTML(sm, e) : ''}
-          <div class="bframe ${sm ? 'slab-well ' : ''}${(sm || rawHolo || revS) && !selMode ? 'foil-tilt' : ''} ${rawHolo || revCls}" data-zoom-id="${esc(e.id)}">
-            ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
-            ${!selMode ? `<button type="button" class="lock-btn ${locked ? 'on' : ''}" data-lock="${esc(e.id)}" title="${locked ? 'Locked (protected from selling & Trade-Ups) — tap to unlock' : 'Lock card to protect from selling & Trade-Ups'}">${locked ? '🔒' : '🔓'}</button>` : ''}
-            ${e.isPop1 ? `<span class="pop1-badge" title="World First POP 1 Graded Slab!">🏆 POP 1</span>` : ''}
-            ${isHotBuy ? `<span class="hot-buyback-pill" title="Card Shop Hot Buyback: +25% sell bonus!">🔥 +25%</span>` : ''}
-            ${wellTabs}
-            ${revS ? revOverlayHTML(revS) : ''}
+    const renderBinderCardHTML = (e, isUnified = false) => {
+      cardLookup.set(e.id, e);
+      if (e.missing) {
+        const canBuy = brNow >= e.price;
+        const wished = isWishlisted(e.cardId);
+        return `<div class="bcard missing">
+          <div class="bframe" data-zoom-id="${esc(e.id)}">
+            <button type="button" class="wish-star ${wished ? 'on' : ''}" data-wish-miss="${esc(e.id)}" title="${wished ? 'Remove from Wishlist' : 'Add to Chase Wishlist'}">${wished ? '★' : '☆'}</button>
+            <span class="missing-pill">MISSING</span>
             <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
             <img data-src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
           </div>
-          ${sm ? `<div class="mini-slab-etch"><span>#${esc(String(e.cert || '84920144').slice(-8))}</span><span>${esc(sm.grader === 'BGS' ? 'BECKETT' : sm.grader)}</span></div>` : ''}
-          <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
-          <div class="meta"><span class="n" title="${subMeta}">${subMeta}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
-          ${!selMode ? `<div class="bcard-actions">
-            ${locked
-              ? `<button class="btn xs ghost" data-lock="${esc(e.id)}" title="Locked — tap to unlock before selling">🔒 Locked</button>`
-              : `<button class="btn xs green" data-sell="${esc(e.id)}" title="${isHotBuy ? 'Hot Buyback +25% Bonus active!' : 'Sell 1 copy'}">Sell ${money(sellVal)}${isHotBuy ? ' 🔥' : ''}</button>`}
-            ${!e.grade
-              ? `<button class="btn xs" data-grade="${esc(e.id)}" title="Grade with PSA, BGS, CGC, or TAG">Grade</button>`
-              : `<button class="btn xs" data-upgrade="${esc(e.id)}" title="Crack open to raw or crossover to another company">Crack/Cross</button>`}
-          </div>` : `<div class="muted small" style="text-align:center;font-weight:700">${locked ? '🔒 Protected (tap to grade)' : (isSel ? 'Selected ✓' : 'Tap to select')}</div>`}
+          <div class="meta"><span class="n">#${esc(e.number || '')} ${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
+          <div class="meta"><span class="n">${esc(e.rarity || '')}</span></div>
+          <div class="bcard-actions">
+            <button class="btn xs primary" data-buy-missing="${esc(e.id)}" ${!canBuy ? 'disabled title="Need more bankroll"' : ''}>Buy ${money(e.price)}</button>
+          </div>
         </div>`;
-      }).join('');
+      }
+      const sm = slabMeta(e);
+      const slabCaseCls = sm ? `is-slab-card slab-case-${sm.grader.toLowerCase()} ${sm.cardCls || ''}` : '';
+      const wellTabs = sm ? '<span class="mini-slab-tab tl"></span><span class="mini-slab-tab tr"></span><span class="mini-slab-tab bl"></span><span class="mini-slab-tab br"></span><span class="mini-slab-sheen"></span>' : '';
+      const rawHolo = !sm ? holoTierClass(e.price, e.tier || P.tierOf(e.rarity), !!e.reverse, e.set) : '';
+      const revS = (!sm && e.reverse) ? resolveRevStyle(e) : null;
+      const revCls = (revS && !rawHolo) ? `rev-foil rev-${esc(revS.id)}` : '';
+      const outerHoloCls = (rawHolo && !rawHolo.startsWith('art-holo')) ? 'raw-' + rawHolo : '';
+      const pinned = showcaseSet.has(e.id);
+      const locked = lockedSet.has(e.id);
+      const isSel = selMode && S.binderSelected.has(e.id);
+      const mktBonus = marketSellBonusInfo(e);
+      const sellVal = effectiveSellPrice(e);
+      const subMeta = isUnified && e.set
+        ? `${esc(e.set)}${e.rarity ? ' · ' + esc(e.rarity) : ''}${e.reverse ? ' · Rev' : ''}`
+        : `${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}`;
+      return `<div class="bcard ${slabCaseCls} ${outerHoloCls} ${locked ? 'is-locked-card' : ''} ${selMode ? 'selectable' : ''} ${isSel ? 'selected' : ''}" data-card-id="${esc(e.id)}">
+        ${selMode ? `<span class="sel-check">${locked ? '🔒' : (isSel ? '✓' : '')}</span>` : ''}
+        ${sm ? compactSlabHeaderHTML(sm, e) : ''}
+        <div class="bframe ${sm ? 'slab-well ' : ''}${(sm || rawHolo || revS) && !selMode ? 'foil-tilt' : ''} ${rawHolo || revCls}" data-zoom-id="${esc(e.id)}">
+          ${!selMode ? `<button type="button" class="pin-btn ${pinned ? 'on' : ''}" data-pin="${esc(e.id)}" title="${pinned ? 'Unpin from Showcase' : 'Pin to Trophy Showcase'}">${pinned ? '★' : '☆'}</button>` : ''}
+          ${!selMode ? `<button type="button" class="lock-btn ${locked ? 'on' : ''}" data-lock="${esc(e.id)}" title="${locked ? 'Locked (protected from selling & Trade-Ups) — tap to unlock' : 'Lock card to protect from selling & Trade-Ups'}">${locked ? '🔒' : '🔓'}</button>` : ''}
+          ${e.isPop1 ? `<span class="pop1-badge" title="World First POP 1 Graded Slab!">🏆 POP 1</span>` : ''}
+          ${mktBonus ? `<span class="hot-buyback-pill ${mktBonus.pct >= 30 ? 'market-boom-pill' : ''}" title="${esc(mktBonus.reason)}">${esc(mktBonus.tag)}</span>` : ''}
+          ${wellTabs}
+          ${revS ? revOverlayHTML(revS) : ''}
+          <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
+          <img data-src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
+        </div>
+        ${sm ? `<div class="mini-slab-etch"><span>#${esc(String(e.cert || '84920144').slice(-8))}</span><span>${esc(sm.grader === 'BGS' ? 'BECKETT' : sm.grader)}</span></div>` : ''}
+        <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
+        <div class="meta"><span class="n" title="${subMeta}">${subMeta}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
+        ${!selMode ? `<div class="bcard-actions">
+          ${locked
+            ? `<button class="btn xs ghost" data-lock="${esc(e.id)}" title="Locked — tap to unlock before selling">🔒 Locked</button>`
+            : `<button class="btn xs green" data-sell="${esc(e.id)}" title="${mktBonus ? esc(mktBonus.reason) : 'Sell 1 copy'}">Sell ${money(sellVal)}${mktBonus ? (mktBonus.pct >= 30 ? ' 📈' : ' 🔥') : ''}</button>`}
+          ${!e.grade
+            ? `<button class="btn xs" data-grade="${esc(e.id)}" title="Grade with PSA, BGS, CGC, or TAG">Grade</button>`
+            : `<button class="btn xs" data-upgrade="${esc(e.id)}" title="Crack open to raw or crossover to another company">Crack/Cross</button>`}
+        </div>` : `<div class="muted small" style="text-align:center;font-weight:700">${locked ? '🔒 Protected (tap to grade)' : (isSel ? 'Selected ✓' : 'Tap to select')}</div>`}
+      </div>`;
+    };
 
-      const msClaims = getMasterSetClaims();
-      const milestonesHtml = (!st.unified && st.totalInSet > 0)
-        ? `<div class="ms-milestones">${(P.MASTER_SET_MILESTONES || []).map((m) => {
-            const claimed = !!msClaims[`${st.name}:${m.pct}`];
-            if (claimed) return `<span class="ms-pill claimed" title="${esc(st.name)} ${m.tier} Trophy claimed!">✓ ${m.emoji} ${m.pct}%</span>`;
-            if (pct >= m.pct) return `<button type="button" class="ms-claim-btn" data-ms-set="${esc(st.name)}" data-ms-pct="${m.pct}">Claim ${m.emoji} ${m.pct}% (+$${m.reward})</button>`;
-            return `<span class="ms-pill" title="Collect ${m.pct}% of ${esc(st.name)} to claim +$${m.reward}">${m.emoji} ${m.pct}% +$${m.reward}</span>`;
-          }).join('')}</div>`
-        : '';
+    if (S.binderNinePocket) {
+      const flatItems = visibleSets.flatMap((st) => st.visible.map((e) => ({ html: '', entry: e, unified: !!st.unified || S.binderSet === 'all' })));
+      const heading = S.binderSet === 'all'
+        ? `Collector 9-Pocket Ring Binder (${flatItems.length} cards)`
+        : `${S.binderSet} — 9-Pocket Ring Binder (${flatItems.length} slots)`;
+      renderNinePocketBinderSheet(secWrap, flatItems, heading, renderBinderCardHTML);
+    } else {
+      secWrap.innerHTML = visibleSets.map((st) => {
+        const pct = st.totalInSet ? Math.min(100, Math.round((st.uniqueIds / st.totalInSet) * 100)) : 0;
+        const cap = st.unified ? (S.binderLimit || 80) : Math.max(250, S.binderLimit || 80);
+        const shownList = st.visible.length > cap ? st.visible.slice(0, cap) : st.visible;
+        const hiddenCount = st.visible.length - shownList.length;
+        const cardsHtml = shownList.map((e) => renderBinderCardHTML(e, !!st.unified)).join('');
 
-      const moreBtnHtml = hiddenCount > 0
-        ? `<div style="text-align:center;margin-top:12px"><button type="button" class="btn small" data-binder-more="80">Load More Cards (${hiddenCount} more)</button></div>`
-        : '';
+        const msClaims = getMasterSetClaims();
+        const milestonesHtml = (!st.unified && st.totalInSet > 0)
+          ? `<div class="ms-milestones">${(P.MASTER_SET_MILESTONES || []).map((m) => {
+              const claimed = !!msClaims[`${st.name}:${m.pct}`];
+              if (claimed) return `<span class="ms-pill claimed" title="${esc(st.name)} ${m.tier} Trophy claimed!">✓ ${m.emoji} ${m.pct}%</span>`;
+              if (pct >= m.pct) return `<button type="button" class="ms-claim-btn" data-ms-set="${esc(st.name)}" data-ms-pct="${m.pct}">Claim ${m.emoji} ${m.pct}% (+$${m.reward})</button>`;
+              return `<span class="ms-pill" title="Collect ${m.pct}% of ${esc(st.name)} to claim +$${m.reward}">${m.emoji} ${m.pct}% +$${m.reward}</span>`;
+            }).join('')}</div>`
+          : '';
 
-      return `<div class="binder-set-sec">
-        <div class="binder-set-head">
-          <div class="bset-left">
-            ${st.logo ? `<img class="bset-logo" src="${img(st.logo)}" alt="${esc(st.name)}">` : ''}
-            <div>
-              <div class="bset-title">${esc(st.name)}</div>
-              <div class="bset-meta">${st.unified
-                ? `Showing ${shownList.length} of ${st.visible.length} unique entries across ${setList.length} set${setList.length === 1 ? '' : 's'} (tap 📚 Shelf or any set tab to browse by set)`
-                : `${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${shownList.length} shown`}</div>
-              ${milestonesHtml}
+        const moreBtnHtml = hiddenCount > 0
+          ? `<div style="text-align:center;margin-top:12px"><button type="button" class="btn small" data-binder-more="80">Load More Cards (${hiddenCount} more)</button></div>`
+          : '';
+
+        return `<div class="binder-set-sec">
+          <div class="binder-set-head">
+            <div class="bset-left">
+              ${st.logo ? `<img class="bset-logo" src="${img(st.logo)}" alt="${esc(st.name)}">` : ''}
+              <div>
+                <div class="bset-title">${esc(st.name)}</div>
+                <div class="bset-meta">${st.unified
+                  ? `Showing ${shownList.length} of ${st.visible.length} unique entries across ${setList.length} set${setList.length === 1 ? '' : 's'} (tap 📚 Shelf or any set tab to browse by set)`
+                  : `${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} unique (${pct}% Master Set)` : ' unique'} · ${shownList.length} shown`}</div>
+                ${milestonesHtml}
+              </div>
+            </div>
+            <div class="bset-right">
+              ${st.totalInSet ? `<div class="prog-wrap" title="${pct}% complete"><div class="prog-fill" style="width:${pct}%"></div></div>` : ''}
+              <div class="bset-val">${money(st.val)}</div>
             </div>
           </div>
-          <div class="bset-right">
-            ${st.totalInSet ? `<div class="prog-wrap" title="${pct}% complete"><div class="prog-fill" style="width:${pct}%"></div></div>` : ''}
-            <div class="bset-val">${money(st.val)}</div>
-          </div>
-        </div>
-        <div class="binder-grid">${cardsHtml}</div>
-        ${moreBtnHtml}
-      </div>`;
-    }).join('');
+          <div class="binder-grid">${cardsHtml}</div>
+          ${moreBtnHtml}
+        </div>`;
+      }).join('');
+    }
 
     secWrap.querySelectorAll('button[data-binder-more]').forEach((btn) => {
       btn.onclick = () => {
@@ -5709,6 +5851,138 @@
       }
     };
     for (let i = 0; i < 4; i++) worker();
+  }
+
+  function turnBinderPage(delta) {
+    if (!S.binderNinePocket) return;
+    const total = Math.max(1, S.binderTotalPages || 1);
+    const next = Math.max(0, Math.min(total - 1, (S.binderPage || 0) + delta));
+    if (next === (S.binderPage || 0)) return;
+    S.binderPage = next;
+    S.binderPageTurnDir = delta > 0 ? 'next' : 'prev';
+    if (SFX.pageTurn) SFX.pageTurn();
+    renderBinder();
+  }
+
+  function renderNinePocketBinderSheet(secWrap, flatItems, heading, renderCardFn = null) {
+    if (!secWrap) return;
+    const skins = P.BINDER_SKINS || [
+      { id: 'crimson', name: 'Charizard Crimson', emoji: '🔥', leather: 'linear-gradient(145deg, #4b1019, #24070d)', stitch: '#ff9d5c', accent: '#ffcb05' },
+    ];
+    const savedSkinId = load('ppb_binder_skin', 'crimson');
+    const skin = skins.find((x) => x.id === savedSkinId) || skins[0];
+    const totalPages = Math.max(1, Math.ceil((flatItems.length || 0) / 9));
+    S.binderTotalPages = totalPages;
+    S.binderPage = Math.max(0, Math.min(totalPages - 1, Number(S.binderPage) || 0));
+    const pageIdx = S.binderPage;
+    const startIdx = pageIdx * 9;
+    const slice = flatItems.slice(startIdx, startIdx + 9);
+    const turnCls = S.binderPageTurnDir ? `turn-${S.binderPageTurnDir}` : '';
+    S.binderPageTurnDir = '';
+
+    const pageOpts = Array.from({ length: totalPages }, (_, i) => {
+      const a = i * 9 + 1;
+      const b = Math.min(Math.max(flatItems.length, 9), (i + 1) * 9);
+      return `<option value="${i}" ${i === pageIdx ? 'selected' : ''}>Page ${i + 1} / ${totalPages} (#${String(a).padStart(3, '0')}–#${String(b).padStart(3, '0')})</option>`;
+    }).join('');
+
+    const pocketsHtml = Array.from({ length: 9 }, (_, slot) => {
+      const slotNum = startIdx + slot + 1;
+      const slotTag = `#${String(slotNum).padStart(3, '0')}`;
+      const item = slice[slot];
+      if (!item || !renderCardFn) {
+        return `<div class="nine-pocket-cell empty-pocket">
+          <span class="pocket-slot-num">${slotTag}</span>
+          <div class="empty-pocket-inner">
+            <span class="ep-brand">ULTRA 9-POCKET</span>
+            <span class="ep-num">${slotTag}</span>
+            <span class="ep-hint">${flatItems.length ? 'Empty Slot' : 'Rip packs or unwrap Prof. Oak\'s 💌 Gift to sleeve hits!'}</span>
+          </div>
+          <span class="pocket-gloss"></span>
+        </div>`;
+      }
+      return `<div class="nine-pocket-cell filled-pocket">
+        <span class="pocket-slot-num">${slotTag}</span>
+        ${renderCardFn(item.entry, item.unified)}
+        <span class="pocket-gloss"></span>
+      </div>`;
+    }).join('');
+
+    secWrap.innerHTML = `
+      <div class="nine-pocket-binder" style="--np-leather:${skin.leather};--np-stitch:${skin.stitch};--np-accent:${skin.accent}">
+        <div class="np-topbar">
+          <div class="np-title-wrap">
+            <span class="np-leather-badge">${skin.emoji} ${esc(skin.name)}</span>
+            <div class="np-heading">${esc(heading)}</div>
+          </div>
+          <div class="np-skins" role="group" aria-label="Choose leather binder cover">
+            ${skins.map((sk) => `<button type="button" class="np-skin-chip ${sk.id === skin.id ? 'on' : ''}" data-binder-skin="${esc(sk.id)}" title="${esc(sk.name)}">${sk.emoji} <span class="np-skin-lbl">${esc(sk.name.split(' ')[0])}</span></button>`).join('')}
+          </div>
+          <div class="np-pager">
+            <button type="button" class="btn small" data-np-nav="-1" ${pageIdx <= 0 ? 'disabled' : ''}>◀ Prev</button>
+            <select id="ninePocketPageJump" aria-label="Jump to 9-pocket binder page">${pageOpts}</select>
+            <button type="button" class="btn small" data-np-nav="1" ${pageIdx >= totalPages - 1 ? 'disabled' : ''}>Next ▶</button>
+          </div>
+        </div>
+        <div class="np-interior">
+          <div class="binder-rings-col" aria-hidden="true">
+            <div class="binder-ring"><span class="ring-latch"></span></div>
+            <div class="binder-ring"><span class="ring-latch"></span></div>
+            <div class="binder-ring"><span class="ring-latch"></span></div>
+          </div>
+          <div class="nine-pocket-sheet ${turnCls}" id="ninePocketSheet">
+            ${pocketsHtml}
+          </div>
+        </div>
+        <div class="np-foot">
+          <span class="muted small">💡 Tip: Tap any sleeved card for <b>3D Loupe &amp; Centering</b> · Use <b>◀ / ▶</b> keys or swipe left/right to flip pages!</span>
+          <button type="button" class="btn xs ghost" id="npExitGridBtn">☷ Switch to Standard Grid</button>
+        </div>
+      </div>`;
+
+    secWrap.querySelectorAll('[data-binder-skin]').forEach((btn) => {
+      btn.onclick = () => {
+        save('ppb_binder_skin', btn.dataset.binderSkin);
+        if (SFX.pageTurn) SFX.pageTurn();
+        renderBinder();
+      };
+    });
+    secWrap.querySelectorAll('[data-np-nav]').forEach((btn) => {
+      btn.onclick = () => turnBinderPage(Number(btn.dataset.npNav));
+    });
+    $('#ninePocketPageJump')?.addEventListener('change', (ev) => {
+      const target = Number(ev.target.value) || 0;
+      if (target === S.binderPage) return;
+      S.binderPageTurnDir = target > S.binderPage ? 'next' : 'prev';
+      S.binderPage = target;
+      if (SFX.pageTurn) SFX.pageTurn();
+      renderBinder();
+    });
+    $('#npExitGridBtn')?.addEventListener('click', () => {
+      S.binderNinePocket = false;
+      renderBinder();
+    });
+
+    const sheetEl = $('#ninePocketSheet');
+    if (sheetEl && totalPages > 1) {
+      let sx = 0, sy = 0;
+      sheetEl.addEventListener('touchstart', (ev) => {
+        const t = ev.touches?.[0];
+        if (!t) return;
+        sx = t.clientX;
+        sy = t.clientY;
+      }, { passive: true });
+      sheetEl.addEventListener('touchend', (ev) => {
+        const t = ev.changedTouches?.[0];
+        if (!t || !sx) return;
+        const dx = t.clientX - sx;
+        const dy = t.clientY - sy;
+        sx = 0;
+        if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          turnBinderPage(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+    }
   }
 
   function calcMassSellTotals(binderMap) {
@@ -6236,13 +6510,29 @@
             <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}${titleBadge}</div><div class="lb-sub">${esc(sub)} · <span style="color:var(--yellow)">🏆 View Showcase</span></div>${rowShowcaseHtml}</div>
           </div>
           ${bestPullHtml}
-          <div class="lb-val">${valText}</div>
+          <div class="lb-val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end">
+            ${!isMe ? `<button type="button" class="btn xs ghost lb-gift-quick" data-lb-gift="${i}" title="Send a wrapped Gift Pack/Card or Offline Trade to ${esc(r.displayName || 'Trainer')}">🎁</button>` : ''}
+            <span>${valText}</span>
+          </div>
         </div>`;
       }).join('');
       $('#lbList').querySelectorAll('[data-lb-row]').forEach((el) => {
         el.onclick = () => {
           const r = rows[+el.dataset.lbRow];
           if (r) openPublicProfile(r);
+        };
+      });
+      $('#lbList').querySelectorAll('[data-lb-gift]').forEach((btn) => {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          const r = rows[+btn.dataset.lbGift];
+          if (!r) return;
+          openMailModal('send', {
+            uid: r.uid,
+            name: r.displayName || 'Trainer',
+            photoURL: r.photoURL || '',
+            showcase: Array.isArray(r.showcase) ? r.showcase : [],
+          });
         };
       });
       $('#lbList').querySelectorAll('.lb-best-pull[data-lb-idx]').forEach((el) => {
@@ -7121,6 +7411,7 @@
     const bundleCost = isFreeMode ? 0 : bundlePriceFor(prep);
     const loose36 = +(effectivePackCost(prep) * 36).toFixed(2);
     const isFlash = getFlashDeal().discountSet.id === prep.set.id;
+    const activeDip = isSetInDip(prep);
 
     const heroWrap = $('#boxHeroWrap');
     const trayWrap = $('#boxTrayWrap');
@@ -7134,9 +7425,10 @@
 
     if (heroWrap) {
       const boxVisual = boosterBoxArtHTML(activeSetName, logoImg, packImg, activeSetId, activeKind, true);
+      const dealBadges = `${activeDip ? ` <span class="pill" style="background:rgba(53,208,127,.22);border:1px solid rgba(53,208,127,.6);color:var(--win)">📉 -${activeDip.pct}% MARKET DIP</span>` : ''}${isFlash && (!activeDip || activeDip.pct < 25) ? ' <span class="pill" style="background:rgba(53,208,127,.2);border:1px solid rgba(53,208,127,.5);color:var(--win)">⚡ 25% FLASH DEAL</span>' : ''}`;
       const badgeLine = b
         ? `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">${b.fromSealed ? '💼 UNSEALED FROM VAULT · ' : ''}📦 ${totalPacks}-PACK ${activeKind === 'bundle' ? 'BOOSTER BUNDLE' : 'BOOSTER BOX'}</span>`
-        : `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">🃏 1 PACK · 🎁 6-PK BUNDLE · 📦 36-PK BOX</span>${isFlash ? ' <span class="pill" style="background:rgba(53,208,127,.2);border:1px solid rgba(53,208,127,.5);color:var(--win)">⚡ 25% FLASH DEAL</span>' : ''}`;
+        : `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">🃏 1 PACK · 🎁 6-PK BUNDLE · 📦 36-PK BOX</span>${dealBadges}`;
       const subDesc = b
         ? `Opened <b>${b.opened} / ${totalPacks}</b> packs · Tap any sealed pack in the tray to tear &amp; flip cards one-by-one, or instant-rip batches!`
         : isFreeMode
@@ -10351,11 +10643,21 @@
         $('#setBrowserModal')?.classList.add('hidden');
         $('#cosmeticsModal')?.classList.add('hidden');
         $('#batchGradeModal')?.classList.add('hidden');
+        $('#marketModal')?.classList.add('hidden');
+        $('#mailModal')?.classList.add('hidden');
         if (wpPreviewId) stopWallpaperPreview(false);
         if (!$('#welcomeModal')?.classList.contains('hidden')) {
           save('ppb_onboarded_v1', 1);
           $('#welcomeModal').classList.add('hidden');
         }
+      }
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
+        && $('#view-binder')?.classList.contains('active')
+        && S.binderNinePocket
+        && $('#zoomModal')?.classList.contains('hidden')) {
+        e.preventDefault();
+        turnBinderPage(e.key === 'ArrowRight' ? 1 : -1);
       }
       if ((e.key === ' ' || e.key === 'Enter') && !['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
         if (!$('#arena').classList.contains('hidden') && $('#resultModal').classList.contains('hidden')) {
@@ -10389,15 +10691,41 @@
     });
 
     // =========================================================================
-    // PokéPack 8.0+ Listeners: Live Bar, Binder Shelf, XP Pill / Wallpaper Studio, Trade-Up, Weekly, Pop Report
+    // PokéPack 8.0+ Listeners: Live Bar, Binder Shelf, 9-Pocket, Market Movers, Family Mail, XP Pill, Trade-Up, Weekly, Pop Report
     // =========================================================================
     $('#liveBar')?.querySelectorAll('.lb-tab').forEach((btn) => {
       btn.addEventListener('click', () => setLiveBarMode(btn.dataset.lbm));
     });
+    $('#binder9PocketBtn')?.addEventListener('click', () => {
+      S.binderNinePocket = !S.binderNinePocket;
+      if (S.binderNinePocket) {
+        S.binderShelfMode = false;
+        S.binderPage = 0;
+        if (['wishlist', 'sealed', 'eras'].includes(S.binderFilter)) {
+          S.binderFilter = 'all';
+          $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'all'));
+        }
+        if (SFX.pageTurn) SFX.pageTurn();
+      }
+      renderBinder();
+    });
     $('#binderShelfModeBtn')?.addEventListener('click', () => {
       S.binderShelfMode = !S.binderShelfMode;
-      if (S.binderShelfMode) S.binderFilter = 'all';
+      if (S.binderShelfMode) {
+        S.binderNinePocket = false;
+        S.binderFilter = 'all';
+      }
       renderBinder();
+    });
+    $('#marketCloseBtn')?.addEventListener('click', () => $('#marketModal')?.classList.add('hidden'));
+    $('#marketModal')?.addEventListener('click', (e) => {
+      if (e.target === $('#marketModal')) $('#marketModal').classList.add('hidden');
+    });
+    $('#mailBtn')?.addEventListener('click', () => openMailModal('inbox'));
+    $('#lbFamilyMailBtn')?.addEventListener('click', () => openMailModal('inbox'));
+    $('#mailCloseBtn')?.addEventListener('click', () => $('#mailModal')?.classList.add('hidden'));
+    $('#mailModal')?.addEventListener('click', (e) => {
+      if (e.target === $('#mailModal')) $('#mailModal').classList.add('hidden');
     });
     $('#xpHeaderBadge')?.addEventListener('click', openCosmeticsModal);
     $('#cosmeticsCloseBtn')?.addEventListener('click', () => $('#cosmeticsModal')?.classList.add('hidden'));
@@ -10417,6 +10745,8 @@
 
     applyCosmetics();
     updateEraPassportBadge();
+    refreshMailBadge();
+    setInterval(refreshMailBadge, 45000);
     setupGestures();
     setupBoxRipGestures();
     syncAllStackModeButtons();
@@ -10441,8 +10771,13 @@
       window.PokeCloud.onAuth((user) => {
         renderAuthUI(user);
         if (user) {
-          hydrateFromCloud(user);
+          hydrateFromCloud(user).then(() => {
+            registerMyMailDirectory();
+            refreshMailBadge();
+          });
           syncProfileThemeToServer();
+        } else {
+          refreshMailBadge();
         }
         if (pendingProfileUid) {
           const targetUid = pendingProfileUid;
@@ -11252,6 +11587,1131 @@
       showToast('Weekly Pack-Off error: ' + e.message, 'warn');
       if (btn) { btn.disabled = false; btn.textContent = '🎁 Rip Free 3-Pack Weekly Entry!'; }
     }
+  }
+
+  // =========================================================================
+  // 📈 6. Dynamic TCG "Market Movers" Terminal (Buy the Dip / Sell the Boom)
+  // =========================================================================
+  function openMarketModal() {
+    const modal = $('#marketModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    renderMarketModalUI();
+  }
+
+  function jumpToShopSetForDip(setId) {
+    $('#marketModal')?.classList.add('hidden');
+    switchTab('modes');
+    S.modes.sub = 'box';
+    $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
+    if (setId && S.sets.some((s) => s.id === setId)) {
+      S.modes.setId = setId;
+      if ($('#modeSetSelect')) $('#modeSetSelect').value = setId;
+    }
+    initModesView();
+  }
+
+  function renderMarketModalUI() {
+    const body = $('#marketModalBody');
+    const mv = getMarketMovers();
+    if (!body || !mv) return;
+    const secs = Math.max(0, Math.floor(mv.msLeft / 1000));
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+
+    const binder = load('ppb_binder', {});
+    const lockedSet = getLockedSet();
+    const boomingEntries = [];
+    let totalBoomBonus = 0;
+    let waveSlabCount = 0;
+
+    for (const e of Object.values(binder)) {
+      if (!e) continue;
+      const bonus = marketSellBonusInfo(e);
+      if (bonus) {
+        const base = Number(e.price) || 0;
+        const sellVal = effectiveSellPrice(e);
+        const qty = Math.max(1, Number(e.qty) || 1);
+        const extra = +((sellVal - base) * qty).toFixed(2);
+        totalBoomBonus += extra;
+        boomingEntries.push({ entry: e, bonus, sellVal, extra, locked: lockedSet.has(e.id) });
+      }
+      if ((Number(e.grade) || 0) > 0) {
+        const sm = slabMeta(e);
+        const gr = e.grader || sm?.grader || '';
+        if (gr === mv.slabWave.grader) waveSlabCount += (e.qty || 1);
+      }
+    }
+    boomingEntries.sort((a, b) => b.sellVal - a.sellVal);
+
+    const sealedItems = getSealedVault();
+    const boomingSealed = sealedItems.filter((it) => {
+      const setObj = S.sets.find((s) => s.id === it.setId) || { id: it.setId, name: it.setName };
+      return P.isSetInMarketEvent(setObj, mv.boom);
+    });
+
+    const dipSets = (mv.dip.setIds || [])
+      .map((id) => S.sets.find((s) => s.id === id))
+      .filter(Boolean)
+      .slice(0, 6);
+    const boomSets = (mv.boom.setIds || [])
+      .map((id) => S.sets.find((s) => s.id === id))
+      .filter(Boolean)
+      .slice(0, 6);
+
+    body.innerHTML = `
+      <div class="mkt-cycle-bar">
+        <span>🌐 Live Global Market Cycle <b>#${mv.slot}</b> · Synced for all trainers</span>
+        <span class="mkt-countdown">⏱️ Rotates in <b>${mm}:${ss}</b></span>
+      </div>
+
+      <div class="mkt-grid">
+        <div class="mkt-card mkt-boom">
+          <div class="mkt-kicker">📈 SECTOR BULL BOOM · +${mv.boom.pct}% PAYOUT</div>
+          <h3>${mv.boom.emoji} ${esc(mv.boom.short)}</h3>
+          <p class="muted small">${esc(mv.boom.headline)}</p>
+          <div class="mkt-tags">
+            ${(boomSets.length ? boomSets.map((s) => s.name) : (mv.boom.setNames || [])).map((n) => `<span class="mkt-set-tag">🔥 ${esc(n)}</span>`).join('')}
+          </div>
+          <div class="mkt-stat-box">
+            You hold <b>${boomingEntries.length}</b> boosted Binder entries${boomingSealed.length ? ` &amp; <b>${boomingSealed.length}</b> booming Sealed items` : ''}${totalBoomBonus > 0 ? ` (<b>+${money(totalBoomBonus)}</b> extra bonus value!)` : ''}.
+          </div>
+          <div class="mkt-actions">
+            <button type="button" class="btn small primary" id="mktGoBinderBoomBtn">💰 Cash Out in Binder →</button>
+            ${boomingSealed.length ? `<button type="button" class="btn small" id="mktGoSealedBoomBtn">💼 Sell Sealed (+${mv.boom.pct}%) →</button>` : ''}
+          </div>
+        </div>
+
+        <div class="mkt-card mkt-dip">
+          <div class="mkt-kicker">📉 REPRINT / RESTOCK DIP · -${mv.dip.pct}% OFF</div>
+          <h3>${mv.dip.emoji} ${esc(mv.dip.short)}</h3>
+          <p class="muted small">${esc(mv.dip.headline)}</p>
+          <div class="mkt-dip-btns">
+            ${(dipSets.length ? dipSets : [{ id: mv.dip.sampleSet, name: (mv.dip.setNames || ['Featured Set'])[0] }]).map((s) => `
+              <button type="button" class="btn xs green" data-mkt-dip-set="${esc(s.id)}">📦 Shop ${esc(s.name)} (-${mv.dip.pct}%)</button>
+            `).join('')}
+          </div>
+          <div class="mkt-stat-box">
+            Applies automatically to <b>Single Packs</b>, <b>6-Pack Bundles</b>, <b>36-Pack Booster Boxes</b>, <b>Pack Battles</b> &amp; <b>Sealed Vault</b> buys!
+          </div>
+          <div class="mkt-actions">
+            <button type="button" class="btn small primary" data-mkt-dip-set="${esc(mv.dip.sampleSet)}">🛒 Buy / Rip the Dip →</button>
+            <button type="button" class="btn small" id="mktGoSealedDipBtn">💼 Stock Sealed Vault →</button>
+          </div>
+        </div>
+
+        <div class="mkt-card mkt-wave">
+          <div class="mkt-kicker">${mv.slabWave.emoji} GRADED SLAB WAVE · +${mv.slabWave.pct}%</div>
+          <h3>${mv.slabWave.emoji} ${esc(mv.slabWave.short)}</h3>
+          <p class="muted small">${esc(mv.slabWave.headline)}</p>
+          <div class="mkt-stat-box">
+            You currently hold <b>${waveSlabCount}</b> <b>${esc(mv.slabWave.grader)}</b> graded slab${waveSlabCount === 1 ? '' : 's'} eligible for the +${mv.slabWave.pct}% cash-out wave.
+          </div>
+          <div class="mkt-actions">
+            <button type="button" class="btn small" id="mktGoSlabsBtn">🏆 View My Slabs →</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mkt-holdings-sec">
+        <div class="mkt-holdings-head">
+          <b>🔥 Your Boosted Binder Cards &amp; Slabs Right Now (${boomingEntries.length})</b>
+          <span class="muted small">Tap Sell for instant boosted payout (🔒 Locked cards stay protected)</span>
+        </div>
+        ${boomingEntries.length ? `<div class="mkt-holdings-list">
+          ${boomingEntries.slice(0, 8).map(({ entry: e, bonus, sellVal, locked }) => `
+            <div class="mkt-hold-row">
+              <img src="${esc(hdImg(e.large || e.img, e.img))}" alt="${esc(e.name)}" loading="lazy">
+              <div style="min-width:0;flex:1">
+                <div style="font-weight:800;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.name)} ${e.qty > 1 ? `<span class="muted">×${e.qty}</span>` : ''}</div>
+                <div class="muted" style="font-size:11px">${esc(e.set || '')} · Base ${money(e.price)} → <b style="color:var(--win)">${money(sellVal)}</b> (${esc(bonus.tag)})</div>
+              </div>
+              ${locked
+                ? `<span class="pill" style="font-size:10.5px">🔒 Locked</span>`
+                : `<button type="button" class="btn xs green" data-mkt-quick-sell="${esc(e.id)}">Sell ${money(sellVal)}</button>`}
+            </div>
+          `).join('')}
+        </div>` : `<div class="empty" style="padding:14px">You don't own cards from <b>${esc(mv.boom.short)}</b> or <b>${esc(mv.slabWave.grader)}</b> slabs yet — buy discounted <b>${esc(mv.dip.short)}</b> packs above and wait for the next market boom!</div>`}
+      </div>`;
+
+    body.querySelectorAll('[data-mkt-dip-set]').forEach((btn) => {
+      btn.onclick = () => jumpToShopSetForDip(btn.dataset.mktDipSet);
+    });
+    $('#mktGoBinderBoomBtn')?.addEventListener('click', () => {
+      $('#marketModal')?.classList.add('hidden');
+      S.binderFilter = 'all';
+      S.binderSet = 'all';
+      switchTab('binder');
+    });
+    $('#mktGoSealedBoomBtn')?.addEventListener('click', () => {
+      $('#marketModal')?.classList.add('hidden');
+      S.binderNinePocket = false;
+      S.binderShelfMode = false;
+      S.binderFilter = 'sealed';
+      $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'sealed'));
+      switchTab('binder');
+    });
+    $('#mktGoSealedDipBtn')?.addEventListener('click', () => {
+      $('#marketModal')?.classList.add('hidden');
+      switchTab('modes');
+      S.modes.sub = 'sealed';
+      $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'sealed'));
+      renderModesUI();
+    });
+    $('#mktGoSlabsBtn')?.addEventListener('click', () => {
+      $('#marketModal')?.classList.add('hidden');
+      S.binderFilter = 'graded';
+      $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'graded'));
+      switchTab('binder');
+    });
+    body.querySelectorAll('[data-mkt-quick-sell]').forEach((btn) => {
+      btn.onclick = () => {
+        sellCard(btn.dataset.mktQuickSell);
+        renderMarketModalUI();
+      };
+    });
+  }
+
+  // =========================================================================
+  // 💌 7. Async Family Gift Drops & Offline Trade Mailbox
+  // =========================================================================
+  const mailState = {
+    tab: 'inbox',
+    trainers: [],
+    incoming: [],
+    outgoing: [],
+    recipientUid: '',
+    prefillTrainer: null,
+    wrapTheme: 'gold',
+    giftType: 'booster_pack',
+    giftSetId: 'sv3pt5',
+    giftCardKey: '',
+    giftSealedIdx: 0,
+    giftNote: '',
+    tradeTargetIdx: 0,
+    tradeOfferKeys: new Set(),
+    tradeCash: 0,
+    tradeNote: '',
+  };
+
+  function hasOakCarePackage() {
+    return !load('ppb_oak_gift_v1', 0);
+  }
+
+  async function registerMyMailDirectory() {
+    const user = window.PokeCloud?.getUser?.();
+    if (!user || !user.uid) return;
+    try {
+      const c = getCosmeticsState();
+      const info = P.xpLevelInfo(c.xp);
+      await fetch('/api/mail/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: user.uid,
+          name: ($('#playerName')?.value || '').trim() || user.displayName || 'Trainer',
+          photoURL: user.photoURL || '',
+          level: info.level || 1,
+          showcase: buildMyShowcasePayload(),
+        }),
+      });
+    } catch {}
+  }
+
+  async function refreshMailBadge() {
+    const badge = $('#mailBadge');
+    if (!badge) return;
+    let count = hasOakCarePackage() ? 1 : 0;
+    const user = window.PokeCloud?.getUser?.();
+    if (user && user.uid) {
+      try {
+        const res = await fetch(`/api/mail/inbox?uid=${encodeURIComponent(user.uid)}`).then((r) => r.ok ? r.json() : null);
+        if (res && typeof res.unreadCount === 'number') {
+          count += res.unreadCount;
+          mailState.incoming = res.incoming || [];
+          mailState.outgoing = res.outgoing || [];
+        }
+      } catch {}
+    }
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count <= 0);
+  }
+
+  function mergeMailCardsIntoBinder(cards) {
+    if (!Array.isArray(cards) || !cards.length) return [];
+    const binder = load('ppb_binder', {});
+    const addedNames = [];
+    for (const raw of cards) {
+      if (!raw || !raw.id || !raw.name) continue;
+      const key = String(raw.id);
+      const addQty = Math.max(1, Number(raw.qty) || 1);
+      if (binder[key]) {
+        binder[key].qty = (binder[key].qty || 1) + addQty;
+        binder[key].last = Date.now();
+      } else {
+        binder[key] = {
+          ...raw,
+          id: key,
+          qty: addQty,
+          last: Date.now(),
+        };
+      }
+      markBinderDirty(key);
+      addedNames.push(raw.name);
+    }
+    save('ppb_binder', binder);
+    updateBinderBadge();
+    updateEraPassportBadge();
+    recordNetWorthPoint();
+    scheduleCloudSync();
+    return addedNames;
+  }
+
+  async function unwrapAndRipGiftPack(setId, senderName = 'Family') {
+    let tries = 0;
+    while (!S.sets.length && tries < 25) {
+      await new Promise((r) => setTimeout(r, 120));
+      tries++;
+    }
+    const validId = S.sets.some((s) => s.id === setId) ? setId : (S.sets.find((s) => s.id === 'sv3pt5')?.id || S.sets[0]?.id || 'sv3pt5');
+    try {
+      const prep = await getPreparedSet(validId);
+      $('#mailModal')?.classList.add('hidden');
+      switchTab('modes');
+      S.modes.sub = 'box';
+      $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
+      S.modes.setId = prep.set.id;
+      if ($('#modeSetSelect')) $('#modeSetSelect').value = prep.set.id;
+      S.modes.prep = prep;
+      S.modes.box = null;
+
+      const { pulls, triggeredHot } = openPackWithPity(prep, false);
+      recordQuest('packs', 1);
+      for (const p of pulls) { if (p.price >= 10) recordQuest('hit10', 1); }
+      addToBinder(pulls, prep.set.name);
+      recordHitFeed(pulls, prep.set.name);
+      addCollectorXP(25, 'Unwrapped Gift Pack');
+      recordNetWorthPoint();
+      checkGlobalAchievements();
+      scheduleCloudSync();
+
+      Confetti.burst(115);
+      SFX.rip();
+      mountActiveBoxRip({
+        pulls,
+        prep,
+        slotIdx: -1,
+        packNum: 1,
+        totalPacks: 1,
+        fromBox: false,
+        fromSealed: false,
+        isFree: false,
+        costPaid: 0,
+        triggeredHot,
+        tactile: true,
+        variantIdx: S.modes.singleRipCount++,
+      });
+      preloadPulls(pulls);
+      renderModesUI();
+      showToast(`🎁 Unwrapped ${prep.set.name} Gift Pack from ${senderName}! Slide to tear & flip your hits!`, 'win');
+      setTimeout(() => $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+    } catch (e) {
+      showToast('Could not open gift pack: ' + e.message, 'warn');
+    }
+  }
+
+  function matchBinderKeyForRequest(reqCard, binder, lockedSet) {
+    if (!reqCard || !binder) return '';
+    if (reqCard.id && binder[reqCard.id] && !lockedSet.has(reqCard.id)) return reqCard.id;
+    const found = Object.entries(binder).find(([k, e]) => e
+      && !lockedSet.has(k)
+      && (e.name === reqCard.name)
+      && ((Number(e.grade) || 0) === (Number(reqCard.grade) || 0))
+      && ((e.grader || '') === (reqCard.grader || '')));
+    return found ? found[0] : '';
+  }
+
+  async function openMailModal(initialTab = 'inbox', prefillRecipient = null) {
+    const modal = $('#mailModal');
+    if (!modal) return;
+    mailState.tab = initialTab || 'inbox';
+    if (prefillRecipient && prefillRecipient.uid) {
+      mailState.prefillTrainer = prefillRecipient;
+      mailState.recipientUid = prefillRecipient.uid;
+      mailState.tradeTargetIdx = 0;
+    }
+    modal.classList.remove('hidden');
+    const body = $('#mailModalBody');
+    if (body) body.innerHTML = '<div class="empty"><span class="spinner"></span>Loading Family Mailbox…</div>';
+
+    const user = window.PokeCloud?.getUser?.();
+    if (user && user.uid) {
+      await registerMyMailDirectory();
+      try {
+        const [trRes, inRes] = await Promise.all([
+          fetch(`/api/mail/trainers?uid=${encodeURIComponent(user.uid)}`).then((r) => r.ok ? r.json() : { trainers: [] }),
+          fetch(`/api/mail/inbox?uid=${encodeURIComponent(user.uid)}`).then((r) => r.ok ? r.json() : { incoming: [], outgoing: [] }),
+        ]);
+        mailState.trainers = trRes.trainers || [];
+        mailState.incoming = inRes.incoming || [];
+        mailState.outgoing = inRes.outgoing || [];
+      } catch {}
+    } else {
+      mailState.trainers = [];
+      mailState.incoming = [];
+      mailState.outgoing = [];
+    }
+
+    if (mailState.prefillTrainer && !mailState.trainers.some((t) => t.uid === mailState.prefillTrainer.uid)) {
+      if (!user || mailState.prefillTrainer.uid !== user.uid) {
+        mailState.trainers.unshift(mailState.prefillTrainer);
+      }
+    }
+    if (!mailState.recipientUid && mailState.trainers.length) {
+      mailState.recipientUid = mailState.trainers[0].uid;
+    }
+    refreshMailBadge();
+    renderMailModalUI();
+  }
+
+  function getGiftWrapMeta(id) {
+    const wraps = P.GIFT_WRAPS || [];
+    return wraps.find((w) => w.id === id) || wraps[0] || { id: 'gold', name: 'Holiday Gold Ribbon', emoji: '🎄', grad: 'linear-gradient(135deg, #8f6200, #ffd84a 48%, #b8222e)', border: '#fff0a6' };
+  }
+
+  function renderMailModalUI() {
+    const body = $('#mailModalBody');
+    if (!body) return;
+    const user = window.PokeCloud?.getUser?.();
+    const pendingCount = (hasOakCarePackage() ? 1 : 0) + (mailState.incoming || []).filter((m) => m.status === 'pending').length;
+
+    const tabsHtml = `
+      <div class="mail-tabs">
+        <button type="button" class="mail-tab-btn ${mailState.tab === 'inbox' ? 'on' : ''}" data-mail-tab="inbox">📥 Inbox${pendingCount ? ` <span class="mail-tab-pill">${pendingCount}</span>` : ''}</button>
+        <button type="button" class="mail-tab-btn ${mailState.tab === 'send' ? 'on' : ''}" data-mail-tab="send">🎁 Send Wrapped Gift</button>
+        <button type="button" class="mail-tab-btn ${mailState.tab === 'trade' ? 'on' : ''}" data-mail-tab="trade">🤝 Offline Trade Offer</button>
+      </div>`;
+
+    let innerHtml = '';
+    if (mailState.tab === 'inbox') {
+      innerHtml = renderMailInboxTabHTML(user);
+    } else if (mailState.tab === 'send') {
+      innerHtml = renderMailSendGiftTabHTML(user);
+    } else {
+      innerHtml = renderMailOfflineTradeTabHTML(user);
+    }
+
+    body.innerHTML = tabsHtml + `<div class="mail-tab-pane">${innerHtml}</div>`;
+
+    body.querySelectorAll('[data-mail-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        mailState.tab = btn.dataset.mailTab;
+        renderMailModalUI();
+      };
+    });
+    bindMailModalEvents(body, user);
+  }
+
+  function renderMailInboxTabHTML(user) {
+    const oakWrap = getGiftWrapMeta('gold');
+    const oakHtml = hasOakCarePackage() ? `
+      <div class="gift-parcel-card" style="--gw-grad:${oakWrap.grad};--gw-border:${oakWrap.border}">
+        <div class="gp-ribbon"></div>
+        <div class="gp-body">
+          <div class="gp-badge">🎄 STARTER CARE PACKAGE · WRAPPED BOOSTER PACK</div>
+          <div class="gp-title">🎁 Mystery Wrapped <b>Pokémon 151</b> Booster Pack from <b>Prof. Oak</b></div>
+          <div class="gp-note">“Welcome to PokéPack Battles! Tear open this complimentary 151 Booster Pack on the house — every card you pull goes straight into your Set Binder!”</div>
+        </div>
+        <div class="gp-actions">
+          <button type="button" class="btn primary" id="unwrapOakGiftBtn">🎀 Unwrap &amp; Rip Pack!</button>
+        </div>
+      </div>` : '';
+
+    const signInHint = !user ? `
+      <div class="mail-signin-card">
+        <div>
+          <b>☁️ Sign in with Google to exchange Family Gifts &amp; Offline Trades!</b>
+          <div class="muted small">Once signed in, you and your family appear automatically in the Family Directory so you can drop wrapped Booster Packs, Graded Slabs, or Offline Trade Offers anytime — even when they're offline!</div>
+        </div>
+        <button type="button" class="btn small primary" id="mailSignInNowBtn">Sign in with Google</button>
+      </div>` : '';
+
+    const incomingRows = (mailState.incoming || []).map((m) => {
+      if (m.kind === 'gift') {
+        const w = getGiftWrapMeta(m.wrapTheme);
+        const isPending = m.status === 'pending';
+        const giftSummary = m.giftType === 'booster_pack'
+          ? `Wrapped <b>${esc(m.payload?.setName || 'Pokémon')}</b> Booster Pack`
+          : m.giftType === 'sealed_item'
+            ? `Wrapped Sealed <b>${esc(m.payload?.sealed?.setName || 'Product')}</b> (${esc(m.payload?.sealed?.kind === 'box' ? '36-Pack Box' : m.payload?.sealed?.kind === 'bundle' ? '6-Pack Bundle' : 'Booster Pack')})`
+            : (isPending ? 'Mystery Wrapped Collector Card / Graded Slab!' : `Unwrapped <b>${esc(m.payload?.card?.name || 'Card')}</b> (${money(m.payload?.card?.price || 0)})`);
+        return `
+          <div class="gift-parcel-card ${isPending ? '' : 'is-claimed'}" style="--gw-grad:${w.grad};--gw-border:${w.border}">
+            <div class="gp-ribbon"></div>
+            <div class="gp-body">
+              <div class="gp-badge">${w.emoji} ${esc(w.name.toUpperCase())} · FROM ${esc(m.fromName)}</div>
+              <div class="gp-title">🎁 ${giftSummary}</div>
+              ${m.note ? `<div class="gp-note">“${esc(m.note)}”</div>` : ''}
+            </div>
+            <div class="gp-actions">
+              ${isPending
+                ? `<button type="button" class="btn primary small" data-claim-mail="${esc(m.id)}">🎀 Unwrap Gift!</button>`
+                : `<span class="pill">✓ Unwrapped</span>`}
+            </div>
+          </div>`;
+      }
+
+      if (m.kind === 'trade_payout' || m.kind === 'trade_refund') {
+        const isPending = m.status === 'pending';
+        const cards = m.payload?.cards || [];
+        const cash = Number(m.payload?.cash) || 0;
+        return `
+          <div class="trade-mail-card ${isPending ? '' : 'is-claimed'}">
+            <div style="flex:1;min-width:0">
+              <div class="gp-badge">${m.kind === 'trade_payout' ? '🎉 TRADE ACCEPTED PARCEL' : '↩️ RETURNED ESCROW'} · FROM ${esc(m.fromName)}</div>
+              <div style="font-weight:800;margin:3px 0">${esc(m.note || 'Claim your trade items!')}</div>
+              <div class="tm-thumbs">
+                ${cards.map((c) => `<span class="tm-chip">${c.img ? `<img src="${esc(img(c.img))}" alt="">` : ''}${esc(c.name)}${c.gradeLabel ? ` (${esc(c.gradeLabel)})` : ''} · ${money(c.price)}</span>`).join('')}
+                ${cash > 0 ? `<span class="tm-chip cash">+${money(cash)} Cash</span>` : ''}
+              </div>
+            </div>
+            <div>
+              ${isPending
+                ? `<button type="button" class="btn primary small" data-claim-mail="${esc(m.id)}">📦 Claim Items</button>`
+                : `<span class="pill">✓ Claimed</span>`}
+            </div>
+          </div>`;
+      }
+
+      if (m.kind === 'trade_offer') {
+        const isPending = m.status === 'pending';
+        const binder = load('ppb_binder', {});
+        const lockedSet = getLockedSet();
+        const matchKey = isPending ? matchBinderKeyForRequest(m.requestedCard, binder, lockedSet) : '';
+        const req = m.requestedCard || {};
+        return `
+          <div class="trade-mail-card ${isPending ? '' : 'is-claimed'}">
+            <div style="flex:1;min-width:0">
+              <div class="gp-badge">🤝 OFFLINE TRADE OFFER FROM ${esc(m.fromName)}</div>
+              ${m.note ? `<div class="gp-note" style="margin:4px 0">“${esc(m.note)}”</div>` : ''}
+              <div class="tm-sides">
+                <div class="tm-side">
+                  <div class="muted small"><b>${esc(m.fromName)} Offers You:</b></div>
+                  <div class="tm-thumbs">
+                    ${(m.offeredCards || []).map((c) => `<span class="tm-chip">${c.img ? `<img src="${esc(img(c.img))}" alt="">` : ''}${esc(c.name)}${c.gradeLabel ? ` (${esc(c.gradeLabel)})` : ''} · ${money(c.price)}</span>`).join('')}
+                    ${m.offeredCash > 0 ? `<span class="tm-chip cash">+${money(m.offeredCash)} Cash</span>` : ''}
+                  </div>
+                </div>
+                <div class="tm-arrow">⇄</div>
+                <div class="tm-side">
+                  <div class="muted small"><b>For Your Card:</b></div>
+                  <div class="tm-thumbs">
+                    <span class="tm-chip target">${req.img ? `<img src="${esc(img(req.img))}" alt="">` : ''}${esc(req.name || 'Card')}${req.gradeLabel ? ` (${esc(req.gradeLabel)})` : ''} · ${money(req.price || 0)}</span>
+                  </div>
+                  ${isPending && !matchKey ? `<div style="color:#ff8b8b;font-size:11px;margin-top:4px">Unlock or own 1 copy of ${esc(req.name || 'this card')} in Binder to accept.</div>` : ''}
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${isPending
+                ? `<button type="button" class="btn small green" data-trade-accept="${esc(m.id)}" ${!matchKey ? 'disabled' : ''}>✓ Accept</button>
+                   <button type="button" class="btn small ghost" data-trade-decline="${esc(m.id)}">✕ Decline</button>`
+                : `<span class="pill">${esc(m.status.toUpperCase())}</span>`}
+            </div>
+          </div>`;
+      }
+      return '';
+    }).join('');
+
+    const outgoingRows = (mailState.outgoing || []).map((m) => `
+      <div class="trade-mail-card ${m.status === 'pending' ? '' : 'is-claimed'}">
+        <div style="flex:1;min-width:0">
+          <div class="gp-badge">📤 SENT TO ${esc(m.toName)} · STATUS: ${esc(m.status.toUpperCase())}</div>
+          <div class="muted small" style="margin-top:3px">Offered ${(m.offeredCards || []).map((c) => esc(c.name)).join(', ') || 'Cash'}${m.offeredCash > 0 ? ` + ${money(m.offeredCash)}` : ''} ⇄ <b>${esc(m.requestedCard?.name || 'Card')}</b></div>
+        </div>
+        ${m.status === 'pending' ? `<button type="button" class="btn xs ghost" data-trade-cancel="${esc(m.id)}">↩ Cancel &amp; Reclaim</button>` : ''}
+      </div>`).join('');
+
+    const emptyMsg = (!oakHtml && !incomingRows && user)
+      ? '<div class="empty">No pending gifts or trade offers right now — switch to <b>🎁 Send Wrapped Gift</b> above to surprise a family member!</div>'
+      : '';
+
+    return `
+      ${oakHtml}
+      ${signInHint}
+      ${incomingRows}
+      ${emptyMsg}
+      ${outgoingRows ? `<div style="margin-top:14px"><b style="font-size:13px">📤 Your Sent Offline Trade Offers</b><div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">${outgoingRows}</div></div>` : ''}
+    `;
+  }
+
+  function estimatePackGiftCost(setObj) {
+    if (!setObj) return 5;
+    if (S.prep && S.prep.set?.id === setObj.id) return effectivePackCost(S.prep);
+    if (S.modes.prep && S.modes.prep.set?.id === setObj.id) return effectivePackCost(S.modes.prep);
+    let base = P.suggestPackCost ? P.suggestPackCost(setObj) : 5;
+    const fd = getFlashDeal();
+    let bestDisc = fd.discountSet?.id === setObj.id ? fd.discountPct : 0;
+    const dip = isSetInDip(setObj);
+    if (dip && dip.pct > bestDisc) bestDisc = dip.pct;
+    if (bestDisc > 0) base = +(Math.round(base * (1 - bestDisc / 100) * 2) / 2).toFixed(2);
+    return Math.max(2, base);
+  }
+
+  function renderMailSendGiftTabHTML(user) {
+    if (!user) {
+      return `<div class="empty">Sign in with Google first to send wrapped Booster Packs, Graded Slabs, or Sealed Boxes to family &amp; friends!<div style="margin-top:10px"><button type="button" class="btn primary small" id="mailSignInNowBtn">Sign in with Google</button></div></div>`;
+    }
+    const trainers = mailState.trainers || [];
+    if (!trainers.length) {
+      return `<div class="empty">No other signed-in trainers are in the Family Directory yet! Once a family member signs in with Google (or tap <b>🎁</b> on any trainer on the <b>Ranks</b> Leaderboard), they'll appear right here!</div>`;
+    }
+    if (!trainers.some((t) => t.uid === mailState.recipientUid)) {
+      mailState.recipientUid = trainers[0].uid;
+    }
+    const wraps = P.GIFT_WRAPS || [];
+    const binder = load('ppb_binder', {});
+    const lockedSet = getLockedSet();
+    const unlockedCards = Object.values(binder)
+      .filter((e) => e && !lockedSet.has(e.id))
+      .sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+    const sealedList = getSealedVault();
+
+    if (mailState.giftType === 'binder_card' && (!mailState.giftCardKey || !binder[mailState.giftCardKey] || lockedSet.has(mailState.giftCardKey))) {
+      mailState.giftCardKey = unlockedCards[0]?.id || '';
+    }
+    const selectedSet = S.sets.find((s) => s.id === mailState.giftSetId) || S.sets.find((s) => s.id === 'sv3pt5') || S.sets[0];
+    if (selectedSet) mailState.giftSetId = selectedSet.id;
+    const packGiftPrice = estimatePackGiftCost(selectedSet);
+
+    let payloadPickerHtml = '';
+    if (mailState.giftType === 'booster_pack') {
+      const setOpts = S.sets.map((s) => {
+        const dip = isSetInDip(s);
+        const c = estimatePackGiftCost(s);
+        return `<option value="${esc(s.id)}" ${s.id === mailState.giftSetId ? 'selected' : ''}>${esc(s.name)} — ${money(c)}${dip ? ` (📉 -${dip.pct}% DIP!)` : ''}</option>`;
+      }).join('');
+      const packImg = selectedSet && P.realPackArtUrl ? P.realPackArtUrl(selectedSet.id, 0) : '';
+      payloadPickerHtml = `
+        <div class="mail-pack-pick">
+          ${packImg ? `<img src="${esc(img(packImg))}" alt="" class="mail-pack-thumb" onerror="this.remove()">` : ''}
+          <div style="flex:1;min-width:0">
+            <label class="muted small" for="mailGiftSetSel">Choose Booster Pack to Buy &amp; Gift-Wrap (Bankroll: <b>${money(getBankroll())}</b>)</label>
+            <select id="mailGiftSetSel" style="width:100%;margin-top:4px">${setOpts}</select>
+            <div class="muted small" style="margin-top:5px">Recipient gets to tear open the foil wrapper &amp; flip all 10 cards live into their Binder!</div>
+          </div>
+        </div>`;
+    } else if (mailState.giftType === 'binder_card') {
+      payloadPickerHtml = unlockedCards.length
+        ? `<div class="mail-card-grid">
+            ${unlockedCards.slice(0, 36).map((e) => {
+              const sm = slabMeta(e);
+              const on = mailState.giftCardKey === e.id;
+              return `<button type="button" class="mail-pick-card ${on ? 'on' : ''}" data-gift-card="${esc(e.id)}">
+                <img src="${esc(hdImg(e.large || e.img, e.img))}" alt="${esc(e.name)}" loading="lazy">
+                <div class="mpc-name">${sm ? `<span style="color:var(--yellow)">${esc(sm.grader)} ${esc(sm.disp)}</span> ` : ''}${esc(e.name)}</div>
+                <div class="mpc-val">${money(e.price)}${e.qty > 1 ? ` · ×${e.qty}` : ''}</div>
+              </button>`;
+            }).join('')}
+          </div>`
+        : `<div class="empty">No unlocked cards in your Binder yet (🔒 Locked cards are hidden for safety).</div>`;
+    } else {
+      payloadPickerHtml = sealedList.length
+        ? `<div class="mail-card-grid">
+            ${sealedList.map((it, idx) => {
+              const on = mailState.giftSealedIdx === idx;
+              const lbl = it.kind === 'box' ? '36-Pk Box' : it.kind === 'bundle' ? '6-Pk Bundle' : 'Sealed Pack';
+              return `<button type="button" class="mail-pick-card ${on ? 'on' : ''}" data-gift-sealed="${idx}">
+                <div class="mpc-name">💼 ${esc(it.setName)}</div>
+                <div class="muted" style="font-size:10.5px">${lbl}</div>
+                <div class="mpc-val">${money(it.basePrice || it.paid || 0)}</div>
+              </button>`;
+            }).join('')}
+          </div>`
+        : `<div class="empty">Your Sealed Vault is empty — buy sealed boxes or packs in <b>Shop → 💼 Sealed Vault</b> or send a Booster Pack above!</div>`;
+    }
+
+    const canSend = (mailState.giftType === 'booster_pack' && getBankroll() >= packGiftPrice)
+      || (mailState.giftType === 'binder_card' && !!mailState.giftCardKey)
+      || (mailState.giftType === 'sealed_item' && sealedList[mailState.giftSealedIdx]);
+
+    return `
+      <div class="mail-form">
+        <div class="mail-row-2">
+          <div>
+            <label class="muted small" for="mailRecipientSel">1. Send To Trainer</label>
+            <select id="mailRecipientSel" style="width:100%;margin-top:4px">
+              ${trainers.map((t) => `<option value="${esc(t.uid)}" ${t.uid === mailState.recipientUid ? 'selected' : ''}>${esc(t.name)}${t.level ? ` (Lv.${t.level})` : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="muted small">2. Pick Gift Wrap Ribbon</label>
+            <div class="mail-wrap-chips" style="margin-top:4px">
+              ${wraps.map((w) => `<button type="button" class="mail-wrap-chip ${mailState.wrapTheme === w.id ? 'on' : ''}" data-gift-wrap="${esc(w.id)}" style="--gw-grad:${w.grad}">${w.emoji} ${esc(w.name.split(' ')[0])}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="muted small">3. What Are You Wrapping?</label>
+          <div class="seg" style="margin-top:4px">
+            <button type="button" data-gift-type="booster_pack" class="${mailState.giftType === 'booster_pack' ? 'on' : ''}">🃏 Booster Pack (${money(packGiftPrice)})</button>
+            <button type="button" data-gift-type="binder_card" class="${mailState.giftType === 'binder_card' ? 'on' : ''}">🏆 Card / Slab (${unlockedCards.length})</button>
+            <button type="button" data-gift-type="sealed_item" class="${mailState.giftType === 'sealed_item' ? 'on' : ''}">💼 Sealed Vault (${sealedList.length})</button>
+          </div>
+        </div>
+
+        ${payloadPickerHtml}
+
+        <div class="mail-send-foot">
+          <input id="mailGiftNoteInput" type="text" maxlength="140" placeholder="Write a gift tag note (e.g. Hope you pull a Charizard!! 🔥)" value="${esc(mailState.giftNote)}" />
+          <button type="button" class="btn primary" id="mailSendGiftSubmitBtn" ${!canSend ? 'disabled' : ''}>🎁 Wrap &amp; Send Gift!</button>
+        </div>
+      </div>`;
+  }
+
+  function renderMailOfflineTradeTabHTML(user) {
+    if (!user) {
+      return `<div class="empty">Sign in with Google first to propose Offline Trades against family &amp; friends' Trophy Showcases!<div style="margin-top:10px"><button type="button" class="btn primary small" id="mailSignInNowBtn">Sign in with Google</button></div></div>`;
+    }
+    const trainers = mailState.trainers || [];
+    if (!trainers.length) {
+      return `<div class="empty">No other trainers registered in the Family Directory yet — once a family member signs in, their Trophy Showcase cards appear here for Offline Trading!</div>`;
+    }
+    if (!trainers.some((t) => t.uid === mailState.recipientUid)) {
+      mailState.recipientUid = trainers[0].uid;
+    }
+    const targetTrainer = trainers.find((t) => t.uid === mailState.recipientUid) || trainers[0];
+    const showcase = Array.isArray(targetTrainer?.showcase) ? targetTrainer.showcase : [];
+    if (mailState.tradeTargetIdx >= showcase.length) mailState.tradeTargetIdx = 0;
+
+    const binder = load('ppb_binder', {});
+    const lockedSet = getLockedSet();
+    for (const k of [...mailState.tradeOfferKeys]) {
+      if (!binder[k] || lockedSet.has(k)) mailState.tradeOfferKeys.delete(k);
+    }
+    const unlockedCards = Object.values(binder)
+      .filter((e) => e && !lockedSet.has(e.id))
+      .sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+
+    const offerVal = [...mailState.tradeOfferKeys].reduce((a, k) => a + (Number(binder[k]?.price) || 0), 0) + (Number(mailState.tradeCash) || 0);
+    const reqCard = showcase[mailState.tradeTargetIdx] || null;
+    const canPropose = !!reqCard
+      && (mailState.tradeOfferKeys.size > 0 || mailState.tradeCash > 0)
+      && mailState.tradeCash <= getBankroll();
+
+    return `
+      <div class="mail-form">
+        <div>
+          <label class="muted small" for="mailTradeRecipientSel">1. Choose Trainer &amp; Pick a Card from Their Trophy Showcase</label>
+          <select id="mailTradeRecipientSel" style="width:100%;margin-top:4px">
+            ${trainers.map((t) => `<option value="${esc(t.uid)}" ${t.uid === mailState.recipientUid ? 'selected' : ''}>${esc(t.name)} (${(t.showcase || []).length} Showcase cards)</option>`).join('')}
+          </select>
+        </div>
+
+        ${showcase.length ? `<div class="mail-card-grid">
+          ${showcase.map((c, idx) => `
+            <button type="button" class="mail-pick-card ${mailState.tradeTargetIdx === idx ? 'on' : ''}" data-trade-target="${idx}">
+              ${c.img ? `<img src="${esc(img(c.img))}" alt="${esc(c.name)}" loading="lazy">` : ''}
+              <div class="mpc-name">${c.gradeLabel ? `<span style="color:var(--yellow)">${esc(c.gradeLabel)}</span> ` : ''}${esc(c.name)}</div>
+              <div class="mpc-val">${money(c.price || 0)}</div>
+            </button>`).join('')}
+        </div>` : `<div class="empty">${esc(targetTrainer.name)} hasn't pinned cards to their Trophy Showcase yet! Send them a Wrapped Gift instead while they rip packs.</div>`}
+
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <label class="muted small">2. Pick 1–3 Unlocked Cards from Your Binder to Offer (${mailState.tradeOfferKeys.size}/3)</label>
+            <span class="small" style="font-weight:800;color:var(--yellow)">Your Offer Value: ${money(offerVal)}${reqCard ? ` vs Their ${money(reqCard.price || 0)}` : ''}</span>
+          </div>
+          ${unlockedCards.length ? `<div class="mail-card-grid" style="margin-top:5px">
+            ${unlockedCards.slice(0, 36).map((e) => {
+              const sm = slabMeta(e);
+              const on = mailState.tradeOfferKeys.has(e.id);
+              return `<button type="button" class="mail-pick-card ${on ? 'on' : ''}" data-trade-offer-card="${esc(e.id)}">
+                <img src="${esc(hdImg(e.large || e.img, e.img))}" alt="${esc(e.name)}" loading="lazy">
+                <div class="mpc-name">${sm ? `<span style="color:var(--yellow)">${esc(sm.grader)} ${esc(sm.disp)}</span> ` : ''}${esc(e.name)}</div>
+                <div class="mpc-val">${money(e.price)}</div>
+              </button>`;
+            }).join('')}
+          </div>` : `<div class="empty" style="margin-top:5px">No unlocked Binder cards available to offer.</div>`}
+        </div>
+
+        <div class="mail-send-foot">
+          <label class="ms-price-input-wrap" title="Optional cash sweetener from your bankroll">
+            <span>+$ Cash</span>
+            <input id="mailTradeCashInput" type="number" min="0" max="${Math.floor(getBankroll())}" step="1" value="${mailState.tradeCash || 0}" />
+          </label>
+          <input id="mailTradeNoteInput" type="text" maxlength="140" placeholder="Optional trade note (e.g. Need this for my Master Set!)" value="${esc(mailState.tradeNote)}" style="flex:1;min-width:160px" />
+          <button type="button" class="btn primary" id="mailSendTradeSubmitBtn" ${!canPropose ? 'disabled' : ''}>🤝 Send Offline Trade</button>
+        </div>
+      </div>`;
+  }
+
+  function bindMailModalEvents(body, user) {
+    $('#mailSignInNowBtn')?.addEventListener('click', () => {
+      $('#mailModal')?.classList.add('hidden');
+      window.PokeCloud?.signIn?.();
+    });
+
+    $('#unwrapOakGiftBtn')?.addEventListener('click', async () => {
+      if (!hasOakCarePackage()) return;
+      save('ppb_oak_gift_v1', 1);
+      refreshMailBadge();
+      await unwrapAndRipGiftPack('sv3pt5', 'Prof. Oak');
+    });
+
+    body.querySelectorAll('[data-claim-mail]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!user) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/mail/claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid: user.uid, mailId: btn.dataset.claimMail }),
+          }).then((r) => r.json());
+          if (!res.ok) throw new Error(res.error || 'Claim failed');
+          const it = res.item;
+          if (it.kind === 'gift') {
+            if (it.giftType === 'booster_pack') {
+              await refreshMailBadge();
+              await unwrapAndRipGiftPack(it.payload?.setId || 'sv3pt5', it.fromName || 'Family');
+              return;
+            }
+            if (it.giftType === 'binder_card' && it.payload?.card) {
+              mergeMailCardsIntoBinder([it.payload.card]);
+              Confetti.burst(110);
+              SFX.hit('ultra', it.payload.card.price || 20);
+              showToast(`🎁 Unwrapped ${it.payload.card.name} (${money(it.payload.card.price || 0)}) from ${it.fromName}! Added to Binder!`, 'win');
+            } else if (it.giftType === 'sealed_item' && it.payload?.sealed) {
+              const vault = getSealedVault();
+              vault.unshift({ ...it.payload.sealed, boughtAt: Date.now() });
+              save('ppb_sealed_vault', vault);
+              updateBinderBadge();
+              Confetti.burst(95);
+              SFX.cash();
+              showToast(`💼 Unwrapped Sealed ${it.payload.sealed.setName} from ${it.fromName}! Added to Sealed Vault!`, 'win');
+            }
+          } else {
+            const cards = it.payload?.cards || [];
+            const cash = Number(it.payload?.cash) || 0;
+            if (cards.length) mergeMailCardsIntoBinder(cards);
+            if (cash > 0) addBankroll(cash);
+            Confetti.burst(90);
+            SFX.cash();
+            showToast(`📦 Claimed ${cards.length ? cards.map((c) => c.name).join(', ') : ''}${cash > 0 ? ` + ${money(cash)}` : ''}!`, 'win');
+          }
+          await openMailModal('inbox');
+        } catch (e) {
+          btn.disabled = false;
+          showToast(e.message || 'Could not claim parcel', 'warn');
+        }
+      };
+    });
+
+    body.querySelectorAll('[data-trade-accept]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!user) return;
+        const offer = (mailState.incoming || []).find((m) => m.id === btn.dataset.tradeAccept);
+        if (!offer) return;
+        const binder = load('ppb_binder', {});
+        const lockedSet = getLockedSet();
+        const matchKey = matchBinderKeyForRequest(offer.requestedCard, binder, lockedSet);
+        if (!matchKey || !binder[matchKey]) {
+          showToast('You need an unlocked copy of that card in your Binder to accept!', 'warn');
+          return;
+        }
+        btn.disabled = true;
+        const fulfilledCopy = { ...binder[matchKey], qty: 1 };
+        try {
+          const res = await fetch('/api/mail/trade-respond', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid: user.uid, mailId: offer.id, action: 'accept', fulfilledCard: fulfilledCopy }),
+          }).then((r) => r.json());
+          if (!res.ok) throw new Error(res.error || 'Trade failed');
+
+          if ((binder[matchKey].qty || 1) > 1) {
+            binder[matchKey].qty -= 1;
+            markBinderDirty(matchKey);
+          } else {
+            delete binder[matchKey];
+            markBinderDeleted(matchKey);
+          }
+          save('ppb_binder', binder);
+          if (res.receiveCards?.length) mergeMailCardsIntoBinder(res.receiveCards);
+          if (res.receiveCash > 0) addBankroll(res.receiveCash);
+          updateBinderBadge();
+          scheduleCloudSync();
+          Confetti.burst(105);
+          SFX.cash();
+          showToast(`🤝 Trade Accepted with ${offer.fromName}!`, 'win');
+          await openMailModal('inbox');
+        } catch (e) {
+          btn.disabled = false;
+          showToast(e.message || 'Could not accept trade', 'warn');
+        }
+      };
+    });
+
+    body.querySelectorAll('[data-trade-decline]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!user) return;
+        btn.disabled = true;
+        try {
+          await fetch('/api/mail/trade-respond', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid: user.uid, mailId: btn.dataset.tradeDecline, action: 'decline' }),
+          });
+          showToast('Trade declined — sender\'s items returned.', 'info');
+          await openMailModal('inbox');
+        } catch {
+          btn.disabled = false;
+        }
+      };
+    });
+
+    body.querySelectorAll('[data-trade-cancel]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!user) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/mail/trade-respond', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid: user.uid, mailId: btn.dataset.tradeCancel, action: 'cancel' }),
+          }).then((r) => r.json());
+          if (!res.ok) throw new Error(res.error || 'Could not cancel');
+          if (res.refundCards?.length) mergeMailCardsIntoBinder(res.refundCards);
+          if (res.refundCash > 0) addBankroll(res.refundCash);
+          showToast('↩ Trade offer cancelled & items returned to your Binder!', 'info');
+          await openMailModal('inbox');
+        } catch (e) {
+          btn.disabled = false;
+          showToast(e.message || 'Cancel failed', 'warn');
+        }
+      };
+    });
+
+    // Send Gift tab controls
+    $('#mailRecipientSel')?.addEventListener('change', (e) => {
+      mailState.recipientUid = e.target.value;
+    });
+    body.querySelectorAll('[data-gift-wrap]').forEach((btn) => {
+      btn.onclick = () => {
+        mailState.wrapTheme = btn.dataset.giftWrap;
+        renderMailModalUI();
+      };
+    });
+    body.querySelectorAll('[data-gift-type]').forEach((btn) => {
+      btn.onclick = () => {
+        mailState.giftType = btn.dataset.giftType;
+        renderMailModalUI();
+      };
+    });
+    $('#mailGiftSetSel')?.addEventListener('change', (e) => {
+      mailState.giftSetId = e.target.value;
+      renderMailModalUI();
+    });
+    body.querySelectorAll('[data-gift-card]').forEach((btn) => {
+      btn.onclick = () => {
+        mailState.giftCardKey = btn.dataset.giftCard;
+        renderMailModalUI();
+      };
+    });
+    body.querySelectorAll('[data-gift-sealed]').forEach((btn) => {
+      btn.onclick = () => {
+        mailState.giftSealedIdx = Number(btn.dataset.giftSealed) || 0;
+        renderMailModalUI();
+      };
+    });
+    $('#mailGiftNoteInput')?.addEventListener('input', (e) => {
+      mailState.giftNote = e.target.value;
+    });
+    $('#mailSendGiftSubmitBtn')?.addEventListener('click', async () => {
+      if (!user) return;
+      const target = (mailState.trainers || []).find((t) => t.uid === mailState.recipientUid);
+      if (!target) return;
+      const btn = $('#mailSendGiftSubmitBtn');
+      if (btn) btn.disabled = true;
+
+      const reqBody = {
+        fromUid: user.uid,
+        fromName: ($('#playerName')?.value || '').trim() || user.displayName || 'Trainer',
+        toUid: target.uid,
+        toName: target.name || 'Trainer',
+        giftType: mailState.giftType,
+        wrapTheme: mailState.wrapTheme,
+        note: ($('#mailGiftNoteInput')?.value || '').trim(),
+      };
+
+      const binder = load('ppb_binder', {});
+      const vault = getSealedVault();
+      let packCostToDeduct = 0;
+
+      if (mailState.giftType === 'booster_pack') {
+        const setObj = S.sets.find((s) => s.id === mailState.giftSetId) || S.sets[0];
+        packCostToDeduct = estimatePackGiftCost(setObj);
+        if (getBankroll() < packCostToDeduct) {
+          showToast(`Need ${money(packCostToDeduct)} to buy & wrap this pack!`, 'warn');
+          if (btn) btn.disabled = false;
+          return;
+        }
+        reqBody.setId = setObj.id;
+        reqBody.setName = setObj.name;
+        reqBody.packCost = packCostToDeduct;
+      } else if (mailState.giftType === 'binder_card') {
+        const entry = binder[mailState.giftCardKey];
+        if (!entry || isCardLocked(mailState.giftCardKey)) {
+          showToast('Pick an unlocked Binder card to gift!', 'warn');
+          if (btn) btn.disabled = false;
+          return;
+        }
+        const sm = slabMeta(entry);
+        reqBody.card = { ...entry, gradeLabel: entry.gradeLabel || sm?.fullLabel || '', qty: 1 };
+      } else if (mailState.giftType === 'sealed_item') {
+        const item = vault[mailState.giftSealedIdx];
+        if (!item) {
+          showToast('Pick a Sealed Vault item to gift!', 'warn');
+          if (btn) btn.disabled = false;
+          return;
+        }
+        reqBody.sealed = item;
+      }
+
+      try {
+        const res = await fetch('/api/mail/gift', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(reqBody),
+        }).then((r) => r.json());
+        if (!res.ok) throw new Error(res.error || 'Could not send gift');
+
+        if (mailState.giftType === 'booster_pack') {
+          addBankroll(-packCostToDeduct);
+        } else if (mailState.giftType === 'binder_card') {
+          const k = mailState.giftCardKey;
+          if ((binder[k].qty || 1) > 1) {
+            binder[k].qty -= 1;
+            markBinderDirty(k);
+          } else {
+            delete binder[k];
+            markBinderDeleted(k);
+          }
+          save('ppb_binder', binder);
+          mailState.giftCardKey = '';
+          updateBinderBadge();
+        } else if (mailState.giftType === 'sealed_item') {
+          vault.splice(mailState.giftSealedIdx, 1);
+          save('ppb_sealed_vault', vault);
+          mailState.giftSealedIdx = 0;
+          updateBinderBadge();
+        }
+        mailState.giftNote = '';
+        scheduleCloudSync();
+        Confetti.burst(85);
+        SFX.cash();
+        showToast(`🎁 Wrapped & sent gift to ${target.name}!`, 'win');
+        renderMailModalUI();
+      } catch (e) {
+        if (btn) btn.disabled = false;
+        showToast(e.message || 'Gift failed', 'warn');
+      }
+    });
+
+    // Offline Trade tab controls
+    $('#mailTradeRecipientSel')?.addEventListener('change', (e) => {
+      mailState.recipientUid = e.target.value;
+      mailState.tradeTargetIdx = 0;
+      renderMailModalUI();
+    });
+    body.querySelectorAll('[data-trade-target]').forEach((btn) => {
+      btn.onclick = () => {
+        mailState.tradeTargetIdx = Number(btn.dataset.tradeTarget) || 0;
+        renderMailModalUI();
+      };
+    });
+    body.querySelectorAll('[data-trade-offer-card]').forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.tradeOfferCard;
+        if (mailState.tradeOfferKeys.has(k)) mailState.tradeOfferKeys.delete(k);
+        else if (mailState.tradeOfferKeys.size < 3) mailState.tradeOfferKeys.add(k);
+        else showToast('Max 3 cards per Offline Trade offer!', 'info');
+        renderMailModalUI();
+      };
+    });
+    $('#mailTradeCashInput')?.addEventListener('input', (e) => {
+      mailState.tradeCash = Math.max(0, Math.min(2500, Number(e.target.value) || 0));
+    });
+    $('#mailTradeNoteInput')?.addEventListener('input', (e) => {
+      mailState.tradeNote = e.target.value;
+    });
+    $('#mailSendTradeSubmitBtn')?.addEventListener('click', async () => {
+      if (!user) return;
+      const target = (mailState.trainers || []).find((t) => t.uid === mailState.recipientUid);
+      const reqCard = target?.showcase?.[mailState.tradeTargetIdx];
+      if (!target || !reqCard) return;
+      const cash = Math.max(0, Math.min(2500, Number($('#mailTradeCashInput')?.value) || 0));
+      if (cash > getBankroll()) {
+        showToast('Not enough bankroll for that cash sweetener!', 'warn');
+        return;
+      }
+      const binder = load('ppb_binder', {});
+      const offerKeys = [...mailState.tradeOfferKeys].filter((k) => binder[k] && !isCardLocked(k));
+      if (!offerKeys.length && cash <= 0) {
+        showToast('Select at least 1 card or cash to offer!', 'warn');
+        return;
+      }
+      const offeredCards = offerKeys.map((k) => {
+        const e = binder[k];
+        const sm = slabMeta(e);
+        return { ...e, gradeLabel: e.gradeLabel || sm?.fullLabel || '', qty: 1 };
+      });
+      const btn = $('#mailSendTradeSubmitBtn');
+      if (btn) btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/mail/trade-offer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fromUid: user.uid,
+            fromName: ($('#playerName')?.value || '').trim() || user.displayName || 'Trainer',
+            toUid: target.uid,
+            toName: target.name || 'Trainer',
+            offeredCards,
+            offeredCash: cash,
+            requestedCard: reqCard,
+            note: ($('#mailTradeNoteInput')?.value || '').trim(),
+          }),
+        }).then((r) => r.json());
+        if (!res.ok) throw new Error(res.error || 'Could not send trade offer');
+
+        for (const k of offerKeys) {
+          if ((binder[k].qty || 1) > 1) {
+            binder[k].qty -= 1;
+            markBinderDirty(k);
+          } else {
+            delete binder[k];
+            markBinderDeleted(k);
+          }
+        }
+        save('ppb_binder', binder);
+        if (cash > 0) addBankroll(-cash);
+        mailState.tradeOfferKeys.clear();
+        mailState.tradeCash = 0;
+        mailState.tradeNote = '';
+        updateBinderBadge();
+        scheduleCloudSync();
+        SFX.cash();
+        showToast(`🤝 Offline Trade Offer sent to ${target.name}!`, 'win');
+        await openMailModal('inbox');
+      } catch (e) {
+        if (btn) btn.disabled = false;
+        showToast(e.message || 'Trade offer failed', 'warn');
+      }
+    });
   }
 
   init();

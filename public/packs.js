@@ -1270,18 +1270,23 @@
     const phase1 = ((h >>> 0) % 628) / 100;
     const phase2 = (((h >>> 8) & 0xffff) % 628) / 100;
     const wave = Math.sin(slot * 0.55 + phase1) * 0.14 + Math.cos(slot * 1.15 + phase2) * 0.08 + 0.07;
-    // Occasional hype spike (+12%..+18%) on one rotating set per window!
     const hypeHash = Math.abs(Math.imul(slot ^ h, 2654435761)) % 100;
     const spike = hypeHash < 12 ? 0.14 : 0;
-    const pct = Math.max(-0.12, Math.min(0.35, wave + spike));
+    const mv = typeof currentMarketMovers === 'function' ? currentMarketMovers(now) : null;
+    const inBoom = mv && isSetInMarketEvent({ id: idStr }, mv.boom);
+    const inDip = !inBoom && mv && isSetInMarketEvent({ id: idStr }, mv.dip);
+    const macroAdj = inBoom ? (mv.boom.pct / 100) : inDip ? -(mv.dip.pct / 220) : 0;
+    const pct = Math.max(-0.22, Math.min(0.68, wave + spike + macroAdj));
     const currentPrice = +(Math.max(1, Number(basePrice || 5) * (1 + pct))).toFixed(2);
     const endsAt = (slot + 1) * WINDOW_MS;
     return {
       slot,
       pct: +(pct * 100).toFixed(1),
       currentPrice,
-      hot: pct >= 0.18,
-      dip: pct <= -0.05,
+      hot: inBoom || pct >= 0.18,
+      dip: inDip || pct <= -0.05,
+      boomTitle: inBoom ? mv.boom.short : '',
+      dipTitle: inDip ? mv.dip.short : '',
       msLeft: Math.max(0, endsAt - now),
     };
   }
@@ -1698,13 +1703,93 @@
     return 'wotc';
   }
 
+  // 📈 Dynamic TCG "Market Movers" (Synchronized 20-Min Global Bull Booms, Reprint Dips & Slab Waves!)
+  const MARKET_BOOMS = [
+    { id: 'eevee_boom', emoji: '🌙', short: 'Eeveelution Craze', pct: 38, sampleSet: 'swsh7', setIds: ['swsh7', 'sv8pt5', 'xy9'], setNames: ['Evolving Skies', 'Prismatic Evolutions', 'BREAKpoint'], headline: 'Eeveelution Alt-Art Buyout! Evolving Skies & Prismatic hits +38% sell & sealed value!' },
+    { id: 'wotc_boom', emoji: '🏛️', short: 'WOTC Vintage Surge', pct: 40, sampleSet: 'base1', eraId: 'wotc', setIds: ['base1', 'base2', 'base3', 'base5', 'gym1', 'gym2', 'neo1', 'neo4', 'base6'], setNames: ['Base', 'Jungle', 'Fossil', 'Team Rocket', 'Legendary Collection'], headline: '1999–2002 WOTC Vintage Rally! Classic WOTC cards, slabs & boxes +40%!' },
+    { id: 'kanto_151', emoji: '🔥', short: 'Kanto 151 & Rivals Boom', pct: 35, sampleSet: 'sv3pt5', setIds: ['sv3pt5', 'sv10', 'xy12'], setNames: ['151', 'Destined Rivals', 'Evolutions'], headline: 'Kanto Nostalgia Spike! 151, Destined Rivals & XY Evolutions +35%!' },
+    { id: 'ecard_crystal', emoji: '💎', short: 'Skyridge Crystal Grail Boom', pct: 44, sampleSet: 'ecard3', eraId: 'ecard', setIds: ['ecard1', 'ecard2', 'ecard3'], setNames: ['Expedition Base Set', 'Aquapolis', 'Skyridge'], headline: 'Crystal Type Auction Record! Skyridge, Aquapolis & Expedition +44%!' },
+    { id: 'gallery_spike', emoji: '👑', short: 'Trainer Gallery Boom', pct: 35, sampleSet: 'swsh12pt5', setIds: ['swsh12pt5', 'swsh11', 'swsh12', 'swsh9', 'swsh10'], setNames: ['Crown Zenith', 'Lost Origin', 'Silver Tempest', 'Brilliant Stars', 'Astral Radiance'], headline: 'Galarian & Trainer Gallery Frenzy! Crown Zenith, Lost Origin & Silver Tempest +35%!' },
+    { id: 'mega_wave', emoji: '🐉', short: 'Mega Evolution Hype', pct: 34, sampleSet: 'me1', eraId: 'mega', setIds: ['me1', 'me2', 'me3', 'me4', 'me5', 'me55', 'me6'], setNames: ['Mega Evolution', 'Phantasmal Flames', 'Delta Reign'], headline: 'Mega Evolution Collector Wave! All Mega Evolution era hits & sealed +34%!' },
+    { id: 'tagteam_sm', emoji: '☀️', short: 'Sun & Moon Grail Rally', pct: 36, sampleSet: 'sm115', eraId: 'sm', setIds: ['sm9', 'sm10', 'sm115', 'sm12'], setNames: ['Team Up', 'Unbroken Bonds', 'Hidden Fates', 'Cosmic Eclipse'], headline: 'Tag Team & Shiny Vault Surge! Sun & Moon era cards, slabs & boxes +36%!' },
+  ];
+
+  const MARKET_DIPS = [
+    { id: 'sv_restock', emoji: '📦', short: 'SV Warehouse Restock', pct: 28, sampleSet: 'sv8', setIds: ['sv1', 'sv2', 'sv3', 'sv4', 'sv6', 'sv7', 'sv8'], setNames: ['Scarlet & Violet', 'Paldea Evolved', 'Obsidian Flames', 'Paradox Rift', 'Twilight Masquerade', 'Stellar Crown', 'Surging Sparks'], headline: 'Distributor Pallet Drop! Surging Sparks, Stellar Crown & Paldea packs/boxes 28% OFF!' },
+    { id: 'swsh_reprint', emoji: '❄️', short: 'SWSH Reprint Dip', pct: 26, sampleSet: 'swsh8', setIds: ['swsh1', 'swsh3', 'swsh4', 'swsh5', 'swsh6', 'swsh8'], setNames: ['Sword & Shield', 'Darkness Ablaze', 'Vivid Voltage', 'Battle Styles', 'Chilling Reign', 'Fusion Strike'], headline: 'Vault Reprint Clearance! Fusion Strike, Chilling Reign & Vivid Voltage 26% OFF!' },
+    { id: 'xy_bw_vault', emoji: '🧬', short: 'BW & XY Vault Find', pct: 25, sampleSet: 'xy2', setIds: ['xy1', 'xy2', 'xy3', 'xy4', 'xy7', 'xy11', 'bw8', 'bw9', 'bw11'], setNames: ['XY', 'Flashfire', 'Furious Fists', 'Phantom Forces', 'Ancient Origins', 'Steam Siege', 'Plasma Storm', 'Plasma Freeze', 'Legendary Treasures'], headline: 'Lost Warehouse Case Find! Flashfire, Phantom Forces & Plasma Freeze 25% OFF!' },
+    { id: 'ex_dp_clearance', emoji: '⚡', short: 'Mid-Era Collector Dip', pct: 25, sampleSet: 'hgss4', eraId: 'dp_hgss', setIds: ['dp1', 'pl1', 'pl4', 'hgss1', 'hgss4', 'col1'], setNames: ['Diamond & Pearl', 'Platinum', 'Arceus', 'HeartGold & SoulSilver', 'HS—Triumphant', 'Call of Legends'], headline: 'Mid-Era Estate Lot! HeartGold SoulSilver, Platinum & Call of Legends 25% OFF!' },
+    { id: 'special_sets_dip', emoji: '✨', short: 'Holiday Tins Restock', pct: 30, sampleSet: 'sv4pt5', setIds: ['sv4pt5', 'sv6pt5', 'cel25', 'swsh45', 'pgo'], setNames: ['Paldean Fates', 'Shrouded Fable', 'Celebrations', 'Shining Fates', 'Pokémon GO'], headline: 'Holiday Tin Surplus! Paldean Fates, Celebrations & Shining Fates 30% OFF!' },
+  ];
+
+  const MARKET_SLAB_WAVES = [
+    { grader: 'PSA', emoji: '🟥', pct: 25, short: 'PSA Slab Rally', headline: 'PSA 10 Auction Fever: All PSA Graded Slabs cash out for +25%!' },
+    { grader: 'BGS', emoji: '🖤', pct: 25, short: 'Beckett Slab Rally', headline: 'Beckett Subgrade Mania: All BGS Graded Slabs cash out for +25%!' },
+    { grader: 'CGC', emoji: '✨', pct: 25, short: 'CGC Pristine Wave', headline: 'CGC Collector Surge: All CGC Graded Slabs cash out for +25%!' },
+    { grader: 'TAG', emoji: '🔬', pct: 25, short: 'TAG DIG Surge', headline: 'TAG Laser-Grade Boom: All TAG Graded Slabs cash out for +25%!' },
+  ];
+
+  function isSetInMarketEvent(setOrObj, ev) {
+    if (!ev || !setOrObj) return false;
+    const id = String(typeof setOrObj === 'object' ? (setOrObj.id || '') : setOrObj).toLowerCase();
+    const name = String(typeof setOrObj === 'object' ? (setOrObj.name || '') : setOrObj).toLowerCase();
+    if (id && Array.isArray(ev.setIds) && ev.setIds.some((x) => x.toLowerCase() === id)) return true;
+    if (name && Array.isArray(ev.setNames) && ev.setNames.some((x) => x.toLowerCase() === name)) return true;
+    if (ev.eraId && typeof setOrObj === 'object' && (setOrObj.id || setOrObj.series)) {
+      if (eraPassportIdOf(setOrObj) === ev.eraId) return true;
+    }
+    return false;
+  }
+
+  function currentMarketMovers(now = Date.now()) {
+    const WINDOW_MS = 20 * 60 * 1000;
+    const slot = Math.floor(now / WINDOW_MS);
+    const endsAt = (slot + 1) * WINDOW_MS;
+    const boomIdx = Math.abs(Math.imul(slot + 17, 2654435761)) % MARKET_BOOMS.length;
+    let dipIdx = Math.abs(Math.imul(slot + 53, 2246822519)) % MARKET_DIPS.length;
+    const boom = MARKET_BOOMS[boomIdx];
+    let dip = MARKET_DIPS[dipIdx];
+    // Guarantee Boom and Dip never overlap on the same era/set
+    if ((boom.eraId && dip.eraId && boom.eraId === dip.eraId)
+      || (dip.setIds || []).some((id) => (boom.setIds || []).includes(id))) {
+      dipIdx = (dipIdx + 1) % MARKET_DIPS.length;
+      dip = MARKET_DIPS[dipIdx];
+    }
+    const slabIdx = Math.abs(Math.imul(slot + 91, 3266489917)) % MARKET_SLAB_WAVES.length;
+    const slabWave = MARKET_SLAB_WAVES[slabIdx];
+    return {
+      slot,
+      endsAt,
+      msLeft: Math.max(0, endsAt - now),
+      boom,
+      dip,
+      slabWave,
+    };
+  }
+
+  // 📖 9-Pocket Stitched Leather Ring-Binder Cover Themes
+  const BINDER_SKINS = [
+    { id: 'crimson', name: 'Charizard Crimson', emoji: '🔥', leather: 'linear-gradient(145deg, #4b1019, #24070d 62%, #3a0b14)', stitch: '#ff9d5c', accent: '#ffcb05' },
+    { id: 'midnight', name: 'Umbreon Midnight', emoji: '🌙', leather: 'linear-gradient(145deg, #12182f, #070a17 64%, #161d3a)', stitch: '#ffd84a', accent: '#7ef9ff' },
+    { id: 'volt', name: 'Pikachu Volt Gold', emoji: '⚡', leather: 'linear-gradient(145deg, #4f3a08, #221803 62%, #3c2c06)', stitch: '#ffe875', accent: '#ffcb05' },
+    { id: 'wotc', name: 'WOTC Classic Blue', emoji: '🏛️', leather: 'linear-gradient(145deg, #102d64, #071636 62%, #0d2452)', stitch: '#7dc0ff', accent: '#ffe066' },
+  ];
+
+  // 🎁 Family Gift Wrap Styles
+  const GIFT_WRAPS = [
+    { id: 'gold', name: 'Holiday Gold Ribbon', emoji: '🎄', grad: 'linear-gradient(135deg, #8f6200, #ffd84a 48%, #b8222e)', border: '#fff0a6' },
+    { id: 'pikachu', name: 'Pikachu Volt Foil', emoji: '⚡', grad: 'linear-gradient(135deg, #283593, #ffcb05 55%, #f57f17)', border: '#ffe57f' },
+    { id: 'masterball', name: 'Master Ball Royal', emoji: '🔮', grad: 'linear-gradient(135deg, #2a0e5c, #8e2de2 52%, #ff6fd8)', border: '#f3b8ff' },
+    { id: 'charizard', name: 'Charizard Inferno', emoji: '🔥', grad: 'linear-gradient(135deg, #4a0d12, #e53935 50%, #ffb300)', border: '#ffd180' },
+  ];
+
   return {
     TIERS, TIER_LABEL, TIER_COLOR, CHAOS_SET_IDS, LADDER, GRADERS, GRADE_TABLE, ERA_META,
     CUP_TIERS, CUP_RIVALS, DAILY_QUEST_POOL, VAULT_TIERS, ACHIEVEMENTS, WHEEL_COST, WHEEL_SLICES, AUCTION_BIDDERS,
     MASTER_SET_MILESTONES, PACK_ART_URLS, BOOSTER_BOX_URLS, BOOSTER_BUNDLE_URLS, WEEKLY_SETS, PLAYMATS, CARD_SLEEVES,
-    ERA_PASSPORT_ERAS, ERA_PASSPORT_MILESTONES,
+    ERA_PASSPORT_ERAS, ERA_PASSPORT_MILESTONES, MARKET_BOOMS, MARKET_DIPS, MARKET_SLAB_WAVES, BINDER_SKINS, GIFT_WRAPS,
     tierOf, eraOfSet, eraPassportIdOf, packThemeOf, packArtsOf, realPackArtUrl, realBoosterBoxUrl, realBoosterBundleUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
     scorePulls, gradingFeeFor, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
-    currentFlashDeal, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
+    currentFlashDeal, currentMarketMovers, isSetInMarketEvent, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
   };
 });

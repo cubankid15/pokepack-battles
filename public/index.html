@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9.3" />
+  <link rel="stylesheet" href="style.css?v=9.4" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -44,6 +44,7 @@
 
         <div class="topbar-hud-right">
           <button id="dailyBtn" class="daily-btn" title="Free Daily Mystery Pack & Quests">🎁 Daily <span id="dailyDot" class="daily-dot hidden"></span></button>
+          <button id="mailBtn" class="icon-btn mail-icon-btn" title="Family Gift Drops &amp; Offline Trade Mailbox" aria-label="Family Gift Drops and Trade Mail">💌<span id="mailBadge" class="mail-badge hidden">0</span></button>
           <button id="helpBtn" class="icon-btn" title="How to Play &amp; Game Guide" aria-label="How to Play">❓</button>
           <button id="soundToggle" class="icon-btn" title="Toggle sound effects" aria-label="Toggle sound effects">🔊</button>
         </div>
@@ -73,13 +74,15 @@
   </div>
 
   <main>
-    <!-- Unified Compact Live Bar (Shop Flash Deals + Global Big Hits) -->
+    <!-- Unified Compact Live Bar (Shop Flash Deals + TCG Market Movers + Global Big Hits) -->
     <div id="liveBar" class="live-bar" data-mode="deals">
       <div class="live-bar-tabs">
         <button type="button" class="lb-tab on" data-lbm="deals">⚡ Deals</button>
+        <button type="button" class="lb-tab" data-lbm="market">📈 Market</button>
         <button type="button" class="lb-tab" data-lbm="hits"><span class="hit-ticker-dot"></span> Hits <span id="liveHitCount" class="lb-cnt"></span></button>
       </div>
       <div id="flashTicker" class="flash-ticker"></div>
+      <div id="marketTicker" class="flash-ticker hidden"></div>
       <div id="globalHitTicker" class="hit-ticker hidden" aria-live="polite"></div>
     </div>
 
@@ -834,6 +837,7 @@
               <option value="recent">Sort: Recent</option>
               <option value="name">Sort: Name</option>
             </select>
+            <button id="binder9PocketBtn" class="btn small" title="Flip through your cards in a stitched 3×3 (9-Pocket) leather collector ring binder!">📖 9-Pocket</button>
             <button id="binderShelfModeBtn" class="btn small" title="Switch between visual physical Set Binder Covers and Cards View">📚 Shelf</button>
             <button id="showMissingBtn" class="btn small" title="Show & buy unowned cards in the selected set for Master Set hunting">Show Missing &amp; Shop</button>
             <button id="selectModeBtn" class="btn small" title="Select multiple cards to Bulk-Sell under a price or Batch Grade up to 10 cards">☑️ Bulk Sell / Grade</button>
@@ -860,7 +864,10 @@
             <button data-rs="ranks" class="on">🏆 Global Ranks</button>
             <button data-rs="stats">📊 My Stats &amp; Pop Report</button>
           </div>
-          <button id="lbMyProfileBtn" class="btn small">🏆 My Profile</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="lbFamilyMailBtn" class="btn small primary">💌 Gifts &amp; Trade Mail</button>
+            <button id="lbMyProfileBtn" class="btn small">🏆 My Profile</button>
+          </div>
         </div>
 
         <div id="ranksPanel">
@@ -1062,12 +1069,41 @@
     <div class="modal-card profile-card">
       <div class="daily-modal-head" style="margin-bottom:10px">
         <h2 id="profileModalTitle" style="margin:0">🏆 Collector Showcase Profile</h2>
-        <div style="display:flex;gap:6px;align-items:center">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <button id="profileGiftBtn" class="btn small hidden" title="Send a wrapped Booster Pack/Slab Gift or propose an Offline Trade!">🎁 Gift / Trade</button>
           <button id="profileCopyLinkBtn" class="btn small primary">🔗 Copy Profile Link</button>
           <button id="profileCloseBtn" class="btn ghost small" aria-label="Close profile">✕</button>
         </div>
       </div>
       <div id="profileContent"></div>
+    </div>
+  </div>
+
+  <!-- 📈 Dynamic TCG Market Movers Terminal Modal -->
+  <div id="marketModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="marketModalTitle">
+    <div class="modal-card market-modal-card">
+      <div class="daily-modal-head" style="margin-bottom:8px">
+        <div>
+          <h2 id="marketModalTitle" style="margin:0">📈 TCG Market Movers — Buy the Dip / Sell the Boom</h2>
+          <div class="muted small">Global market headlines rotate every 20 minutes — buy discounted packs &amp; boxes during Dips and cash out cards, slabs &amp; sealed product during Booms!</div>
+        </div>
+        <button id="marketCloseBtn" class="btn ghost small" aria-label="Close market movers">✕</button>
+      </div>
+      <div id="marketModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 🎁 Family Gift Drops & Async Offline Trade Mailbox Modal -->
+  <div id="mailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mailModalTitle">
+    <div class="modal-card mail-modal-card">
+      <div class="daily-modal-head" style="margin-bottom:8px">
+        <div>
+          <h2 id="mailModalTitle" style="margin:0">💌 Family Gift Drops &amp; Offline Trade Mail</h2>
+          <div class="muted small">Unwrap mystery gift packs &amp; slabs, send wrapped presents to family, or propose offline trades anytime!</div>
+        </div>
+        <button id="mailCloseBtn" class="btn ghost small" aria-label="Close mailbox">✕</button>
+      </div>
+      <div id="mailModalBody"></div>
     </div>
   </div>
 
@@ -1146,8 +1182,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=9.3"></script>
-  <script type="module" src="cloud.js?v=9.3"></script>
-  <script src="app.js?v=9.3"></script>
+  <script src="packs.js?v=9.4"></script>
+  <script type="module" src="cloud.js?v=9.4"></script>
+  <script src="app.js?v=9.4"></script>
 </body>
 </html>
