@@ -6195,21 +6195,43 @@ body[data-sleeve="masterball"] .zoom-card-back-art {
 }
 
 @media (max-width: 859px) {
+  .live-bar {
+    padding: 6px 8px;
+    margin-bottom: 8px;
+  }
+  .flash-ticker .ft-items {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+    min-width: 0;
+  }
+  .flash-ticker .ft-items::-webkit-scrollbar {
+    display: none;
+  }
+  .flash-ticker .ft-chip {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
   .setup {
-    gap: 14px;
-    padding: 12px;
+    gap: 12px;
+    padding: 10px 12px;
   }
   .setup-left h1 {
-    font-size: 20px;
-    margin: 0 0 2px;
+    font-size: 18px;
+    margin: 0 0 6px;
   }
   .setup-left > p.muted {
-    font-size: 12px;
-    margin: 0 0 8px;
-    line-height: 1.3;
+    display: none;
   }
   .setup-left .field {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
+  }
+  .cost-bar {
+    padding: 6px 9px;
+    gap: 5px;
+    margin-bottom: 6px;
   }
   .setup-right {
     order: 2;
