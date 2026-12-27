@@ -840,12 +840,38 @@ function registerMailTrainer(body) {
   const showcase = Array.isArray(body?.showcase)
     ? body.showcase.slice(0, 6).map(sanitizeMailCard).filter(Boolean)
     : (prev.showcase || []);
+  const trophies = Array.isArray(body?.trophies)
+    ? [...new Set(body.trophies.map((t) => String(t || '').trim().slice(0, 60)).filter(Boolean))].slice(0, 12)
+    : (prev.trophies || []);
+  const badges = Array.isArray(body?.badges)
+    ? [...new Set(body.badges.map((b) => String(b || '').trim().slice(0, 32)).filter(Boolean))].slice(0, 12)
+    : (prev.badges || []);
+  const playmat = ALLOWED_PLAYMATS.has(body?.playmat) ? body.playmat : (prev.playmat || 'default');
+  const numOr = (v, fb, min, max, dec = 2) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fb;
+    return +Math.max(min, Math.min(max, n)).toFixed(dec);
+  };
   familyMailState.trainers[uid] = {
     uid,
     name: cleanName(body?.name || prev.name || 'Trainer', 'Trainer').slice(0, 36),
     photoURL: safeHttpUrl(body?.photoURL) || prev.photoURL || '',
     level: Math.max(1, Math.min(50, Math.floor(Number(body?.level || prev.level) || 1))),
+    rankName: String(body?.rankName ?? prev.rankName ?? 'Rookie Ripper').trim().slice(0, 40),
+    playmat,
+    title: body?.title !== undefined ? String(body.title || '').trim().slice(0, 48) : (prev.title || ''),
+    badges,
+    trophies,
     showcase,
+    netWorth: body?.netWorth !== undefined ? numOr(body.netWorth, prev.netWorth || 100, 0, 100000000, 2) : (prev.netWorth ?? null),
+    bestPullPrice: body?.bestPullPrice !== undefined ? numOr(body.bestPullPrice, prev.bestPullPrice || 0, 0, 1000000, 2) : (prev.bestPullPrice ?? null),
+    bestPullName: body?.bestPullName !== undefined ? String(body.bestPullName || '').trim().slice(0, 120) : (prev.bestPullName || ''),
+    bestPullImg: body?.bestPullImg !== undefined ? (safeHttpUrl(body.bestPullImg) || (String(body.bestPullImg || '').startsWith('/img/') ? String(body.bestPullImg).slice(0, 220) : '')) : (prev.bestPullImg || ''),
+    bestPullSet: body?.bestPullSet !== undefined ? String(body.bestPullSet || '').trim().slice(0, 120) : (prev.bestPullSet || ''),
+    luckPct: body?.luckPct !== undefined ? numOr(body.luckPct, prev.luckPct || 0, -100, 100000, 1) : (prev.luckPct ?? null),
+    wins: body?.wins !== undefined ? Math.floor(numOr(body.wins, prev.wins || 0, 0, 1000000, 0)) : (prev.wins ?? null),
+    battles: body?.battles !== undefined ? Math.floor(numOr(body.battles, prev.battles || 0, 0, 1000000, 0)) : (prev.battles ?? null),
+    bestStreak: body?.bestStreak !== undefined ? Math.floor(numOr(body.bestStreak, prev.bestStreak || 0, 0, 100000, 0)) : (prev.bestStreak ?? null),
     updatedAt: Date.now(),
   };
   persistFamilyMail();
@@ -1890,6 +1916,20 @@ const server = http.createServer(async (req, res) => {
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .slice(0, 60);
       return send(res, 200, { trainers: list });
+    }
+    if (p === '/api/mail/leaderboard-meta' && req.method === 'GET') {
+      const trainers = {};
+      for (const [uid, tr] of Object.entries(familyMailState.trainers)) {
+        if (!tr || !uid || String(uid).startsWith('qa_')) continue;
+        const th = profileThemesMap.get(uid);
+        trainers[uid] = {
+          ...tr,
+          playmat: th?.playmat || tr.playmat || 'default',
+          level: Math.max(Number(th?.level) || 1, Number(tr.level) || 1),
+          rankName: th?.rankName || tr.rankName || 'Rookie Ripper',
+        };
+      }
+      return send(res, 200, { trainers }, 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
     }
     if (p === '/api/mail/inbox' && req.method === 'GET') {
       const uid = cleanUid(url.searchParams.get('uid'));

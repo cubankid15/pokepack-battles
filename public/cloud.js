@@ -384,31 +384,42 @@ async function syncAll({ displayName, bankroll, badges, stats, binder, dirtyKeys
     console.warn('Profile cloud sync failed:', err);
   }
 
-  // 3) Write public leaderboard independently
+  // 3) Write public leaderboard independently (omit showcase/trophies arrays so Firestore rules stay <400/1000 expressions!)
+  const baseLbDoc = {
+    uid,
+    displayName: cleanName,
+    netWorth: +safeNum(netWorth, 0, 100000000).toFixed(2),
+    bestPullPrice: cleanStats.bestPullPrice,
+    bestPullName: cleanStats.bestPullName,
+    bestPullImg: cleanStats.bestPullImg,
+    bestPullSet: cleanStats.bestPullSet,
+    luckPct: +safeNum(luckPct, -100, 100000).toFixed(1),
+    wins: cleanStats.wins,
+    battles: cleanStats.battles,
+    bestStreak: cleanStats.bestStreak,
+    badgesCount: cleanBadges.length,
+    updatedAt: serverTimestamp(),
+  };
+  const fullLbDoc = {
+    ...baseLbDoc,
+    photoURL: safeUrl(currentUser.photoURL || ''),
+    title: cleanTitle,
+    ...(cleanBadges.length ? { badges: cleanBadges } : {}),
+  };
   try {
-    await setDoc(doc(db, 'leaderboard', uid), {
-      uid,
-      displayName: cleanName,
-      photoURL: safeUrl(currentUser.photoURL || ''),
-      title: cleanTitle,
-      badges: cleanBadges,
-      trophies: cleanTrophies,
-      showcase: cleanShowcase,
-      netWorth: +safeNum(netWorth, 0, 100000000).toFixed(2),
-      bestPullPrice: cleanStats.bestPullPrice,
-      bestPullName: cleanStats.bestPullName,
-      bestPullImg: cleanStats.bestPullImg,
-      bestPullSet: cleanStats.bestPullSet,
-      luckPct: +safeNum(luckPct, -100, 100000).toFixed(1),
-      wins: cleanStats.wins,
-      battles: cleanStats.battles,
-      bestStreak: cleanStats.bestStreak,
-      badgesCount: cleanBadges.length,
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'leaderboard', uid), fullLbDoc);
   } catch (err) {
-    errors.push(`leaderboard/${uid}: ${err?.message || err}`);
-    console.warn('Leaderboard cloud sync failed:', err);
+    console.warn('Full leaderboard write failed, retrying core leaderboard fields:', err);
+    try {
+      await setDoc(doc(db, 'leaderboard', uid), {
+        ...baseLbDoc,
+        bestPullImg: '',
+        badgesCount: 0,
+      });
+    } catch (err2) {
+      errors.push(`leaderboard/${uid}: ${err2?.message || err2}`);
+      console.warn('Leaderboard cloud sync failed:', err2);
+    }
   }
 
   return { ok: errors.length === 0, committedWrites, committedDeletes, errors };

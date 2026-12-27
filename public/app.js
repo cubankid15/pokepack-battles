@@ -1171,18 +1171,58 @@
     const data = isMe ? { ...prof, ...buildLocalProfileData() } : { ...prof };
     activeProfileUid = (data.uid && data.uid !== 'local') ? data.uid : (me?.uid || '');
 
-    if (!isMe && data.uid && !data.playmat) {
+    if (!isMe && data.uid) {
+      let trMeta = S.lbMetaMap?.[data.uid] || null;
       try {
-        const res = await fetch(`/api/profile-theme/${encodeURIComponent(data.uid)}`);
+        const res = await fetch('/api/mail/leaderboard-meta', { cache: 'no-store' });
         if (res.ok) {
           const j = await res.json();
-          if (j?.theme) {
-            data.playmat = j.theme.playmat || 'default';
-            data.collectorLevel = j.theme.level || 1;
-            data.collectorRank = j.theme.rankName || 'Rookie Ripper';
+          if (j?.trainers && typeof j.trainers === 'object') {
+            S.lbMetaMap = j.trainers;
+            trMeta = j.trainers[data.uid] || trMeta;
           }
         }
       } catch {}
+      if (trMeta) {
+        if ((!Array.isArray(data.showcase) || !data.showcase.length) && Array.isArray(trMeta.showcase) && trMeta.showcase.length) {
+          data.showcase = trMeta.showcase;
+        }
+        if ((!Array.isArray(data.trophies) || !data.trophies.length) && Array.isArray(trMeta.trophies) && trMeta.trophies.length) {
+          data.trophies = trMeta.trophies;
+        }
+        if ((!Array.isArray(data.badges) || !data.badges.length) && Array.isArray(trMeta.badges) && trMeta.badges.length) {
+          data.badges = trMeta.badges;
+          data.badgesCount = trMeta.badges.length;
+        }
+        if (!data.title && trMeta.title) data.title = trMeta.title;
+        if (!data.playmat && trMeta.playmat) data.playmat = trMeta.playmat;
+        if (!data.collectorLevel && trMeta.level) data.collectorLevel = trMeta.level;
+        if (!data.collectorRank && trMeta.rankName) data.collectorRank = trMeta.rankName;
+        if ((trMeta.battles || 0) > (data.battles || 0) || (!data.bestPullName && trMeta.bestPullName)) {
+          if (typeof trMeta.netWorth === 'number') data.netWorth = trMeta.netWorth;
+          if (typeof trMeta.bestPullPrice === 'number') data.bestPullPrice = trMeta.bestPullPrice;
+          if (trMeta.bestPullName) data.bestPullName = trMeta.bestPullName;
+          if (trMeta.bestPullImg) data.bestPullImg = trMeta.bestPullImg;
+          if (trMeta.bestPullSet) data.bestPullSet = trMeta.bestPullSet;
+          if (typeof trMeta.luckPct === 'number') data.luckPct = trMeta.luckPct;
+          if (typeof trMeta.wins === 'number') data.wins = trMeta.wins;
+          if (typeof trMeta.battles === 'number') data.battles = trMeta.battles;
+          if (typeof trMeta.bestStreak === 'number') data.bestStreak = trMeta.bestStreak;
+        }
+      }
+      if (!data.playmat) {
+        try {
+          const res = await fetch(`/api/profile-theme/${encodeURIComponent(data.uid)}`);
+          if (res.ok) {
+            const j = await res.json();
+            if (j?.theme) {
+              data.playmat = j.theme.playmat || 'default';
+              data.collectorLevel = j.theme.level || 1;
+              data.collectorRank = j.theme.rankName || 'Rookie Ripper';
+            }
+          }
+        } catch {}
+      }
     }
 
     const copyBtn = $('#profileCopyLinkBtn');
@@ -2327,11 +2367,24 @@
     const binder = load('ppb_binder', {});
 
     try {
+      const curStats = loadStats();
+      const showcaseList = buildMyShowcasePayload();
+      const statsForSync = { ...curStats };
+      if ((!statsForSync.bestPull || !statsForSync.bestPull.name) && showcaseList.length) {
+        const topC = showcaseList[0];
+        statsForSync.bestPull = {
+          name: topC.name || '',
+          price: Number(topC.price) || 0,
+          img: topC.img || '',
+          set: topC.set || '',
+          rarity: topC.rarity || '',
+        };
+      }
       const res = await window.PokeCloud.syncAll({
         displayName: ($('#playerName').value || '').trim() || user.displayName || 'Trainer',
         bankroll: getBankroll(),
         badges: getBadges(),
-        stats: loadStats(),
+        stats: statsForSync,
         binder,
         dirtyKeys: new Set(dirtySnap.keys()),
         deletedKeys: new Set(deletedSnap.keys()),
@@ -2339,8 +2392,10 @@
         luckPct: currentLuckPct(),
         title: getEquippedTitle(),
         trophies: getEarnedTrophiesList(),
-        showcase: buildMyShowcasePayload(),
+        showcase: showcaseList,
       });
+
+      if (typeof registerMyMailDirectory === 'function') registerMyMailDirectory();
 
       // Only clear keys that ACTUALLY committed AND were not modified again while syncing!
       for (const k of (res?.committedWrites || [])) {
@@ -2363,7 +2418,6 @@
       } else {
         S.syncRetryMs = 3000;
         setSyncIndicator('synced');
-        if (typeof registerMyMailDirectory === 'function') registerMyMailDirectory();
       }
     } catch (e) {
       console.warn('Cloud sync failed (will retry automatically):', e);
@@ -6591,102 +6645,262 @@
   }
 
   // ---------------- leaderboard ----------------
+  let lbRawRows = [];
+  let lbMetaTimer = null;
+
+  async function refreshLeaderboardMeta() {
+    try {
+      const res = await fetch('/api/mail/leaderboard-meta', { cache: 'no-store' });
+      if (!res.ok) return;
+      const j = await res.json();
+      if (j?.trainers && typeof j.trainers === 'object') {
+        S.lbMetaMap = j.trainers;
+        if ($('#view-leaderboard')?.classList.contains('active') && window.PokeCloud?.getUser()) {
+          paintLeaderboardRows();
+        }
+      }
+    } catch {}
+  }
+
+  function mergeLeaderboardRows(fsRows, user) {
+    const metaMap = S.lbMetaMap || {};
+    const byUid = new Map();
+    for (const r of (fsRows || [])) {
+      const uid = r.uid || r.id;
+      if (!uid) continue;
+      byUid.set(uid, { ...r, uid });
+    }
+    // Also include any registered trainer in metaMap who hasn't written a Firestore leaderboard doc yet
+    for (const [uid, m] of Object.entries(metaMap)) {
+      if (!uid || String(uid).startsWith('qa_')) continue;
+      if (!byUid.has(uid) && typeof m.netWorth === 'number') {
+        byUid.set(uid, {
+          uid,
+          displayName: m.name || 'Trainer',
+          photoURL: m.photoURL || '',
+          title: m.title || '',
+          badges: Array.isArray(m.badges) ? m.badges : [],
+          badgesCount: Array.isArray(m.badges) ? m.badges.length : 0,
+          trophies: Array.isArray(m.trophies) ? m.trophies : [],
+          showcase: Array.isArray(m.showcase) ? m.showcase : [],
+          netWorth: m.netWorth ?? 100,
+          bestPullPrice: m.bestPullPrice ?? 0,
+          bestPullName: m.bestPullName || '',
+          bestPullImg: m.bestPullImg || '',
+          bestPullSet: m.bestPullSet || '',
+          luckPct: m.luckPct ?? 0,
+          wins: m.wins ?? 0,
+          battles: m.battles ?? 0,
+          bestStreak: m.bestStreak ?? 0,
+          collectorLevel: m.level || 1,
+          collectorRank: m.rankName || '',
+          playmat: m.playmat || 'default',
+        });
+      }
+    }
+
+    const merged = [...byUid.values()].map((row) => {
+      const isMe = user && row.uid === user.uid;
+      const m = metaMap[row.uid];
+      const out = { ...row };
+      if (m) {
+        if (Array.isArray(m.showcase) && m.showcase.length) out.showcase = m.showcase.slice(0, 6);
+        if (Array.isArray(m.trophies) && m.trophies.length) out.trophies = m.trophies;
+        if ((!Array.isArray(out.badges) || !out.badges.length) && Array.isArray(m.badges) && m.badges.length) {
+          out.badges = m.badges;
+          out.badgesCount = m.badges.length;
+        }
+        if (!out.title && m.title) out.title = m.title;
+        if (!out.photoURL && m.photoURL) out.photoURL = m.photoURL;
+        if (m.level) out.collectorLevel = m.level;
+        if (m.rankName) out.collectorRank = m.rankName;
+        if (m.playmat) out.playmat = m.playmat;
+
+        const fsMs = out.updatedAt?.toMillis?.() || 0;
+        const metaNewer = (typeof m.battles === 'number' && m.battles > (out.battles || 0))
+          || ((m.updatedAt || 0) > fsMs + 4000 && typeof m.netWorth === 'number');
+        if (metaNewer && !isMe) {
+          if (typeof m.netWorth === 'number') out.netWorth = m.netWorth;
+          if (typeof m.bestPullPrice === 'number' && m.bestPullPrice >= (out.bestPullPrice || 0)) {
+            out.bestPullPrice = m.bestPullPrice;
+            if (m.bestPullName) out.bestPullName = m.bestPullName;
+            if (m.bestPullImg) out.bestPullImg = m.bestPullImg;
+            if (m.bestPullSet) out.bestPullSet = m.bestPullSet;
+          }
+          if (typeof m.luckPct === 'number') out.luckPct = m.luckPct;
+          if (typeof m.wins === 'number') out.wins = Math.max(out.wins || 0, m.wins);
+          if (typeof m.battles === 'number') out.battles = Math.max(out.battles || 0, m.battles);
+          if (typeof m.bestStreak === 'number') out.bestStreak = Math.max(out.bestStreak || 0, m.bestStreak);
+        } else if (!out.bestPullName && m.showcase?.length) {
+          const topS = m.showcase[0];
+          out.bestPullName = topS.name || '';
+          out.bestPullPrice = Number(topS.price) || 0;
+          out.bestPullImg = topS.img || '';
+          out.bestPullSet = topS.set || '';
+        }
+      }
+      // For the current signed-in user, always reflect live local state immediately without waiting for roundtrip!
+      if (isMe && S.cloudHydrated) {
+        const localProf = buildLocalProfileData();
+        out.displayName = localProf.displayName || out.displayName;
+        out.netWorth = localProf.netWorth;
+        out.luckPct = localProf.luckPct;
+        out.wins = localProf.wins;
+        out.battles = localProf.battles;
+        out.bestStreak = localProf.bestStreak;
+        out.badges = localProf.badges;
+        out.badgesCount = localProf.badgesCount;
+        out.trophies = localProf.trophies;
+        out.showcase = localProf.showcase;
+        out.title = localProf.title || out.title;
+        out.collectorLevel = localProf.collectorLevel;
+        out.collectorRank = localProf.collectorRank;
+        out.playmat = localProf.playmat;
+        if (localProf.bestPullName) {
+          out.bestPullName = localProf.bestPullName;
+          out.bestPullPrice = localProf.bestPullPrice;
+          out.bestPullImg = localProf.bestPullImg;
+          out.bestPullSet = localProf.bestPullSet;
+        } else if (localProf.showcase?.length) {
+          const topS = localProf.showcase[0];
+          out.bestPullName = topS.name || '';
+          out.bestPullPrice = Number(topS.price) || 0;
+          out.bestPullImg = topS.img || '';
+          out.bestPullSet = topS.set || '';
+        }
+      }
+      return out;
+    });
+
+    const metric = ['netWorth', 'bestPullPrice', 'luckPct', 'wins'].includes(S.lbMetric) ? S.lbMetric : 'netWorth';
+    merged.sort((a, b) => (Number(b[metric]) || 0) - (Number(a[metric]) || 0) || (Number(b.netWorth) || 0) - (Number(a.netWorth) || 0));
+    return merged.slice(0, 25);
+  }
+
+  function paintLeaderboardRows() {
+    const user = window.PokeCloud?.getUser();
+    if (!user) return;
+    const rows = mergeLeaderboardRows(lbRawRows, user);
+    if (!rows.length) {
+      $('#lbList').innerHTML = '<div class="empty">No ranked trainers yet — finish a battle to claim #1!</div>';
+      return;
+    }
+    const medals = ['🥇', '🥈', '🥉'];
+    $('#lbList').innerHTML = rows.map((r, i) => {
+      const isMe = r.uid === user.uid;
+      const titleTxt = isMe ? (getEquippedTitle() || r.title || '') : (r.title || '');
+      const titleBadge = titleTxt ? `<span class="lb-title-pill">${esc(titleTxt)}</span>` : '';
+      const lvBadge = r.collectorLevel ? `<span class="lb-title-pill" style="background:rgba(110,168,255,.16);border-color:rgba(110,168,255,.4);color:#cfe4ff">Lv.${Number(r.collectorLevel) || 1}</span>` : '';
+      let valText = money(r.netWorth);
+      let sub = `${r.wins || 0}W / ${r.battles || 0} battles · ${r.badgesCount || 0} badges`;
+      if (S.lbMetric === 'bestPullPrice') {
+        valText = money(r.bestPullPrice);
+        sub = `${r.wins || 0}W / ${r.battles || 0} battles · Net worth ${money(r.netWorth)}`;
+      } else if (S.lbMetric === 'luckPct') {
+        const pct = Number(r.luckPct) || 0;
+        valText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      } else if (S.lbMetric === 'wins') {
+        valText = `${r.wins || 0}W`;
+        sub = `Best streak: ${r.bestStreak || 0}W · Net worth ${money(r.netWorth)}`;
+      }
+      const bestPullHtml = r.bestPullName
+        ? `<div class="lb-best-pull" data-lb-idx="${i}" title="Inspect ${esc(r.bestPullName)}">
+            ${r.bestPullImg ? `<img src="${esc(img(r.bestPullImg))}" alt="${esc(r.bestPullName)}">` : ''}
+            <div class="lb-best-meta">
+              <div class="lb-best-label">⭐ Biggest Pull</div>
+              <div class="lb-best-name">${esc(r.bestPullName)}</div>
+              <div class="lb-best-set">${esc(r.bestPullSet || 'Pokémon TCG')} · <b>${money(r.bestPullPrice)}</b></div>
+            </div>
+          </div>`
+        : `<div class="lb-best-pull muted small" style="background:none;border:0;padding:0;cursor:default">No pulls yet</div>`;
+      const showcaseThumbs = Array.isArray(r.showcase) && r.showcase.length
+        ? r.showcase.slice(0, 6)
+        : (isMe ? buildMyShowcasePayload() : []);
+      const rowShowcaseHtml = showcaseThumbs.length
+        ? `<div class="lb-showcase" title="Tap row to open 3D Display Case">${showcaseThumbs.map((e) => `<img src="${esc(img(e.img))}" alt="${esc(e.name)}">`).join('')}</div>`
+        : '';
+      return `<div class="lb-row lb-clickable ${isMe ? 'me' : ''}" data-lb-row="${i}" title="Tap to view ${esc(r.displayName || 'Trainer')}'s 3D Display Case">
+        <div class="lb-rank">${medals[i] || '#' + (i + 1)}</div>
+        <div class="lb-user">
+          ${r.photoURL ? `<img src="${esc(r.photoURL)}" alt="">` : ''}
+          <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}${lvBadge}${titleBadge}</div><div class="lb-sub">${esc(sub)} · <span style="color:var(--yellow)">🏆 View Showcase</span></div>${rowShowcaseHtml}</div>
+        </div>
+        ${bestPullHtml}
+        <div class="lb-val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end">
+          ${!isMe ? `<button type="button" class="btn xs ghost lb-gift-quick" data-lb-gift="${i}" title="Send a wrapped Gift Pack/Card or Offline Trade to ${esc(r.displayName || 'Trainer')}">🎁</button>` : ''}
+          <span>${valText}</span>
+        </div>
+      </div>`;
+    }).join('');
+    $('#lbList').querySelectorAll('[data-lb-row]').forEach((el) => {
+      el.onclick = () => {
+        const r = rows[+el.dataset.lbRow];
+        if (r) openPublicProfile(r);
+      };
+    });
+    $('#lbList').querySelectorAll('[data-lb-gift]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        const r = rows[+btn.dataset.lbGift];
+        if (!r) return;
+        openMailModal('send', {
+          uid: r.uid,
+          name: r.displayName || 'Trainer',
+          photoURL: r.photoURL || '',
+          showcase: Array.isArray(r.showcase) ? r.showcase : [],
+        });
+      };
+    });
+    $('#lbList').querySelectorAll('.lb-best-pull[data-lb-idx]').forEach((el) => {
+      el.onclick = (ev) => {
+        ev.stopPropagation();
+        const r = rows[+el.dataset.lbIdx];
+        if (!r || !r.bestPullName) return;
+        openZoomCard({
+          imgUrl: r.bestPullImg,
+          name: r.bestPullName,
+          setName: r.bestPullSet || '',
+          price: r.bestPullPrice || 0,
+          source: `Biggest Pull by ${r.displayName || 'Trainer'}`,
+        });
+      };
+    });
+  }
+
   function renderLeaderboardView() {
     const user = window.PokeCloud?.getUser();
     if (!user) {
       $('#lbGate').classList.remove('hidden');
       $('#lbList').innerHTML = '';
+      if (lbMetaTimer) { clearInterval(lbMetaTimer); lbMetaTimer = null; }
       return;
     }
     $('#lbGate').classList.add('hidden');
-    $('#lbList').innerHTML = '<div class="empty"><span class="spinner"></span>Loading live rankings…</div>';
+    if (!lbRawRows.length) {
+      $('#lbList').innerHTML = '<div class="empty"><span class="spinner"></span>Loading live rankings…</div>';
+    }
+    if (S.cloudHydrated) flushCloudSyncNow();
+    refreshLeaderboardMeta();
+    if (lbMetaTimer) clearInterval(lbMetaTimer);
+    lbMetaTimer = setInterval(() => {
+      if ($('#view-leaderboard')?.classList.contains('active') && $('#ranksPanel') && !$('#ranksPanel').classList.contains('hidden')) {
+        refreshLeaderboardMeta();
+      } else {
+        clearInterval(lbMetaTimer);
+        lbMetaTimer = null;
+      }
+    }, 15000);
+
     if (S.lbUnsub) { S.lbUnsub(); S.lbUnsub = null; }
     S.lbUnsub = window.PokeCloud.watchLeaderboard(S.lbMetric, (rows) => {
-      if (!rows.length) {
-        $('#lbList').innerHTML = '<div class="empty">No ranked trainers yet — finish a battle to claim #1!</div>';
-        return;
-      }
-      const medals = ['🥇', '🥈', '🥉'];
-      $('#lbList').innerHTML = rows.map((r, i) => {
-        const isMe = r.uid === user.uid;
-        const titleTxt = isMe ? (getEquippedTitle() || r.title || '') : (r.title || '');
-        const titleBadge = titleTxt ? `<span class="lb-title-pill">${esc(titleTxt)}</span>` : '';
-        let valText = money(r.netWorth);
-        let sub = `${r.wins || 0}W / ${r.battles || 0} battles · ${r.badgesCount || 0} badges`;
-        if (S.lbMetric === 'bestPullPrice') {
-          valText = money(r.bestPullPrice);
-          sub = `${r.wins || 0}W / ${r.battles || 0} battles · Net worth ${money(r.netWorth)}`;
-        } else if (S.lbMetric === 'luckPct') {
-          const pct = Number(r.luckPct) || 0;
-          valText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
-        } else if (S.lbMetric === 'wins') {
-          valText = `${r.wins || 0}W`;
-          sub = `Best streak: ${r.bestStreak || 0}W · Net worth ${money(r.netWorth)}`;
-        }
-        const bestPullHtml = r.bestPullName
-          ? `<div class="lb-best-pull" data-lb-idx="${i}" title="Inspect ${esc(r.bestPullName)}">
-              ${r.bestPullImg ? `<img src="${esc(img(r.bestPullImg))}" alt="${esc(r.bestPullName)}">` : ''}
-              <div class="lb-best-meta">
-                <div class="lb-best-label">⭐ Biggest Pull</div>
-                <div class="lb-best-name">${esc(r.bestPullName)}</div>
-                <div class="lb-best-set">${esc(r.bestPullSet || 'Pokémon TCG')} · <b>${money(r.bestPullPrice)}</b></div>
-              </div>
-            </div>`
-          : `<div class="lb-best-pull muted small" style="background:none;border:0;padding:0;cursor:default">No pulls yet</div>`;
-        const showcaseThumbs = Array.isArray(r.showcase) && r.showcase.length
-          ? r.showcase.slice(0, 6)
-          : (isMe ? buildMyShowcasePayload() : []);
-        const rowShowcaseHtml = showcaseThumbs.length
-          ? `<div class="lb-showcase" title="Tap row to open 3D Display Case">${showcaseThumbs.map((e) => `<img src="${esc(img(e.img))}" alt="${esc(e.name)}">`).join('')}</div>`
-          : '';
-        return `<div class="lb-row lb-clickable ${isMe ? 'me' : ''}" data-lb-row="${i}" title="Tap to view ${esc(r.displayName || 'Trainer')}'s 3D Display Case">
-          <div class="lb-rank">${medals[i] || '#' + (i + 1)}</div>
-          <div class="lb-user">
-            ${r.photoURL ? `<img src="${esc(r.photoURL)}" alt="">` : ''}
-            <div style="min-width:0"><div class="lb-name">${esc(r.displayName || 'Trainer')}${isMe ? ' (You)' : ''}${titleBadge}</div><div class="lb-sub">${esc(sub)} · <span style="color:var(--yellow)">🏆 View Showcase</span></div>${rowShowcaseHtml}</div>
-          </div>
-          ${bestPullHtml}
-          <div class="lb-val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end">
-            ${!isMe ? `<button type="button" class="btn xs ghost lb-gift-quick" data-lb-gift="${i}" title="Send a wrapped Gift Pack/Card or Offline Trade to ${esc(r.displayName || 'Trainer')}">🎁</button>` : ''}
-            <span>${valText}</span>
-          </div>
-        </div>`;
-      }).join('');
-      $('#lbList').querySelectorAll('[data-lb-row]').forEach((el) => {
-        el.onclick = () => {
-          const r = rows[+el.dataset.lbRow];
-          if (r) openPublicProfile(r);
-        };
-      });
-      $('#lbList').querySelectorAll('[data-lb-gift]').forEach((btn) => {
-        btn.onclick = (ev) => {
-          ev.stopPropagation();
-          const r = rows[+btn.dataset.lbGift];
-          if (!r) return;
-          openMailModal('send', {
-            uid: r.uid,
-            name: r.displayName || 'Trainer',
-            photoURL: r.photoURL || '',
-            showcase: Array.isArray(r.showcase) ? r.showcase : [],
-          });
-        };
-      });
-      $('#lbList').querySelectorAll('.lb-best-pull[data-lb-idx]').forEach((el) => {
-        el.onclick = (ev) => {
-          ev.stopPropagation();
-          const r = rows[+el.dataset.lbIdx];
-          if (!r || !r.bestPullName) return;
-          openZoomCard({
-            imgUrl: r.bestPullImg,
-            name: r.bestPullName,
-            setName: r.bestPullSet || '',
-            price: r.bestPullPrice || 0,
-            source: `Biggest Pull by ${r.displayName || 'Trainer'}`,
-          });
-        };
-      });
+      lbRawRows = Array.isArray(rows) ? rows : [];
+      paintLeaderboardRows();
     }, (err) => {
-      $('#lbList').innerHTML = `<div class="empty">Could not load leaderboard: ${esc(err.message)}</div>`;
+      if (Object.keys(S.lbMetaMap || {}).length) {
+        paintLeaderboardRows();
+      } else {
+        $('#lbList').innerHTML = `<div class="empty">Could not load leaderboard: ${esc(err.message)}</div>`;
+      }
     });
   }
 
@@ -12028,6 +12242,11 @@
     try {
       const c = getCosmeticsState();
       const info = P.xpLevelInfo(c.xp);
+      const st = loadStats();
+      const showcase = buildMyShowcasePayload();
+      const bestPull = (st.bestPull && st.bestPull.name)
+        ? st.bestPull
+        : (showcase[0] ? { name: showcase[0].name, price: showcase[0].price, img: showcase[0].img, set: showcase[0].set } : null);
       await fetch('/api/mail/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -12036,11 +12255,39 @@
           name: ($('#playerName')?.value || '').trim() || user.displayName || 'Trainer',
           photoURL: user.photoURL || '',
           level: info.level || 1,
-          showcase: buildMyShowcasePayload(),
+          rankName: info.rankName || 'Rookie Ripper',
+          playmat: c.playmat || 'default',
+          title: getEquippedTitle(),
+          badges: getBadges(),
+          trophies: getEarnedTrophiesList(),
+          showcase,
+          netWorth: totalNetWorth(),
+          bestPullPrice: Number(bestPull?.price) || 0,
+          bestPullName: bestPull?.name || '',
+          bestPullImg: bestPull?.img || '',
+          bestPullSet: bestPull?.set || '',
+          luckPct: currentLuckPct(),
+          wins: st.wins || 0,
+          battles: st.battles || 0,
+          bestStreak: st.bestStreak || 0,
         }),
       });
     } catch {}
   }
+
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('#lbRefreshBtn');
+    if (!btn) return;
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = '↻ Syncing…';
+    Promise.allSettled([flushCloudSyncNow(), refreshLeaderboardMeta()]).finally(() => {
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }, 500);
+    });
+  });
 
   async function refreshMailBadge() {
     const badge = $('#mailBadge');
