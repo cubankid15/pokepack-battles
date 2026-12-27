@@ -560,6 +560,19 @@ const FIREBASE_APPLET_CFG = (() => {
 const FS_PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || FIREBASE_APPLET_CFG.projectId || '';
 const FS_DB_ID = FIREBASE_APPLET_CFG.firestoreDatabaseId || '(default)';
 const CLOUD_SYNC_ENABLED = Boolean(FS_PROJECT_ID && (process.env.K_SERVICE || process.env.FIRESTORE_REST_SYNC === '1'));
+const SERVER_SEASON_EPOCH = 's1_fresh_20261227';
+
+// Ensure any pre-epoch local cache state files (weekly-boards, profile-themes, family-mail, pop-report) are wiped once
+try {
+  const epochFile = path.join(CACHE_DIR, 'season-epoch.txt');
+  const curEpoch = fs.existsSync(epochFile) ? fs.readFileSync(epochFile, 'utf8').trim() : '';
+  if (curEpoch !== SERVER_SEASON_EPOCH) {
+    for (const fn of ['weekly-boards.json', 'profile-themes.json', 'family-mail.json', 'pop-report.json']) {
+      try { fs.unlinkSync(path.join(CACHE_DIR, fn)); } catch {}
+    }
+    fs.writeFileSync(epochFile, SERVER_SEASON_EPOCH);
+  }
+} catch {}
 
 let cachedGcpToken = { token: '', expiresAt: 0 };
 async function getCloudRunAccessToken() {
@@ -599,6 +612,7 @@ async function firestoreReadStateDoc(docId) {
     const doc = await res.json();
     const f = doc?.fields;
     if (!f) return null;
+    if (f.epoch?.stringValue !== SERVER_SEASON_EPOCH) return null;
     let rawJson = '';
     if (f.json?.stringValue != null) {
       rawJson = f.json.stringValue;
@@ -617,7 +631,10 @@ async function firestoreWriteStateDoc(docId, dataObj) {
   if (!token) return false;
   try {
     const rawJson = JSON.stringify(dataObj);
-    const fields = { updatedAt: { integerValue: String(Date.now()) } };
+    const fields = {
+      updatedAt: { integerValue: String(Date.now()) },
+      epoch: { stringValue: SERVER_SEASON_EPOCH },
+    };
     const CHUNK_LEN = 420000; // safe under Firestore 1 MiB UTF-8 per-field & doc limit
     if (rawJson.length <= CHUNK_LEN) {
       fields.json = { stringValue: rawJson };

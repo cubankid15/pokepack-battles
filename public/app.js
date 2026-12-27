@@ -138,6 +138,30 @@
     }
   }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Season 1 Fresh-Start Epoch: wipes pre-Season-1 localStorage progress once per device so old binders/bankrolls never re-upload after a global wipe!
+  const SEASON_EPOCH = 's1_fresh_20261227';
+  const SEASON_EPOCH_TS = Date.UTC(2026, 11, 27, 20, 48, 30);
+  let didSeasonFreshReset = false;
+  (function enforceSeasonEpoch() {
+    try {
+      const cur = localStorage.getItem('ppb_season_epoch');
+      if (cur === SEASON_EPOCH) return;
+      const hadPriorData = localStorage.getItem('ppb_bankroll') !== null || localStorage.getItem('ppb_binder') !== null;
+      const RESET_KEYS = [
+        'ppb_achievements', 'ppb_badges', 'ppb_bailout_ts', 'ppb_bankroll',
+        'ppb_binder', 'ppb_binder_skin', 'ppb_cosmetics', 'ppb_daily',
+        'ppb_deleted_binder', 'ppb_dirty_binder', 'ppb_era_claimed',
+        'ppb_guess_stats', 'ppb_hitfeed', 'ppb_locked', 'ppb_master_sets',
+        'ppb_nw_hist', 'ppb_oak_gift_v1', 'ppb_pity', 'ppb_sealed_vault',
+        'ppb_showcase', 'ppb_stats', 'ppb_weekly_state', 'ppb_wishlist',
+      ];
+      for (const k of RESET_KEYS) localStorage.removeItem(k);
+      try { sessionStorage.removeItem('ppb_room'); } catch {}
+      localStorage.setItem('ppb_season_epoch', SEASON_EPOCH);
+      if (hadPriorData) didSeasonFreshReset = true;
+    } catch {}
+  })();
+
   // Write-through memory cache avoids re-parsing multi-MB ppb_binder JSON 10x per pack!
   const memStore = new Map();
   function compactBinderMap(b) {
@@ -2183,6 +2207,14 @@
       const localBank = getBankroll();
       const localBadges = getBadges();
       const hadLocalSessionEdits = S.localMutatedBeforeHydrate || S.dirtyBinder.size > 0 || S.deletedBinder.size > 0;
+
+      const cpUpdatedMs = cloud.profile?.updatedAt?.toMillis?.() || 0;
+      const isStalePreSeasonCloud = cpUpdatedMs > 0 && cpUpdatedMs < SEASON_EPOCH_TS;
+      if (isStalePreSeasonCloud) {
+        for (const k of Object.keys(cloud.binder || {})) S.deletedBinder.add(String(k));
+        cloud.profile = null;
+        cloud.binder = {};
+      }
 
       if (cloud.profile) {
         const cp = cloud.profile;
@@ -10997,6 +11029,10 @@
     } else if (!urlProfile && !load('ppb_onboarded_v1', 0)) {
       // First-time player onboarding pop-up
       setTimeout(openWelcome, 350);
+    } else if (didSeasonFreshReset) {
+      setTimeout(() => {
+        showToast('🌟 Season 1 Fresh Start! $100.00 bankroll + Prof. Oak\'s 151 Care Package ready in 💌 Mail!', 'hit', 6500);
+      }, 450);
     }
   }
 
