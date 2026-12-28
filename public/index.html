@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10.2.1" />
+  <link rel="stylesheet" href="style.css?v=10.3" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -840,6 +840,7 @@
               <input id="binderSearch" type="text" placeholder="Search cards…" class="binder-search" />
               <select id="binderSort">
                 <option value="value">Sort: Value</option>
+                <option value="spike">Sort: 📈 Sell Bonus %</option>
                 <option value="number">Sort: Set #</option>
                 <option value="graded">Sort: Graded</option>
                 <option value="recent">Sort: Recent</option>
@@ -865,6 +866,8 @@
             </div>
             <div class="seg binder-filter-seg" id="binderFilter">
               <button data-bf="all" class="on">All</button>
+              <button data-bf="spiking" title="Cards &amp; slabs currently spiking +25% to +44% — best to SELL NOW!">📈 Spiking <span id="binderSpikeBadge" class="mini-count mkt-spike-cnt hidden">0</span></button>
+              <button data-bf="dipping" title="Cards from sets currently in a Market Dip — best to HOLD for a future Boom!">🛡️ Hold (Dip) <span id="binderDipBadge" class="mini-count mkt-dip-cnt hidden">0</span></button>
               <button data-bf="graded">Slabs</button>
               <button data-bf="raw">Raw</button>
               <button data-bf="locked">🔒 Locked</button>
@@ -1211,8 +1214,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=10.2.1"></script>
-  <script type="module" src="cloud.js?v=10.2.1"></script>
-  <script src="app.js?v=10.2.1"></script>
+  <script src="packs.js?v=10.3"></script>
+  <script type="module" src="cloud.js?v=10.3"></script>
+  <script src="app.js?v=10.3"></script>
 </body>
 </html>

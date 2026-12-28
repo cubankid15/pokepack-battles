@@ -309,6 +309,7 @@
     const count = Object.values(binder).reduce((a, e) => a + (e.qty || 0), 0);
     badge.textContent = count > 999 ? '999+' : String(count);
     badge.classList.toggle('hidden', count === 0);
+    if (typeof updateBinderMarketBadges === 'function') updateBinderMarketBadges(binder);
   }
 
   function updateScoreMeter(ys, cs, youName = 'You', oppName = 'Rival') {
@@ -437,6 +438,46 @@
     if (!mv?.dip || !setObj) return null;
     return P.isSetInMarketEvent(setObj, mv.dip) ? mv.dip : null;
   }
+  function isSetInBoom(setOrPrep) {
+    const mv = getMarketMovers();
+    const setObj = setOrPrep?.set || setOrPrep;
+    if (!mv?.boom || !setObj) return null;
+    return P.isSetInMarketEvent(setObj, mv.boom) ? mv.boom : null;
+  }
+  // Unified per-set market signal used across all dropdowns, quick-pick chips, Battle setup, Shop, and Binder set tabs!
+  function setMarketSignal(setOrPrep) {
+    const setObj = setOrPrep?.set || setOrPrep;
+    if (!setObj || setObj.id === 'chaos') return null;
+    const fd = getFlashDeal();
+    const dip = isSetInDip(setObj);
+    const boom = isSetInBoom(setObj);
+    const isFlashSale = fd?.discountSet?.id === setObj.id;
+    const isHotBuyback = fd?.buybackSet?.id === setObj.id || String(setObj.name || '').toLowerCase() === String(fd?.buybackSet?.name || '').toLowerCase();
+
+    let dipPct = 0;
+    let dipSource = '';
+    if (dip && dip.pct > dipPct) { dipPct = dip.pct; dipSource = `${dip.emoji} ${dip.short}`; }
+    if (isFlashSale && fd.discountPct > dipPct) { dipPct = fd.discountPct; dipSource = '⚡ Flash Sale'; }
+
+    let boomPct = 0;
+    let boomSource = '';
+    if (boom && boom.pct > boomPct) { boomPct = boom.pct; boomSource = `${boom.emoji} ${boom.short}`; }
+    if (isHotBuyback && 25 > boomPct) { boomPct = 25; boomSource = '🔥 Hot Buyback'; }
+
+    if (!dipPct && !boomPct) return null;
+    return {
+      dipPct,
+      dipSource,
+      boomPct,
+      boomSource,
+      isDipPrimary: dipPct >= boomPct && dipPct > 0,
+      optSuffix: dipPct > 0 && boomPct > 0
+        ? ` · 📉 -${dipPct}% DIP / 📈 +${boomPct}%`
+        : dipPct > 0
+          ? ` · 📉 -${dipPct}% DIP (Cheap Rip)`
+          : ` · 📈 +${boomPct}% SPIKE (Sell +%)`,
+    };
+  }
   function effectivePackCost(prep) {
     if (!prep) return 5;
     const base = prep.suggestedCost || 5;
@@ -456,6 +497,11 @@
     const cid = String(entry.cardId || entry.id || '').toLowerCase();
     return s === fd.buybackSet.name.toLowerCase() || cid.startsWith(fd.buybackSet.id.toLowerCase() + '-');
   }
+  function resolveEntrySetObj(entry) {
+    if (!entry) return null;
+    const cid = String(entry.cardId || entry.id || '').split('-')[0].toLowerCase();
+    return S.sets.find((s) => s.name === entry.set || s.id === cid) || { id: cid, name: entry.set || '' };
+  }
   function marketSellBonusInfo(entry) {
     if (!entry) return null;
     const mv = getMarketMovers();
@@ -464,34 +510,73 @@
     let reason = '';
     if (isHotBuybackEntry(entry)) {
       bestPct = 25;
-      tag = '🔥 +25%';
-      reason = 'Card Shop Hot Buyback (+25%)';
+      tag = '🔥 +25% · SELL';
+      reason = 'Card Shop Hot Buyback (+25% cash out now!)';
     }
     if (mv) {
-      const cid = String(entry.cardId || entry.id || '').split('-')[0].toLowerCase();
-      const setObj = S.sets.find((s) => s.name === entry.set || s.id === cid) || { id: cid, name: entry.set || '' };
-      if (P.isSetInMarketEvent(setObj, mv.boom) && mv.boom.pct > bestPct) {
+      const setObj = resolveEntrySetObj(entry);
+      if (setObj && P.isSetInMarketEvent(setObj, mv.boom) && mv.boom.pct > bestPct) {
         bestPct = mv.boom.pct;
-        tag = `📈 +${mv.boom.pct}%`;
-        reason = `${mv.boom.emoji} ${mv.boom.short} (+${mv.boom.pct}% Market Boom!)`;
+        tag = `📈 +${mv.boom.pct}% · SELL`;
+        reason = `${mv.boom.emoji} ${mv.boom.short} (+${mv.boom.pct}% Market Spike — cash out higher right now!)`;
       }
       if ((Number(entry.grade) || 0) > 0 && mv.slabWave) {
         const sm = typeof slabMeta === 'function' ? slabMeta(entry) : null;
         const gr = entry.grader || sm?.grader || '';
         if (gr === mv.slabWave.grader && mv.slabWave.pct > bestPct) {
           bestPct = mv.slabWave.pct;
-          tag = `${mv.slabWave.emoji} +${mv.slabWave.pct}%`;
-          reason = `${mv.slabWave.short} (+${mv.slabWave.pct}% on ${gr} Slabs!)`;
+          tag = `${mv.slabWave.emoji} +${mv.slabWave.pct}% · SELL`;
+          reason = `${mv.slabWave.short} (+${mv.slabWave.pct}% on ${gr} Slabs right now!)`;
         }
       }
     }
     return bestPct > 0 ? { pct: bestPct, tag, reason } : null;
+  }
+  // Full Sell-vs-Hold advice for any owned card/slab in Binder, Bulk-Sell, and Zoom Modal!
+  function cardMarketAdvice(entry) {
+    if (!entry || entry.missing) return null;
+    const bonus = marketSellBonusInfo(entry);
+    if (bonus) {
+      return { kind: 'sell', pct: bonus.pct, tag: bonus.tag, reason: bonus.reason };
+    }
+    const setObj = resolveEntrySetObj(entry);
+    const dip = setObj ? isSetInDip(setObj) : null;
+    if (dip) {
+      return {
+        kind: 'hold',
+        pct: dip.pct,
+        tag: '🛡️ DIP · HOLD',
+        reason: `${dip.emoji} ${dip.short}: ${entry.set || 'Set'} packs are -${dip.pct}% off right now — HOLD cards until a +34%..+44% Market Boom!`,
+      };
+    }
+    return null;
   }
   function effectiveSellPrice(entry) {
     const base = Number(entry?.price) || 0;
     const bonus = marketSellBonusInfo(entry);
     if (bonus) return +(base * (1 + bonus.pct / 100)).toFixed(2);
     return base;
+  }
+  function updateBinderMarketBadges(binderOpt = null) {
+    const spikeEl = $('#binderSpikeBadge');
+    const dipEl = $('#binderDipBadge');
+    if (!spikeEl && !dipEl) return;
+    const b = binderOpt || load('ppb_binder', {});
+    let spikeCnt = 0, dipCnt = 0;
+    for (const e of Object.values(b)) {
+      if (!e || typeof e !== 'object') continue;
+      const adv = cardMarketAdvice(e);
+      if (adv?.kind === 'sell') spikeCnt++;
+      else if (adv?.kind === 'hold') dipCnt++;
+    }
+    if (spikeEl) {
+      spikeEl.textContent = String(spikeCnt);
+      spikeEl.classList.toggle('hidden', spikeCnt <= 0);
+    }
+    if (dipEl) {
+      dipEl.textContent = String(dipCnt);
+      dipEl.classList.toggle('hidden', dipCnt <= 0);
+    }
   }
   function renderMarketTicker() {
     const el = $('#marketTicker');
@@ -512,6 +597,8 @@
       $('#mtBoomBtn')?.addEventListener('click', openMarketModal);
       $('#mtDipBtn')?.addEventListener('click', openMarketModal);
       $('#mtTerminalBtn')?.addEventListener('click', openMarketModal);
+      if (typeof refreshAllSetPickers === 'function' && S.sets.length) refreshAllSetPickers();
+      updateBinderMarketBadges();
       if (S.prep) {
         S.cfg.cost = effectivePackCost(S.prep);
         updateCostReadout();
@@ -552,9 +639,13 @@
         }
       });
       $('#ftBuyBtn')?.addEventListener('click', () => {
+        S.binderFilter = 'spiking';
+        $('#binderFilter')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.bf === 'spiking'));
         switchTab('binder');
       });
       $('#ftMktBtn')?.addEventListener('click', openMarketModal);
+      if (typeof refreshAllSetPickers === 'function' && S.sets.length) refreshAllSetPickers();
+      updateBinderMarketBadges();
       if (S.prep) {
         S.cfg.cost = effectivePackCost(S.prep);
         updateCostReadout();
@@ -2471,45 +2562,22 @@
         .filter((s) => (s.total || 0) >= 20 && !/promo|energies|trainer gallery|galarian gallery|shiny vault|radiant collection|classic collection|trainer kit|mcdonald/i.test(s.name))
         .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
       const sel = $('#setSelect');
-      const groups = new Map();
-      S.sets.forEach((s) => { if (!groups.has(s.series)) groups.set(s.series, []); groups.get(s.series).push(s); });
-      const chaosOpt = `<optgroup label="Special Draft"><option value="chaos">🎲 Chaos Draft (Random Era Every Pack!)</option></optgroup>`;
-      const optsHtml = [...groups].map(([series, list]) =>
-        `<optgroup label="${esc(series)}">${list.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${(s.releaseDate || '').slice(0, 4)})</option>`).join('')}</optgroup>`
-      ).join('');
-      sel.innerHTML = chaosOpt + optsHtml;
-      sel.disabled = false;
-      const modeSel = $('#modeSetSelect');
-      if (modeSel) {
-        modeSel.innerHTML = optsHtml;
-        modeSel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
-        S.modes.setId = modeSel.value;
-      }
-      const sealedSel = $('#sealedSetSelect');
-      if (sealedSel) {
-        sealedSel.innerHTML = optsHtml;
-        sealedSel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
-        updateSealedCustomQuote();
-      }
-      const cupSel = $('#cupSetSelect');
-      if (cupSel) {
-        cupSel.innerHTML = chaosOpt + optsHtml;
-        cupSel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : 'chaos';
-      }
-      const partySel = $('#partySetSelect');
-      if (partySel) {
-        partySel.innerHTML = optsHtml;
-        partySel.value = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
-      }
       const remembered = load('ppb_lastSet', 'sv3pt5');
-      sel.value = (remembered === 'chaos' || S.sets.some((s) => s.id === remembered)) ? remembered : (S.sets[0]?.id || '');
-      updateEraPassportBadge();
-      renderQuickSetChips('#quickSets', sel.value, true, (id) => { sel.value = id; selectSet(id); });
-      renderQuickSetChips('#modeQuickSets', S.modes.setId, false, (id) => {
-        const ms = $('#modeSetSelect');
-        if (ms) ms.value = id;
-        initModesView();
+      const initBattleId = (remembered === 'chaos' || S.sets.some((s) => s.id === remembered)) ? remembered : (S.sets[0]?.id || '');
+      const initShopId = S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : (S.sets[0]?.id || '');
+      S.modes.setId = initShopId;
+
+      refreshAllSetPickers({
+        battleVal: initBattleId,
+        modeVal: initShopId,
+        sealedVal: initShopId,
+        cupVal: S.sets.some((s) => s.id === 'sv3pt5') ? 'sv3pt5' : 'chaos',
+        partyVal: initShopId,
       });
+      sel.disabled = false;
+      if ($('#sealedSetSelect')) updateSealedCustomQuote();
+      updateEraPassportBadge();
+      updateBinderMarketBadges();
       status.textContent = '';
       await selectSet(sel.value);
       renderLadder();
@@ -2519,13 +2587,106 @@
     }
   }
 
+  function buildSetSelectOptionsHTML() {
+    const groups = new Map();
+    const movers = [];
+    for (const s of S.sets) {
+      if (!groups.has(s.series)) groups.set(s.series, []);
+      groups.get(s.series).push(s);
+      const sig = setMarketSignal(s);
+      if (sig) movers.push({ s, sig });
+    }
+    // Sort top movers: Dips (cheapest rips) first, then Spikes (highest card sell bonuses)
+    movers.sort((a, b) => (b.sig.dipPct - a.sig.dipPct) || (b.sig.boomPct - a.sig.boomPct));
+    const moversOpt = movers.length
+      ? `<optgroup label="🔥 Live Market Movers (Dip = Cheap Rip · Spike = Sell +%)">${movers.slice(0, 12).map(({ s, sig }) => {
+          const lead = sig.dipPct > 0
+            ? `📉 -${sig.dipPct}% DIP · ${s.name}`
+            : `📈 +${sig.boomPct}% SPIKE · ${s.name}`;
+          const extra = (sig.dipPct > 0 && sig.boomPct > 0) ? ` (+${sig.boomPct}% Sell)` : (sig.dipPct > 0 ? ' (Cheap Packs!)' : ' (Cards Sell Higher!)');
+          return `<option value="${esc(s.id)}">${esc(lead + extra)}</option>`;
+        }).join('')}</optgroup>`
+      : '';
+    const eraOpts = [...groups].map(([series, list]) =>
+      `<optgroup label="${esc(series)}">${list.map((s) => {
+        const sig = setMarketSignal(s);
+        const yr = (s.releaseDate || '').slice(0, 4);
+        return `<option value="${esc(s.id)}">${esc(s.name)} (${yr})${sig ? esc(sig.optSuffix) : ''}</option>`;
+      }).join('')}</optgroup>`
+    ).join('');
+    return moversOpt + eraOpts;
+  }
+
+  function refreshAllSetPickers(defaults = {}) {
+    if (!S.sets.length) return;
+    const chaosOpt = `<optgroup label="Special Draft"><option value="chaos">🎲 Chaos Draft (Random Era Every Pack!)</option></optgroup>`;
+    const optsHtml = buildSetSelectOptionsHTML();
+    const applySel = (selector, withChaos, fallbackVal) => {
+      const el = $(selector);
+      if (!el) return;
+      const keepVal = defaults[selector] || el.value || fallbackVal;
+      el.innerHTML = (withChaos ? chaosOpt : '') + optsHtml;
+      if (keepVal && (keepVal === 'chaos' ? withChaos : S.sets.some((s) => s.id === keepVal))) {
+        el.value = keepVal;
+      } else if (fallbackVal) {
+        el.value = fallbackVal;
+      }
+    };
+    applySel('#setSelect', true, defaults.battleVal || S.set?.id || 'sv3pt5');
+    applySel('#modeSetSelect', false, defaults.modeVal || S.modes.setId || 'sv3pt5');
+    applySel('#sealedSetSelect', false, defaults.sealedVal || 'sv3pt5');
+    applySel('#cupSetSelect', true, defaults.cupVal || 'sv3pt5');
+    applySel('#partySetSelect', false, defaults.partyVal || 'sv3pt5');
+
+    const sel = $('#setSelect');
+    if (sel) {
+      renderQuickSetChips('#quickSets', sel.value, true, (id) => { sel.value = id; selectSet(id); });
+    }
+    renderQuickSetChips('#modeQuickSets', $('#modeSetSelect')?.value || S.modes.setId, false, (id) => {
+      const ms = $('#modeSetSelect');
+      if (ms) ms.value = id;
+      S.modes.setId = id;
+      initModesView();
+    });
+  }
+
   function renderQuickSetChips(containerSel, activeId, includeBattleOnly, onPick) {
     const el = $(containerSel);
     if (!el) return;
-    const items = QUICK_SETS.filter((q) => (includeBattleOnly || !q.battleOnly) && (q.id === 'chaos' || S.sets.some((s) => s.id === q.id)));
-    el.innerHTML = items.map((q) =>
-      `<button type="button" class="qchip${q.id === activeId ? ' on' : ''}" data-qid="${esc(q.id)}">${q.label}</button>`
-    ).join('');
+    const baseItems = QUICK_SETS.filter((q) => (includeBattleOnly || !q.battleOnly) && (q.id === 'chaos' || S.sets.some((s) => s.id === q.id)));
+    const baseIds = new Set(baseItems.map((q) => q.id));
+
+    // Prepend up to 2 live Dipping sets (Cheap Rip!) and 2 Spiking sets (Cards Worth +%) that aren't already in QUICK_SETS
+    const extraMoveChips = [];
+    const dipExtras = S.sets.filter((s) => !baseIds.has(s.id) && (setMarketSignal(s)?.dipPct || 0) > 0).slice(0, 2);
+    const boomExtras = S.sets.filter((s) => !baseIds.has(s.id) && (setMarketSignal(s)?.boomPct || 0) > 0 && !(setMarketSignal(s)?.dipPct > 0)).slice(0, 2);
+    for (const s of [...dipExtras, ...boomExtras]) {
+      extraMoveChips.push({ id: s.id, label: esc(s.name), isDynamicMover: true });
+    }
+
+    const allChips = [
+      ...(includeBattleOnly ? baseItems.filter((q) => q.id === 'chaos') : []),
+      ...extraMoveChips,
+      ...baseItems.filter((q) => q.id !== 'chaos'),
+    ];
+
+    el.innerHTML = allChips.map((q) => {
+      const sObj = q.id !== 'chaos' ? S.sets.find((s) => s.id === q.id) : null;
+      const sig = sObj ? setMarketSignal(sObj) : null;
+      let cls = q.id === activeId ? ' on' : '';
+      let badgeHtml = '';
+      let tip = sObj ? sObj.name : 'Chaos Draft';
+      if (sig?.dipPct > 0) {
+        cls += ' qchip-dip';
+        badgeHtml = `<span class="qchip-tag dip">📉 -${sig.dipPct}%</span>`;
+        tip = `${sObj.name} — ${sig.dipSource}: Packs -${sig.dipPct}% OFF (Cheap to Rip & Battle!)`;
+      } else if (sig?.boomPct > 0) {
+        cls += ' qchip-boom';
+        badgeHtml = `<span class="qchip-tag boom">📈 +${sig.boomPct}%</span>`;
+        tip = `${sObj.name} — ${sig.boomSource}: Pulled cards sell for +${sig.boomPct}% more!`;
+      }
+      return `<button type="button" class="qchip${cls}" data-qid="${esc(q.id)}" title="${esc(tip)}">${q.label}${badgeHtml}</button>`;
+    }).join('');
     el.querySelectorAll('.qchip').forEach((btn) => {
       btn.onclick = () => onPick(btn.dataset.qid);
     });
@@ -2594,11 +2755,16 @@
       const packSize = L.c + L.u + L.rev + L.r;
       const risk = P.setRiskProfile(prep);
       const top1 = prep.topChases?.[0];
-      const onFlash = getFlashDeal().discountSet?.id === prep.set.id;
+      const sig = setMarketSignal(prep);
+      const trendHead = sig?.dipPct > 0
+        ? `📉 -${sig.dipPct}% Dip Active`
+        : sig?.boomPct > 0
+          ? `📈 +${sig.boomPct}% Card Spike`
+          : 'Top Chase';
       $('#setInfo').innerHTML = `
         <div><div class="k">Cards</div><div class="v">${prep.cards.length}</div></div>
         <div><div class="k">Pack size</div><div class="v">${packSize}</div></div>
-        <div><div class="k">${onFlash ? '⚡ 25% Flash Sale' : 'Top Chase'}</div><div class="v" style="color:var(--yellow)">${top1 ? `${money(top1.price)} (${risk.mult}×)` : '—'}</div></div>`;
+        <div><div class="k">${esc(trendHead)}</div><div class="v" style="color:${sig?.dipPct > 0 ? 'var(--win)' : 'var(--yellow)'}">${top1 ? `${money(top1.price)} (${risk.mult}×)` : '—'}</div></div>`;
       const rp = $('#riskPill');
       if (rp) {
         rp.textContent = `${risk.badge} · Up to ${risk.mult}×`;
@@ -2637,7 +2803,16 @@
   function updateCostReadout() {
     const cost = S.cfg.cost || 5;
     const total = S.cfg.stakes === 'free' ? 0 : cost * S.cfg.packs;
-    $('#packCostReadout').textContent = money(cost);
+    const prep = !S.cfg.chaos ? S.prep : null;
+    const sig = prep ? setMarketSignal(prep) : null;
+    const baseCost = prep?.suggestedCost || cost;
+    if (sig?.dipPct > 0 && baseCost > cost) {
+      $('#packCostReadout').innerHTML = `<s class="mkt-old-p">${money(baseCost)}</s><b style="color:var(--win)">${money(cost)}</b><span class="mkt-inline-pill dip">📉 -${sig.dipPct}% DIP · CHEAP RIP</span>`;
+    } else if (sig?.boomPct > 0) {
+      $('#packCostReadout').innerHTML = `${money(cost)}<span class="mkt-inline-pill boom">📈 +${sig.boomPct}% SELL SPIKE</span>`;
+    } else {
+      $('#packCostReadout').textContent = money(cost);
+    }
     $('#entryTotalReadout').textContent = S.cfg.stakes === 'free' ? 'Free Play (Practice — cards not kept)' : money(total);
     if (S.cfg.mode === 'cpu' && S.cfg.stakes === 'bankroll' && total > getBankroll()) {
       $('#entryTotalReadout').innerHTML = `<span style="color:#ff7b7b">${money(total)} (need ${money(total - getBankroll())} more — sell binder cards or switch to Free Play)</span>`;
@@ -5472,11 +5647,21 @@
       if (!byEraMap.has(lbl)) byEraMap.set(lbl, []);
       byEraMap.get(lbl).push(st);
     }
+    const setMktTagInfo = (st) => {
+      const sObj = S.sets.find((s) => s.id === st.id || s.name === st.name) || { id: st.id || '', name: st.name || '' };
+      const sig = setMarketSignal(sObj);
+      if (!sig) return null;
+      if (sig.boomPct > 0) return { cls: 'boom', txt: `📈 +${sig.boomPct}%`, opt: ` · 📈 +${sig.boomPct}% SELL` };
+      if (sig.dipPct > 0) return { cls: 'dip', txt: '🛡️ DIP', opt: ` · 🛡️ -${sig.dipPct}% DIP (HOLD)` };
+      return null;
+    };
+
     const jumpOpts = `<option value="all" ${S.binderSet === 'all' ? 'selected' : ''}>📚 All Sets (${setList.length}) · ${money(total)}</option>` +
       [...byEraMap.entries()].map(([eraLbl, list]) =>
-        `<optgroup label="${esc(eraLbl)}">${list.map((st) =>
-          `<option value="${esc(st.name)}" ${S.binderSet === st.name ? 'selected' : ''}>${st.unclaimed.length ? '🎁 ' : ''}${esc(st.name)} · ${st.uniqueIds}${st.totalInSet ? '/' + st.totalInSet + ' (' + st.pct + '%)' : ''} · ${money(st.val)}</option>`
-        ).join('')}</optgroup>`
+        `<optgroup label="${esc(eraLbl)}">${list.map((st) => {
+          const mt = setMktTagInfo(st);
+          return `<option value="${esc(st.name)}" ${S.binderSet === st.name ? 'selected' : ''}>${st.unclaimed.length ? '🎁 ' : ''}${esc(st.name)} · ${st.uniqueIds}${st.totalInSet ? '/' + st.totalInSet + ' (' + st.pct + '%)' : ''} · ${money(st.val)}${mt ? mt.opt : ''}</option>`;
+        }).join('')}</optgroup>`
       ).join('');
 
     const eraChipsHtml = ERA_BUCKETS
@@ -5488,17 +5673,20 @@
         <div class="st-top"><b>All Sets (${setList.length})</b><span class="st-val">${money(total)}</span></div>
         <div class="muted small">${count} cards total</div>
       </button>` +
-      eraFilteredSets.map((st) => `
+      eraFilteredSets.map((st) => {
+        const mt = setMktTagInfo(st);
+        return `
         <button class="set-tab ${S.binderSet === st.name ? 'on' : ''}" data-set="${esc(st.name)}">
           ${st.unclaimed.length ? `<span class="st-claim-dot" title="Master Set reward ready to claim!">🎁 +$${st.unclaimed.reduce((a, m) => a + m.reward, 0)}</span>` : ''}
           <div class="st-top">
             ${st.logo ? `<img src="${esc(img(st.logo))}" alt="">` : ''}
             <span class="st-val">${money(st.val)}</span>
           </div>
-          <div style="font-size:12px;font-weight:800;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.name)}</div>
+          <div style="font-size:12px;font-weight:800;max-width:168px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.name)}${mt ? `<span class="set-mkt-mini ${mt.cls}">${mt.txt}</span>` : ''}</div>
           <div class="muted small" style="font-size:10.5px">${st.uniqueIds}${st.totalInSet ? `/${st.totalInSet} (${st.pct}%)` : ' cards'}</div>
           ${st.totalInSet ? `<div class="st-prog"><div class="st-prog-fill" style="width:${st.pct}%"></div></div>` : ''}
-        </button>`).join('');
+        </button>`;
+      }).join('');
 
     shelf.innerHTML = `
       <div class="binder-org-top">
@@ -5553,12 +5741,13 @@
         coverGrid.innerHTML = eraFilteredSets.map((st) => {
           const packThumb = (st.id && P.realPackArtUrl) ? P.realPackArtUrl(st.id, 0) : '';
           const claimTotal = st.unclaimed.reduce((a, m) => a + m.reward, 0);
+          const mt = setMktTagInfo(st);
           return `<button type="button" class="binder-cover ${claimTotal > 0 ? 'has-claim' : ''}" data-open-cover="${esc(st.name)}">
             <div class="bc-top">
               ${st.logo ? `<img class="bc-logo" src="${esc(img(st.logo))}" alt="${esc(st.name)}" loading="lazy">` : `<b style="font-size:15px">${esc(st.name)}</b>`}
               ${packThumb ? `<img class="bc-pack-peek" src="${esc(img(packThumb))}" alt="" loading="lazy" onerror="this.remove()">` : ''}
             </div>
-            <div class="bc-name">${esc(st.name)}</div>
+            <div class="bc-name">${esc(st.name)}${mt ? `<span class="set-mkt-mini ${mt.cls}">${mt.txt}</span>` : ''}</div>
             <div class="bc-stats">
               <span class="muted">${st.uniqueIds}${st.totalInSet ? ` / ${st.totalInSet} (${st.pct}%)` : ' cards'}</span>
               <span class="bc-val">${money(st.val)}</span>
@@ -5742,12 +5931,15 @@
         : sort === 'number' ? (a, b) => (parseInt(a.number, 10) || 9999) - (parseInt(b.number, 10) || 9999) || (a.name || '').localeCompare(b.name || '')
           : sort === 'recent' ? (a, b) => (Number(b.last) || 0) - (Number(a.last) || 0) || numPrice(b) - numPrice(a)
             : sort === 'graded' ? (a, b) => (Number(b.grade) || 0) - (Number(a.grade) || 0) || numPrice(b) - numPrice(a)
-              : (a, b) => numPrice(b) - numPrice(a) || (Number(b.grade) || 0) - (Number(a.grade) || 0)
+              : sort === 'spike' ? (a, b) => ((marketSellBonusInfo(b)?.pct || 0) - (marketSellBonusInfo(a)?.pct || 0)) || (effectiveSellPrice(b) - effectiveSellPrice(a))
+                : (a, b) => numPrice(b) - numPrice(a) || (Number(b.grade) || 0) - (Number(a.grade) || 0)
     );
     const matchesFilter = (e) => {
       if (S.binderFilter === 'graded' && (!e.grade || e.missing)) return false;
       if (S.binderFilter === 'raw' && (e.grade || e.missing)) return false;
       if (S.binderFilter === 'locked' && (e.missing || !lockedSet.has(e.id))) return false;
+      if (S.binderFilter === 'spiking' && (e.missing || cardMarketAdvice(e)?.kind !== 'sell')) return false;
+      if (S.binderFilter === 'dipping' && (e.missing || cardMarketAdvice(e)?.kind !== 'hold')) return false;
       if (q && !`${e.name} ${e.set || ''} ${e.number || ''} ${e.rarity || ''} ${e.variant || ''}`.toLowerCase().includes(q)) return false;
       return true;
     };
@@ -5784,10 +5976,10 @@
       } catch {}
     }
 
-    // When "All Sets" is selected and sorting by Value / Graded / Recent / Name,
+    // When "All Sets" is selected and sorting by Value / Spike / Graded / Recent / Name,
     // sort ALL cards across every set together so your highest-value grails truly sit at #1!
     const unifiedAll = S.binderSet === 'all' && sort !== 'number';
-    const sortLabels = { value: 'Highest Value', graded: 'Highest Grade', recent: 'Most Recent', name: 'Name (A–Z)' };
+    const sortLabels = { value: 'Highest Value', spike: 'Sell Bonus %', graded: 'Highest Grade', recent: 'Most Recent', name: 'Name (A–Z)' };
     let visibleSets;
     if (unifiedAll) {
       const flat = sortCards(allCards.filter(matchesFilter));
@@ -5813,7 +6005,11 @@
       } else {
         secWrap.innerHTML = S.binderFilter === 'locked'
           ? '<div class="empty">No locked cards yet — tap the 🔓 icon on any card in your Binder to lock &amp; protect it from accidental selling or Trade-Ups!</div>'
-          : '<div class="empty">No cards match that filter.</div>';
+          : S.binderFilter === 'spiking'
+            ? '<div class="empty">No cards in your Binder are spiking right now — tap <b>📊 Market</b> to see active Boom sets, Slab Waves &amp; Hot Buybacks!</div>'
+            : S.binderFilter === 'dipping'
+              ? '<div class="empty">None of your Binder cards belong to a set currently in a 📉 Market Dip!</div>'
+              : '<div class="empty">No cards match that filter.</div>';
       }
       return;
     }
@@ -5860,9 +6056,14 @@
       const locked = lockedSet.has(e.id);
       const isSel = selMode && S.binderSelected.has(e.id);
       const mktBonus = marketSellBonusInfo(e);
+      const mktAdv = cardMarketAdvice(e);
+      const isHoldDip = !mktBonus && mktAdv?.kind === 'hold';
       const centMeta = (!sm && P.centeringMeta) ? P.centeringMeta(e) : null;
       const showGemCent = !!(centMeta && centMeta.id === 'gem' && (Number(e.price) || 0) >= 4);
       const sellVal = effectiveSellPrice(e);
+      const priceLineHtml = (mktBonus && sellVal > e.price)
+        ? `<s class="mkt-old-p">${money(e.price)}</s><b class="mkt-up-p">${money(sellVal)}</b>`
+        : money(e.price);
       const subMeta = isUnified && e.set
         ? `${esc(e.set)}${e.rarity ? ' · ' + esc(e.rarity) : ''}${e.reverse ? ' · Rev' : ''}`
         : `${esc(e.rarity || '')}${e.reverse ? ` · ${esc(revS?.label || 'Reverse Holo')}` : ''}`;
@@ -5874,19 +6075,19 @@
           ${!selMode ? `<button type="button" class="lock-btn ${locked ? 'on' : ''}" data-lock="${esc(e.id)}" title="${locked ? 'Locked (protected from selling & Trade-Ups) — tap to unlock' : 'Lock card to protect from selling & Trade-Ups'}">${locked ? '🔒' : '🔓'}</button>` : ''}
           ${e.isPop1 ? `<span class="pop1-badge" title="World First POP 1 Graded Slab!">🏆 POP 1</span>` : ''}
           ${showGemCent ? `<span class="gem-center-pill" title="50/50 Pristine Centering — 2.2× PSA 10 &amp; BGS Black Label Odds!">🎯 50/50</span>` : ''}
-          ${mktBonus ? `<span class="hot-buyback-pill ${mktBonus.pct >= 30 ? 'market-boom-pill' : ''}" title="${esc(mktBonus.reason)}">${esc(mktBonus.tag)}</span>` : ''}
+          ${mktBonus ? `<span class="hot-buyback-pill ${mktBonus.pct >= 30 ? 'market-boom-pill' : ''}" title="${esc(mktBonus.reason)}">${esc(mktBonus.tag)}</span>` : (isHoldDip ? `<span class="hold-dip-pill" title="${esc(mktAdv.reason)}">🛡️ DIP · HOLD</span>` : '')}
           ${wellTabs}
           ${revS ? revOverlayHTML(revS) : ''}
           <div class="fallback"><b>${esc(e.name)}</b><span>${esc(e.rarity || '')}</span></div>
           <img data-src="${hdImg(e.large || e.img, e.img)}" alt="${esc(e.name)}">
         </div>
         ${sm ? `<div class="mini-slab-etch"><span>#${esc(String(e.cert || '84920144').slice(-8))}</span><span>${esc(sm.grader === 'BGS' ? 'BECKETT' : sm.grader)}</span></div>` : ''}
-        <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${money(e.price)}</span></div>
+        <div class="meta"><span class="n" title="${esc(e.name)}">${e.number ? '#' + esc(e.number) + ' ' : ''}${esc(e.name)}</span><span class="p">${priceLineHtml}</span></div>
         <div class="meta"><span class="n" title="${subMeta}">${subMeta}</span>${e.qty > 1 ? `<span class="qty">×${e.qty}</span>` : ''}</div>
         ${!selMode ? `<div class="bcard-actions">
           ${locked
             ? `<button class="btn xs ghost" data-lock="${esc(e.id)}" title="Locked — tap to unlock before selling">🔒 Locked</button>`
-            : `<button class="btn xs green" data-sell="${esc(e.id)}" title="${mktBonus ? esc(mktBonus.reason) : 'Sell 1 copy'}">Sell ${money(sellVal)}${mktBonus ? (mktBonus.pct >= 30 ? ' 📈' : ' 🔥') : ''}</button>`}
+            : `<button class="btn xs green" data-sell="${esc(e.id)}" title="${mktBonus ? esc(mktBonus.reason) : (isHoldDip ? esc(mktAdv.reason) : 'Sell 1 copy')}">Sell ${money(sellVal)}${mktBonus ? (mktBonus.pct >= 30 ? ' 📈' : ' 🔥') : (isHoldDip ? ' 🛡️' : '')}</button>`}
           ${!e.grade
             ? `<button class="btn xs" data-grade="${esc(e.id)}" title="Grade with PSA, BGS, CGC, or TAG">Grade</button>`
             : `<button class="btn xs" data-upgrade="${esc(e.id)}" title="Crack open to raw or crossover to another company">Crack/Cross</button>`}
@@ -6202,6 +6403,8 @@
     const typeMode = S.massSellType || 'raw';
     const slabMode = S.massSellSlabMode || 'non10';
     const protectShowcase = S.massSellProtectShowcase !== false;
+    const skipDip = S.massSellSkipDip !== false;
+    const spikingVisible = visibleOwned.filter((e) => cardMarketAdvice(e)?.kind === 'sell').length;
     const rawCount = Math.min(10, t.rawSelected);
 
     bar.innerHTML = `
@@ -6226,6 +6429,7 @@
             ${[1, 5, 10, 25, 50].map((v) => `<button type="button" class="ms-chip ${Math.abs(maxP - v) < 0.01 ? 'on' : ''}" data-msp="${v}">$${v}</button>`).join('')}
           </div>
           <button type="button" class="btn xs primary" id="msApplyRuleBtn">✓ Select Matching</button>
+          <button type="button" class="btn xs green" id="msSelectSpikingBtn" title="Select every card &amp; slab currently getting a +25%..+44% Market Sell Spike!">📈 Spiking${spikingVisible ? ` (${spikingVisible})` : ''}</button>
           <button type="button" class="btn xs" id="msAllBtn">All Shown (${visibleOwned.length})</button>
           <button type="button" class="btn xs ghost" id="msClearBtn">Clear</button>
         </div>
@@ -6239,6 +6443,9 @@
           </label>
           <label class="keep-one-lbl" title="Automatically skip cards pinned to your Trophy Showcase">
             <input type="checkbox" id="msProtShowcaseChk" ${protectShowcase ? 'checked' : ''} /> Protect ★ Showcase
+          </label>
+          <label class="keep-one-lbl" title="Automatically skip cards from sets currently in a Market Dip so you hold them for a future Boom!">
+            <input type="checkbox" id="msSkipDipChk" ${skipDip ? 'checked' : ''} /> 🛡️ Hold Dipping
           </label>
         </div>
         <div class="ms-action-btns">
@@ -6277,11 +6484,12 @@
       S.massSellMaxPrice = cutoff;
       // Replace previous selection so tightening $10 -> $1 or switching Raw -> Slabs never leaves stale cards selected
       S.binderSelected.clear();
-      let selected = 0, skippedProtected = 0, skippedGem10 = 0;
+      let selected = 0, skippedProtected = 0, skippedGem10 = 0, skippedDip = 0;
       for (const e of visibleOwned) {
         if (lockedSet.has(e.id)) { skippedProtected++; continue; }
         if (S.massSellProtectShowcase !== false && showcaseSet.has(e.id)) { skippedProtected++; continue; }
         if (!matchAll) {
+          if (S.massSellSkipDip !== false && cardMarketAdvice(e)?.kind === 'hold') { skippedDip++; continue; }
           const isSlab = (Number(e.grade) || 0) > 0;
           if (S.massSellType === 'raw' && isSlab) continue;
           if (S.massSellType === 'slabs' && !isSlab) continue;
@@ -6296,12 +6504,39 @@
         const notes = [];
         if (skippedProtected) notes.push(`${skippedProtected} 🔒/★ protected`);
         if (skippedGem10) notes.push(`${skippedGem10} Gem 10 kept safe`);
+        if (skippedDip) notes.push(`${skippedDip} 🛡️ Dipping held`);
         showToast(`Selected ${selected} matching card${selected === 1 ? '' : 's'}${notes.length ? ` (${notes.join(' · ')})` : ''}.`, 'win');
       } else {
         const notes = [];
         if (skippedProtected) notes.push(`${skippedProtected} protected by 🔒/★`);
         if (skippedGem10) notes.push(`${skippedGem10} Gem 10 slabs skipped`);
+        if (skippedDip) notes.push(`${skippedDip} 🛡️ Dipping held`);
         showToast(notes.length ? `No eligible matches (${notes.join(' · ')}).` : `No ${S.massSellType === 'slabs' ? 'slabs' : S.massSellType === 'raw' ? 'raw cards' : 'cards'} matched Under ${money(cutoff)}.`, 'info');
+      }
+    };
+
+    const selectSpikingCards = () => {
+      const lockedSet = getLockedSet();
+      const showcaseSet = new Set(getShowcaseIds());
+      S.binderSelected.clear();
+      let selected = 0, skippedProtected = 0, skippedGem10 = 0;
+      for (const e of visibleOwned) {
+        if (cardMarketAdvice(e)?.kind !== 'sell') continue;
+        if (lockedSet.has(e.id)) { skippedProtected++; continue; }
+        if (S.massSellProtectShowcase !== false && showcaseSet.has(e.id)) { skippedProtected++; continue; }
+        const isSlab = (Number(e.grade) || 0) > 0;
+        if (isSlab && S.massSellSlabMode === 'non10' && isGem10Slab(e)) { skippedGem10++; continue; }
+        S.binderSelected.add(e.id);
+        selected++;
+      }
+      renderBinder();
+      if (selected > 0) {
+        const notes = [];
+        if (skippedProtected) notes.push(`${skippedProtected} 🔒/★ protected`);
+        if (skippedGem10) notes.push(`${skippedGem10} Gem 10 kept safe`);
+        showToast(`📈 Selected ${selected} spiking card${selected === 1 ? '' : 's'} (+25%..+44% sell bonus)${notes.length ? ` · ${notes.join(' · ')}` : ''}!`, 'win');
+      } else {
+        showToast('No unlocked spiking cards in this view right now — tap 📊 Market to check active Boom sets & Slab Waves!', 'info');
       }
     };
 
@@ -6346,6 +6581,7 @@
       }
     });
     $('#msApplyRuleBtn').onclick = () => applyRuleSelection(false);
+    $('#msSelectSpikingBtn').onclick = selectSpikingCards;
     $('#msAllBtn').onclick = () => applyRuleSelection(true);
     $('#msClearBtn').onclick = () => { S.binderSelected.clear(); renderBinder(); };
     $('#msKeepOneChk').onchange = (ev) => { S.binderKeepOne = ev.target.checked; renderMassSellBar(visibleOwned, load('ppb_binder', {})); };
@@ -6355,6 +6591,16 @@
         const scSet = new Set(getShowcaseIds());
         for (const k of [...S.binderSelected]) {
           if (scSet.has(k)) S.binderSelected.delete(k);
+        }
+      }
+      renderBinder();
+    };
+    $('#msSkipDipChk').onchange = (ev) => {
+      S.massSellSkipDip = ev.target.checked;
+      if (S.massSellSkipDip) {
+        const curBinder = load('ppb_binder', {});
+        for (const k of [...S.binderSelected]) {
+          if (cardMarketAdvice(curBinder[k])?.kind === 'hold') S.binderSelected.delete(k);
         }
       }
       renderBinder();
@@ -7166,6 +7412,15 @@
     if (gyroBtn) {
       gyroBtn.classList.toggle('hidden', !(can3d && typeof window.DeviceOrientationEvent !== 'undefined'));
     }
+    const binderEntry = binderKey ? load('ppb_binder', {})[binderKey] : null;
+    const probeEntry = binderEntry || (isSealedShowcase ? null : {
+      cardId: '',
+      set: setName || '',
+      price: Number(price) || 0,
+      grade: Number(grade) || 0,
+      grader: slabObj?.grader || '',
+    });
+    const zoomMktAdv = probeEntry ? cardMarketAdvice(probeEntry) : null;
     $('#zoomInfo').textContent = `${name}${number ? ' #' + number : ''}${variant ? ' · ' + variant : ''}${rarity ? ' · ' + rarity : ''} · ${money(price)}${setName ? ' · ' + setName : ''}`;
     const chips = [];
     if (breakdown?.market) chips.push(`<span>Market <b>${money(breakdown.market)}</b></span>`);
@@ -7173,9 +7428,14 @@
     if (breakdown?.mid) chips.push(`<span>Mid <b>${money(breakdown.mid)}</b></span>`);
     if (breakdown?.high) chips.push(`<span>High <b>${money(breakdown.high)}</b></span>`);
     if (source) chips.push(`<span>${esc(source)}${updatedAt ? ` (${esc(updatedAt)})` : ''}</span>`);
+    if (zoomMktAdv?.kind === 'sell') {
+      const baseP = Number(binderEntry?.price ?? price) || 0;
+      const boostedP = +(baseP * (1 + zoomMktAdv.pct / 100)).toFixed(2);
+      chips.push(`<span class="zoom-mkt-callout sell"><b>${esc(zoomMktAdv.tag)}:</b> Sells for <b>${money(boostedP)}</b> (base ${money(baseP)}) — ${esc(zoomMktAdv.reason)}</span>`);
+    } else if (zoomMktAdv?.kind === 'hold') {
+      chips.push(`<span class="zoom-mkt-callout hold"><b>🛡️ HOLD (SET IN -${zoomMktAdv.pct}% DIP):</b> ${esc(setName || 'This set')} packs are discounted right now — rip cheap &amp; hold cards until a +34%..+44% Market Boom!</span>`);
+    }
     $('#zoomPrices').innerHTML = chips.join('');
-
-    const binderEntry = binderKey ? load('ppb_binder', {})[binderKey] : null;
     if (gradeBtn) {
       gradeBtn.classList.toggle('hidden', !binderEntry);
       if (binderEntry) {
@@ -7802,12 +8062,17 @@
     const b = S.modes.box;
     const ar = S.modes.activeRip;
     const isFreeMode = S.modes.stakes === 'free';
+    const baseSingle = Number(prep.suggestedCost) || 0;
     const singleCost = isFreeMode ? 0 : effectivePackCost(prep);
     const boxCost = isFreeMode ? 0 : boxPriceFor(prep);
+    const baseBoxCost = Math.round(baseSingle * 36 * 0.85);
     const bundleCost = isFreeMode ? 0 : bundlePriceFor(prep);
+    const baseBundleCost = +(baseSingle * 6 * 0.92).toFixed(2);
     const loose36 = +(effectivePackCost(prep) * 36).toFixed(2);
     const isFlash = getFlashDeal().discountSet.id === prep.set.id;
     const activeDip = isSetInDip(prep);
+    const mktSig = setMarketSignal(prep);
+    const hasSale = !isFreeMode && baseSingle > singleCost + 0.01;
 
     const heroWrap = $('#boxHeroWrap');
     const trayWrap = $('#boxTrayWrap');
@@ -7821,7 +8086,7 @@
 
     if (heroWrap) {
       const boxVisual = boosterBoxArtHTML(activeSetName, logoImg, packImg, activeSetId, activeKind, true);
-      const dealBadges = `${activeDip ? ` <span class="pill" style="background:rgba(53,208,127,.22);border:1px solid rgba(53,208,127,.6);color:var(--win)">📉 -${activeDip.pct}% MARKET DIP</span>` : ''}${isFlash && (!activeDip || activeDip.pct < 25) ? ' <span class="pill" style="background:rgba(53,208,127,.2);border:1px solid rgba(53,208,127,.5);color:var(--win)">⚡ 25% FLASH DEAL</span>' : ''}`;
+      const dealBadges = `${activeDip ? ` <span class="mkt-inline-pill dip" title="${esc(mktSig.dipReason || '')}">📉 -${activeDip.pct}% DIP · CHEAP RIP</span>` : ''}${isFlash && (!activeDip || activeDip.pct < 25) ? ' <span class="mkt-inline-pill dip">⚡ -25% FLASH DEAL</span>' : ''}${mktSig.boomPct > 0 ? ` <span class="mkt-inline-pill boom" title="${esc(mktSig.boomReason || '')}">📈 +${mktSig.boomPct}% CARD SELL SPIKE</span>` : ''}`;
       const badgeLine = b
         ? `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">${b.fromSealed ? '💼 UNSEALED FROM VAULT · ' : ''}📦 ${totalPacks}-PACK ${activeKind === 'bundle' ? 'BOOSTER BUNDLE' : 'BOOSTER BOX'}</span>`
         : `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">🃏 1 PACK · 🎁 6-PK BUNDLE · 📦 36-PK BOX</span>${dealBadges}`;
@@ -7829,7 +8094,7 @@
         ? `Opened <b>${b.opened} / ${totalPacks}</b> packs · Tap any sealed pack in the tray to tear &amp; flip cards one-by-one, or instant-rip batches!`
         : isFreeMode
           ? `Practice ripping <b>1 Single Pack</b>, a <b>6-Pack Bundle</b>, or a <b>36-Pack Booster Box</b> for free — tear the foil wrapper &amp; flip cards one-by-one!`
-          : `Rip <b>1 Pack</b> (<b>${money(singleCost)}</b> · EV ~${money(prep.ev)}), a <b>6-Pack Bundle</b> at <b>8% off</b> (<b>${money(bundleCost)}</b>), or a <b>36-Pack Booster Box</b> at <b>15% off</b> (<b>${money(boxCost)}</b> vs ${money(loose36)} loose).`;
+          : `Rip <b>1 Pack</b> (${hasSale ? `<s class="mkt-old-p">${money(baseSingle)}</s> ` : ''}<b style="${hasSale ? 'color:var(--win)' : ''}">${money(singleCost)}</b> · EV ~${money(prep.ev)}), a <b>6-Pack Bundle</b> at <b>8% off</b> (${hasSale ? `<s class="mkt-old-p">${money(baseBundleCost)}</s> ` : ''}<b style="${hasSale ? 'color:var(--win)' : ''}">${money(bundleCost)}</b>), or a <b>36-Pack Booster Box</b> at <b>15% off</b> (${hasSale ? `<s class="mkt-old-p">${money(baseBoxCost)}</s> ` : ''}<b style="${hasSale ? 'color:var(--win)' : ''}">${money(boxCost)}</b> vs ${money(loose36)} loose).${mktSig.boomPct > 0 ? ` <b style="color:var(--yellow)">Pulled cards sell +${mktSig.boomPct}% higher right now!</b>` : ''}`;
       heroWrap.innerHTML = `
         <div class="box-hero-visual">${boxVisual}</div>
         <div class="box-hero-info">
@@ -7843,7 +8108,7 @@
     }
 
     if (!b) {
-      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> · 1 Pack: <b>${isFreeMode ? 'Free' : money(singleCost)}</b> · 6-Pk Bundle: <b>${isFreeMode ? 'Free' : money(bundleCost)}</b> (8% off) · 36-Pk Box: <b>${isFreeMode ? 'Free' : money(boxCost)}</b> (15% off)`;
+      $('#boxSummary').innerHTML = `<b>${esc(prep.set.name)}</b> · 1 Pack: ${isFreeMode ? '<b>Free</b>' : `${hasSale ? `<s class="mkt-old-p">${money(baseSingle)}</s> ` : ''}<b style="${hasSale ? 'color:var(--win)' : ''}">${money(singleCost)}</b>`} · 6-Pk Bundle: ${isFreeMode ? '<b>Free</b>' : `${hasSale ? `<s class="mkt-old-p">${money(baseBundleCost)}</s> ` : ''}<b style="${hasSale ? 'color:var(--win)' : ''}">${money(bundleCost)}</b>`} (8% off) · 36-Pk Box: ${isFreeMode ? '<b>Free</b>' : `${hasSale ? `<s class="mkt-old-p">${money(baseBoxCost)}</s> ` : ''}<b style="${hasSale ? 'color:var(--win)' : ''}">${money(boxCost)}</b>`} (15% off)${mktSig.dipPct > 0 && !isFreeMode ? ` <span class="mkt-inline-pill dip">📉 -${mktSig.dipPct}% DIP</span>` : ''}${mktSig.boomPct > 0 ? ` <span class="mkt-inline-pill boom">📈 +${mktSig.boomPct}% SELL SPIKE</span>` : ''}`;
       if ($('#buySinglePackBtn')) {
         $('#buySinglePackBtn').classList.remove('hidden');
         $('#buySinglePackBtn').textContent = isFreeMode ? '🃏 Rip 1 Pack (Practice)' : `🃏 Rip 1 Pack (${money(singleCost)})`;
