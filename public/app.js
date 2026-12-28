@@ -1021,13 +1021,135 @@
     grid.innerHTML = list.map((t) => `<span class="trophy-pill">${esc(t)}</span>`).join('');
   }
 
-  // ---------------- 📣 Live Global "Big Hit" News Ticker (SSE) ----------------
+  // ---------------- 📣 Live Global "Big Hit" News Ticker & Feed Modal (SSE) ----------------
   let globalHits = [];
   let hitFeedES = null;
-  function broadcastGlobalHit({ name, set, rarity, tier, price, img: imgUrl, large, badge, godPack, grader, grade, disp, blackLabel, pristine, tagScore }) {
+  let unreadLiveHits = 0;
+  let liveHitsModalFilter = 'live';
+
+  function formatRelativeHitTime(ts, longForm = false) {
+    const t = Number(ts) || 0;
+    if (!t) return '';
+    const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (sec < 45) return longForm ? 'Just now' : 'now';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return longForm ? `${min}m ago` : `${min}m`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return longForm ? `${hr}h ago` : `${hr}h`;
+    const d = Math.floor(hr / 24);
+    return longForm ? `${d}d ago` : `${d}d`;
+  }
+
+  function hitActionVerb(h) {
+    const act = h?.action || (h?.grade > 0 ? 'graded' : 'pulled');
+    if (act === 'graded') return { icon: '🏆', word: 'graded' };
+    if (act === 'forged') return { icon: '🔥', word: 'forged' };
+    if (act === 'won') return { icon: '🔨', word: 'won' };
+    return { icon: '🃏', word: 'pulled' };
+  }
+
+  function syncUnreadHitBadge() {
+    const el = $('#liveHitUnread');
+    if (!el) return;
+    if (unreadLiveHits > 0) {
+      el.textContent = `+${unreadLiveHits > 9 ? '9+' : unreadLiveHits}`;
+      el.classList.remove('hidden');
+    } else {
+      el.textContent = '';
+      el.classList.add('hidden');
+    }
+  }
+
+  function inspectHitRecord(h, fallbackSource = 'Live Hits Feed') {
+    if (!h) return;
+    const isSlab = (Number(h.grade) || 0) > 0 && h.grader;
+    const sm = isSlab ? slabMeta(h) : null;
+    openZoomCard({
+      imgUrl: h.large || h.img,
+      smallUrl: h.img || h.large || '',
+      name: h.name,
+      rarity: h.rarity || '',
+      variant: sm ? sm.fullLabel : (h.badge || (h.godPack ? '✨ God Pack Pull' : '')),
+      price: h.price,
+      setName: h.set || '',
+      source: h.trainer ? `${fallbackSource} · ${h.trainer}` : fallbackSource,
+      grade: h.grade || 0,
+      slabLabel: sm?.fullLabel || '',
+      slabObj: sm ? { ...sm, tagScore: h.tagScore || null } : null,
+    });
+  }
+
+  function wireHorizontalWheelAndDrag(trackEl, onScrollCb = null) {
+    if (!trackEl || trackEl.dataset.pcScrollWired === '1') return;
+    trackEl.dataset.pcScrollWired = '1';
+
+    trackEl.addEventListener('wheel', (e) => {
+      if (trackEl.scrollWidth <= trackEl.clientWidth + 2) return;
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (!delta) return;
+      const atStart = trackEl.scrollLeft <= 0 && delta < 0;
+      const atEnd = trackEl.scrollLeft + trackEl.clientWidth >= trackEl.scrollWidth - 1 && delta > 0;
+      if (atStart || atEnd) return;
+      e.preventDefault();
+      trackEl.scrollLeft += delta;
+      if (onScrollCb) onScrollCb();
+    }, { passive: false });
+
+    let dragStartX = 0;
+    let startScrollLeft = 0;
+    let dragging = false;
+    let movedPx = 0;
+
+    trackEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      dragging = true;
+      movedPx = 0;
+      dragStartX = e.clientX;
+      startScrollLeft = trackEl.scrollLeft;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - dragStartX;
+      movedPx = Math.max(movedPx, Math.abs(dx));
+      if (movedPx > 5) {
+        trackEl.classList.add('is-dragging');
+        trackEl.scrollLeft = startScrollLeft - dx;
+        if (onScrollCb) onScrollCb();
+      }
+    });
+
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      trackEl.classList.remove('is-dragging');
+      if (movedPx > 6) {
+        trackEl.dataset.suppressClickUntil = String(Date.now() + 180);
+      }
+    };
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+
+    trackEl.addEventListener('click', (e) => {
+      if (Date.now() < Number(trackEl.dataset.suppressClickUntil || 0)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    if (onScrollCb) {
+      trackEl.addEventListener('scroll', onScrollCb, { passive: true });
+    }
+  }
+
+  function broadcastGlobalHit({ name, set, rarity, tier, price, img: imgUrl, large, badge, godPack, isPop1, action, kind, grader, grade, disp, blackLabel, pristine, tagScore }) {
     if (!name) return;
+    const myUid = window.PokeCloud?.getUser()?.uid || '';
     const payload = {
       trainer: currentTrainerName(),
+      trainerUid: String(myUid || '').slice(0, 128),
+      action: String(action || '').slice(0, 16),
+      kind: String(kind || '').slice(0, 16),
       name: String(name).slice(0, 90),
       set: String(set || '').slice(0, 80),
       rarity: String(rarity || '').slice(0, 60),
@@ -1037,6 +1159,7 @@
       large: String(large || imgUrl || '').slice(0, 400),
       badge: String(badge || '').slice(0, 32),
       godPack: !!godPack,
+      isPop1: !!isPop1,
       grader: String(grader || '').slice(0, 12),
       grade: Number(grade) || 0,
       disp: String(disp || '').slice(0, 12),
@@ -1050,17 +1173,31 @@
       body: JSON.stringify(payload),
     }).catch(() => {});
   }
+
   function setLiveBarMode(mode) {
     const bar = $('#liveBar');
     if (!bar) return;
     const m = mode === 'hits' ? 'hits' : mode === 'market' ? 'market' : 'deals';
+    const prev = bar.dataset.mode || 'deals';
+    if (m === 'hits' && prev === 'hits') {
+      openLiveHitsModal('live');
+      return;
+    }
     bar.dataset.mode = m;
     bar.querySelectorAll('.lb-tab').forEach((b) => b.classList.toggle('on', b.dataset.lbm === m));
     $('#flashTicker')?.classList.toggle('hidden', m !== 'deals');
     $('#marketTicker')?.classList.toggle('hidden', m !== 'market');
     $('#globalHitTicker')?.classList.toggle('hidden', m !== 'hits');
-    if (m === 'market') renderMarketTicker();
+    if (m === 'hits') {
+      unreadLiveHits = 0;
+      syncUnreadHitBadge();
+      renderGlobalHitTicker();
+    } else if (m === 'market') {
+      renderMarketTicker();
+    }
+    bar.querySelectorAll('.ft-items').forEach((el) => wireHorizontalWheelAndDrag(el));
   }
+
   function renderGlobalHitTicker() {
     const wrap = $('#globalHitTicker');
     if (!wrap) return;
@@ -1068,46 +1205,172 @@
     if (cnt) cnt.textContent = globalHits.length ? `(${globalHits.length})` : '';
     const bar = $('#liveBar');
     if (bar) wrap.classList.toggle('hidden', bar.dataset.mode !== 'hits');
+    const prevScroll = wrap.querySelector('.hit-ticker-track')?.scrollLeft || 0;
+
     if (!globalHits.length) {
       wrap.innerHTML = `
-        <div class="hit-ticker-track"><span class="muted small">Pull a <b>$50+ Grail</b>, <b>✨ God Pack</b>, or <b>Gem 10 Slab</b> to broadcast live!</span></div>`;
+        <div class="hit-ticker-track"><span class="muted small">Pull a <b>$12+ Hit</b>, <b>Ultra/Illustration Rare</b>, <b>✨ God Pack</b>, or <b>Gem 10 Slab</b> to broadcast live!</span></div>
+        <button type="button" class="hit-open-feed-btn" id="openLiveHitsBtn" title="View your personal hits &amp; live family feed">📋 Feed</button>`;
+      $('#openLiveHitsBtn')?.addEventListener('click', () => openLiveHitsModal('mine'));
       return;
     }
+
+    const now = Date.now();
     wrap.innerHTML = `
-      <span class="hit-ticker-badge"><span class="hit-ticker-dot"></span>LIVE HITS</span>
-      <div class="hit-ticker-track">
-        ${globalHits.slice(0, 20).map((h, i) => {
-          const isMega = h.godPack || h.blackLabel || h.pristine || h.price >= 150;
-          const bTag = h.badge ? ` · ${esc(h.badge)}` : (h.godPack ? ' · ✨ GOD PACK' : '');
-          return `<button type="button" class="hit-chip ${isMega ? 'is-mega' : ''}" data-gh-idx="${i}" title="Tap to inspect ${esc(h.name)}">
+      <button type="button" class="hit-nav-btn" id="hitPrevBtn" title="Scroll live hits left" aria-label="Scroll live hits left">‹</button>
+      <div class="hit-ticker-track" id="hitTickerTrack">
+        ${globalHits.slice(0, 35).map((h, i) => {
+          const isMega = h.godPack || h.blackLabel || h.pristine || h.isPop1 || h.price >= 100;
+          const isFresh = (now - (Number(h.t) || 0)) < 90000;
+          const verb = hitActionVerb(h);
+          const pillText = h.isPop1 ? '🏆 POP 1' : (h.badge || (h.godPack ? '✨ GOD PACK' : ''));
+          const rel = formatRelativeHitTime(h.t, false);
+          return `<button type="button" class="hit-chip ${isMega ? 'is-mega' : ''} ${isFresh ? 'is-fresh' : ''}" data-gh-idx="${i}" title="${esc(h.trainer)} ${verb.word} ${esc(h.name)}${h.set ? ' (' + esc(h.set) + ')' : ''} · ${money(h.price)} — click to inspect in 3D">
             ${h.img ? `<img src="${img(h.img)}" alt="">` : ''}
             <span class="hc-who">${esc(h.trainer)}</span>
-            <span>pulled <b>${esc(h.name)}</b>${bTag}</span>
+            <span>${verb.icon} <b>${esc(h.name)}</b></span>
+            ${pillText ? `<span class="hc-badge">${esc(pillText)}</span>` : (h.set ? `<span class="hc-set">${esc(h.set)}</span>` : '')}
             <span class="hc-price">${money(h.price)}</span>
+            ${rel ? `<span class="hc-time">${esc(rel)}</span>` : ''}
           </button>`;
         }).join('')}
-      </div>`;
+      </div>
+      <button type="button" class="hit-nav-btn" id="hitNextBtn" title="Scroll live hits right" aria-label="Scroll live hits right">›</button>
+      <button type="button" class="hit-open-feed-btn" id="openLiveHitsBtn" title="Open full scrollable Live Pulls &amp; Grails Feed">📋 All (${globalHits.length})</button>`;
+
+    const track = $('#hitTickerTrack');
+    const prevBtn = $('#hitPrevBtn');
+    const nextBtn = $('#hitNextBtn');
+    const syncNavBtns = () => {
+      if (!track || !prevBtn || !nextBtn) return;
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      const hasOverflow = maxScroll > 4;
+      prevBtn.classList.toggle('hidden', !hasOverflow);
+      nextBtn.classList.toggle('hidden', !hasOverflow);
+      prevBtn.disabled = track.scrollLeft <= 2;
+      nextBtn.disabled = track.scrollLeft >= maxScroll - 2;
+    };
+    if (track) {
+      if (prevScroll > 0) track.scrollLeft = prevScroll;
+      wireHorizontalWheelAndDrag(track, syncNavBtns);
+      requestAnimationFrame(syncNavBtns);
+    }
+    prevBtn?.addEventListener('click', () => {
+      if (!track) return;
+      track.scrollBy({ left: -Math.max(240, Math.round(track.clientWidth * 0.68)), behavior: 'smooth' });
+      setTimeout(syncNavBtns, 260);
+    });
+    nextBtn?.addEventListener('click', () => {
+      if (!track) return;
+      track.scrollBy({ left: Math.max(240, Math.round(track.clientWidth * 0.68)), behavior: 'smooth' });
+      setTimeout(syncNavBtns, 260);
+    });
+    $('#openLiveHitsBtn')?.addEventListener('click', () => openLiveHitsModal('live'));
+
     wrap.querySelectorAll('[data-gh-idx]').forEach((btn) => {
-      btn.onclick = () => {
-        const h = globalHits[Number(btn.dataset.ghIdx)];
-        if (!h) return;
-        const isSlab = (Number(h.grade) || 0) > 0 && h.grader;
-        const sm = isSlab ? slabMeta(h) : null;
-        openZoomCard({
-          imgUrl: h.large || h.img,
-          name: h.name,
-          rarity: h.rarity || '',
-          variant: sm ? sm.fullLabel : (h.badge || (h.godPack ? '✨ God Pack Pull' : '')),
-          price: h.price,
-          setName: h.set || '',
-          source: `Live Hit by ${h.trainer}`,
-          grade: h.grade || 0,
-          slabLabel: sm?.fullLabel || '',
-          slabObj: sm ? { ...sm, tagScore: h.tagScore || null } : null,
-        });
-      };
+      btn.onclick = () => inspectHitRecord(globalHits[Number(btn.dataset.ghIdx)], 'Live Hit');
     });
   }
+
+  function openLiveHitsModal(filter = 'live') {
+    liveHitsModalFilter = ['live', 'top', 'mine'].includes(filter) ? filter : 'live';
+    unreadLiveHits = 0;
+    syncUnreadHitBadge();
+    const modal = $('#liveHitsModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    renderLiveHitsModal();
+  }
+
+  function renderLiveHitsModal() {
+    const modal = $('#liveHitsModal');
+    const body = $('#liveHitsModalBody');
+    const subCnt = $('#liveHitsSubCount');
+    if (!modal || !body) return;
+    $('#liveHitsFilterSeg')?.querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.lhf === liveHitsModalFilter);
+    });
+
+    let items = [];
+    if (liveHitsModalFilter === 'mine') {
+      const me = currentTrainerName();
+      const myUid = window.PokeCloud?.getUser()?.uid || '';
+      items = load('ppb_hitfeed', []).map((h, i) => ({
+        ...h,
+        id: `mine-${i}`,
+        trainer: me,
+        trainerUid: myUid,
+        action: h.grade > 0 ? 'graded' : 'pulled',
+      }));
+    } else if (liveHitsModalFilter === 'top') {
+      items = globalHits.slice().sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0) || ((Number(b.t) || 0) - (Number(a.t) || 0)));
+    } else {
+      items = globalHits.slice();
+    }
+
+    if (subCnt) {
+      subCnt.textContent = items.length
+        ? `${items.length} ${liveHitsModalFilter === 'top' ? 'top grails' : liveHitsModalFilter === 'mine' ? 'personal hits' : 'recent live pulls'}`
+        : '';
+    }
+
+    if (!items.length) {
+      body.innerHTML = liveHitsModalFilter === 'mine'
+        ? '<div class="empty">No personal hits recorded yet — rip packs, hit a $10+ pull, Ultra/Illustration Rare, or grade a slab to fill your Hit Feed!</div>'
+        : '<div class="empty">No live family hits yet — rip a $12+ Hit, Ultra/Illustration Rare, ✨ God Pack, or Gem 10 Slab to light up the Live Feed!</div>';
+      return;
+    }
+
+    body.innerHTML = items.map((h, idx) => {
+      const isMega = h.godPack || h.blackLabel || h.pristine || h.isPop1 || (Number(h.price) || 0) >= 100;
+      const verb = hitActionVerb(h);
+      const rel = formatRelativeHitTime(h.t, true);
+      const badge = h.badge || (h.godPack ? '✨ GOD PACK' : '');
+      const hasProfile = !!(h.trainerUid && !String(h.trainerUid).startsWith('qa_') && typeof openPublicProfile === 'function');
+      return `<div class="lhm-row ${isMega ? 'is-mega' : ''}" data-lhm-idx="${idx}">
+        ${h.img ? `<img class="lhm-thumb" src="${img(h.img)}" alt="${esc(h.name)}">` : '<div class="lhm-thumb"></div>'}
+        <div class="lhm-main">
+          <div class="lhm-top">
+            ${hasProfile
+              ? `<button type="button" class="lhm-trainer-btn" data-lhm-uid="${esc(h.trainerUid)}" title="View ${esc(h.trainer)}'s 3D Trophy Showcase">👤 ${esc(h.trainer)}</button>`
+              : `<span class="lhm-trainer">${esc(h.trainer || 'Trainer')}</span>`}
+            <span class="lhm-verb">${verb.icon} ${verb.word}</span>
+            ${rel ? `<span class="lhm-time">· ${esc(rel)}</span>` : ''}
+          </div>
+          <div class="lhm-card-line">${esc(h.name)}</div>
+          <div class="lhm-sub">
+            ${h.set ? `<span>${esc(h.set)}</span>` : ''}
+            ${h.rarity ? `<span>· ${esc(h.rarity)}</span>` : ''}
+            ${badge ? `<span class="lhm-pill">${esc(badge)}</span>` : ''}
+            ${h.isPop1 ? `<span class="lhm-pill pop1">🏆 POP 1</span>` : ''}
+          </div>
+        </div>
+        <div class="lhm-right">
+          <span class="lhm-price">${money(h.price)}</span>
+          <span class="lhm-inspect-hint">🔍 3D Inspect</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    body.querySelectorAll('[data-lhm-uid]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const uid = btn.dataset.lhmUid;
+        if (uid && typeof openPublicProfile === 'function') {
+          modal.classList.add('hidden');
+          openPublicProfile(uid);
+        }
+      });
+    });
+
+    body.querySelectorAll('[data-lhm-idx]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const h = items[Number(row.dataset.lhmIdx)];
+        if (h) inspectHitRecord(h, liveHitsModalFilter === 'mine' ? 'My Hit Feed' : 'Live Family Feed');
+      });
+    });
+  }
+
   function connectGlobalHitFeed() {
     renderGlobalHitTicker();
     if (hitFeedES) { try { hitFeedES.close(); } catch {} hitFeedES = null; }
@@ -1118,8 +1381,9 @@
         try {
           const data = JSON.parse(ev.data);
           if (Array.isArray(data.hits)) {
-            globalHits = data.hits.slice(0, 30);
+            globalHits = data.hits.slice(0, 60);
             renderGlobalHitTicker();
+            if (!$('#liveHitsModal')?.classList.contains('hidden')) renderLiveHitsModal();
           }
         } catch {}
       });
@@ -1127,8 +1391,25 @@
         try {
           const item = JSON.parse(ev.data);
           if (!item || !item.id) return;
-          globalHits = [item, ...globalHits.filter((x) => x.id !== item.id)].slice(0, 30);
+          const isNew = !globalHits.some((x) => x.id === item.id);
+          globalHits = [item, ...globalHits.filter((x) => x.id !== item.id)].slice(0, 60);
           renderGlobalHitTicker();
+          if (!$('#liveHitsModal')?.classList.contains('hidden')) renderLiveHitsModal();
+          if (isNew) {
+            const myUid = window.PokeCloud?.getUser()?.uid || '';
+            const fromMe = (myUid && item.trainerUid === myUid)
+              || String(item.trainer || '').toLowerCase() === currentTrainerName().toLowerCase();
+            if (!fromMe) {
+              if ($('#liveBar')?.dataset.mode !== 'hits') {
+                unreadLiveHits++;
+                syncUnreadHitBadge();
+              }
+              if ((Number(item.price) || 0) >= 35 || item.godPack || (Number(item.grade) || 0) >= 10 || item.isPop1) {
+                const verb = hitActionVerb(item);
+                showToast(`📣 ${item.trainer} just ${verb.word} ${item.name}${item.badge ? ` (${item.badge})` : ''} — ${money(item.price)}!`, 'win');
+              }
+            }
+          }
         } catch {}
       });
       es.onerror = () => {};
@@ -2983,14 +3264,15 @@
     try { navigator.vibrate?.(pat); } catch {}
   }
 
-  function recordHitFeed(pulls, fallbackSetName) {
+  function recordHitFeed(pulls, fallbackSetName, opts = {}) {
     if (!pulls || !pulls.length) return;
     const feed = load('ppb_hitfeed', []);
     let changed = false;
     let bestGlobal = null;
     for (const p of pulls) {
       const price = +(Number(p.price) || 0).toFixed(2);
-      if (price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier) || p.godPack) {
+      const isNotableTier = ['ultra', 'illustration', 'special'].includes(p.tier);
+      if (price >= 10 || isNotableTier || p.godPack) {
         feed.unshift({
           t: Date.now(),
           name: p.card.name,
@@ -3004,14 +3286,16 @@
         });
         changed = true;
       }
-      if ((price >= 50 || p.godPack) && (!bestGlobal || price > bestGlobal.price)) {
+      const qualifiesLive = price >= 15 || p.godPack || (isNotableTier && price >= 8);
+      if (!opts.skipBroadcast && qualifiesLive && (!bestGlobal || price > bestGlobal.price)) {
         bestGlobal = { p, price };
       }
     }
     if (changed) save('ppb_hitfeed', feed.slice(0, 50));
-    if (bestGlobal) {
+    if (bestGlobal && !opts.skipBroadcast) {
       const { p, price } = bestGlobal;
       broadcastGlobalHit({
+        action: 'pulled',
         name: p.card.name,
         set: p.card.setName || fallbackSetName || '',
         rarity: p.card.rarity || '',
@@ -5175,8 +5459,9 @@
     scheduleCloudSync();
     addCollectorXP(35, 'Grading a card');
     reportSlabToPopReport(slabKey, slab);
-    if (result.grade === 10 || result.pristine || result.blackLabel || result.gradedPrice >= 50) {
+    if (result.grade === 10 || result.pristine || result.blackLabel || result.gradedPrice >= 25) {
       broadcastGlobalHit({
+        action: 'graded',
         name: slab.name,
         set: slab.set,
         rarity: slab.rarity,
@@ -6756,8 +7041,9 @@
       totalRawVal += basePrice;
       results.push({ slabKey, slab, result: res, basePrice, fee, revealed: false });
       reportSlabToPopReport(slabKey, slab);
-      if (res.grade === 10 || res.pristine || res.blackLabel || res.gradedPrice >= 50) {
+      if (res.grade === 10 || res.pristine || res.blackLabel || res.gradedPrice >= 25) {
         broadcastGlobalHit({
+          action: 'graded',
           name: slab.name, set: slab.set, rarity: slab.rarity,
           tier: slab.tier || 'special', price: res.gradedPrice,
           img: slab.img, large: slab.large || slab.img,
@@ -9178,9 +9464,10 @@
     save('ppb_binder', binder);
     addCollectorXP(30, 'Acquiring a graded slab');
     reportSlabToPopReport(slabKey, slab);
-    recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name);
-    if (gradeRes.grade === 10 || gradeRes.pristine || gradeRes.blackLabel || gradeRes.gradedPrice >= 50) {
+    recordHitFeed([{ card: { name: `${card.name} (${variantStr})`, setName: set.name, rarity: card.displayRarity, images: card.images }, price: gradeRes.gradedPrice, tier: 'special' }], set.name, { skipBroadcast: true });
+    if (gradeRes.grade === 10 || gradeRes.pristine || gradeRes.blackLabel || gradeRes.gradedPrice >= 25) {
       broadcastGlobalHit({
+        action: 'graded',
         name: card.name,
         set: set.name,
         rarity: card.displayRarity || '',
@@ -11937,6 +12224,31 @@
     $('#liveBar')?.querySelectorAll('.lb-tab').forEach((btn) => {
       btn.addEventListener('click', () => setLiveBarMode(btn.dataset.lbm));
     });
+    $('#liveBar')?.addEventListener('wheel', (e) => {
+      const ft = e.target.closest?.('.ft-items');
+      if (!ft || ft.scrollWidth <= ft.clientWidth + 2) return;
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (!delta) return;
+      const atStart = ft.scrollLeft <= 0 && delta < 0;
+      const atEnd = ft.scrollLeft + ft.clientWidth >= ft.scrollWidth - 1 && delta > 0;
+      if (atStart || atEnd) return;
+      e.preventDefault();
+      ft.scrollLeft += delta;
+    }, { passive: false });
+    $('#liveHitsCloseBtn')?.addEventListener('click', () => $('#liveHitsModal')?.classList.add('hidden'));
+    $('#liveHitsModal')?.addEventListener('click', (e) => {
+      if (e.target === $('#liveHitsModal')) $('#liveHitsModal').classList.add('hidden');
+    });
+    $('#liveHitsFilterSeg')?.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        liveHitsModalFilter = btn.dataset.lhf || 'live';
+        renderLiveHitsModal();
+      });
+    });
+    setInterval(() => {
+      if ($('#liveBar')?.dataset.mode === 'hits' && globalHits.length) renderGlobalHitTicker();
+      if (!$('#liveHitsModal')?.classList.contains('hidden')) renderLiveHitsModal();
+    }, 30000);
     $('#binderGridModeBtn')?.addEventListener('click', () => {
       if (!S.binderNinePocket && !S.binderShelfMode) return;
       S.binderNinePocket = false;
@@ -12704,6 +13016,21 @@
           breakdown: chosen.card.pNInfo?.breakdown || null,
         };
         addToBinder([pullObj], chosen.set.name);
+        recordHitFeed([pullObj], chosen.set.name, { skipBroadcast: true });
+        if (finalPrice >= 15 || roll.tier === 'grail') {
+          broadcastGlobalHit({
+            action: 'forged',
+            kind: 'tradeup',
+            name: chosen.card.name,
+            set: chosen.set.name,
+            rarity: chosen.card.displayRarity || '',
+            tier: chosen.card.tier || 'special',
+            price: finalPrice,
+            img: chosen.card.images?.small || '',
+            large: chosen.card.images?.large || chosen.card.images?.small || '',
+            badge: '🔥 TRADE-UP',
+          });
+        }
         revealVisual = `<img src="${esc(img(chosen.card.images?.large || chosen.card.images?.small))}" alt="${esc(chosen.card.name)}" style="width:210px;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.7)">`;
       }
 

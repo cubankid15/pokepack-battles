@@ -497,7 +497,8 @@ function broadcastParty(party) {
   }
 }
 
-// ---- Live Global "Big Hit" News Ticker (in-memory ring buffer + SSE) ----
+// ---- Live Global "Big Hit" News Ticker (persisted ring buffer + SSE) ----
+const MAX_GLOBAL_HITS = 60;
 const globalHitFeed = [];
 const hitFeedClients = new Set();
 function safeHttpUrl(u) {
@@ -507,28 +508,51 @@ function safeHttpUrl(u) {
   if (/^\/(img|foils)\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/.test(s)) return s;
   return '';
 }
+function persistGlobalHitFeed() {
+  try {
+    fsp.writeFile(path.join(CACHE_DIR, 'hit-feed.json'), JSON.stringify(globalHitFeed)).catch(() => {});
+  } catch {}
+  if (typeof scheduleCloudDocSave === 'function') {
+    scheduleCloudDocSave('hit_feed', () => ({
+      hits: globalHitFeed.filter((h) => !String(h?.trainerUid || '').startsWith('qa_') && !/^qa[-_\s]/i.test(String(h?.trainer || ''))),
+    }));
+  }
+}
 function pushGlobalHit(raw) {
   const price = Math.max(0, Math.min(1000000, Number(raw?.price) || 0));
   const godPack = !!raw?.godPack || raw?.kind === 'godpack';
   const grade = Math.max(0, Math.min(10, Math.floor(Number(raw?.grade) || 0)));
-  const kind = ['grail', 'godpack', 'slab', 'auction', 'wheel'].includes(raw?.kind)
+  const isPop1 = !!raw?.isPop1;
+  const tier = String(raw?.tier || '').trim().toLowerCase().slice(0, 24);
+  const kind = ['grail', 'godpack', 'slab', 'auction', 'wheel', 'tradeup'].includes(raw?.kind)
     ? raw.kind
     : (godPack ? 'godpack' : grade > 0 ? 'slab' : 'grail');
-  if (price < 25 && !godPack && grade < 10 && !raw?.blackLabel && !raw?.pristine && kind === 'grail') return null;
+  const isNotableTier = ['ultra', 'illustration', 'special'].includes(tier);
+  if (price < 12 && !godPack && grade < 10 && !raw?.blackLabel && !raw?.pristine && !isPop1 && !(isNotableTier && price >= 8)) {
+    return null;
+  }
   const nameVal = String(raw?.name || raw?.cardName || 'Mystery Hit').trim().slice(0, 100) || 'Mystery Hit';
   const setVal = String(raw?.set || raw?.setName || '').trim().slice(0, 80);
+  const rawUid = String(raw?.trainerUid || '').replace(/[^a-zA-Z0-9._:-]/g, '').slice(0, 128);
+  const action = ['pulled', 'graded', 'won', 'forged'].includes(raw?.action)
+    ? raw.action
+    : (kind === 'tradeup' ? 'forged' : kind === 'auction' ? 'won' : grade > 0 ? 'graded' : 'pulled');
   const hit = {
     id: Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
     t: Date.now(),
     trainer: cleanName(raw?.trainer, 'Trainer').slice(0, 28),
+    trainerUid: rawUid,
+    action,
     name: nameVal,
     cardName: nameVal,
     set: setVal,
     setName: setVal,
     rarity: String(raw?.rarity || '').trim().slice(0, 60),
+    tier,
     variant: String(raw?.variant || '').trim().slice(0, 60),
     badge: String(raw?.badge || '').trim().slice(0, 32),
     godPack,
+    isPop1,
     price: +price.toFixed(2),
     img: safeHttpUrl(raw?.img),
     large: safeHttpUrl(raw?.large),
@@ -541,7 +565,8 @@ function pushGlobalHit(raw) {
     tagScore: raw?.tagScore ? Math.max(0, Math.min(1000, Math.floor(Number(raw.tagScore) || 0))) : null,
   };
   globalHitFeed.unshift(hit);
-  if (globalHitFeed.length > 30) globalHitFeed.length = 30;
+  if (globalHitFeed.length > MAX_GLOBAL_HITS) globalHitFeed.length = MAX_GLOBAL_HITS;
+  persistGlobalHitFeed();
   const payload = `event: hit\ndata: ${JSON.stringify(hit)}\n\n`;
   for (const res of hitFeedClients) {
     try { res.write(payload); } catch { hitFeedClients.delete(res); }
@@ -562,15 +587,22 @@ const FS_DB_ID = FIREBASE_APPLET_CFG.firestoreDatabaseId || '(default)';
 const CLOUD_SYNC_ENABLED = Boolean(FS_PROJECT_ID && (process.env.K_SERVICE || process.env.FIRESTORE_REST_SYNC === '1'));
 const SERVER_SEASON_EPOCH = 's1_fresh_20261227';
 
-// Ensure any pre-epoch local cache state files (weekly-boards, profile-themes, family-mail, pop-report) are wiped once
+// Ensure any pre-epoch local cache state files (weekly-boards, profile-themes, family-mail, pop-report, hit-feed) are wiped once
 try {
   const epochFile = path.join(CACHE_DIR, 'season-epoch.txt');
   const curEpoch = fs.existsSync(epochFile) ? fs.readFileSync(epochFile, 'utf8').trim() : '';
   if (curEpoch !== SERVER_SEASON_EPOCH) {
-    for (const fn of ['weekly-boards.json', 'profile-themes.json', 'family-mail.json', 'pop-report.json']) {
+    for (const fn of ['weekly-boards.json', 'profile-themes.json', 'family-mail.json', 'pop-report.json', 'hit-feed.json']) {
       try { fs.unlinkSync(path.join(CACHE_DIR, fn)); } catch {}
     }
     fs.writeFileSync(epochFile, SERVER_SEASON_EPOCH);
+  }
+  const hfPath = path.join(CACHE_DIR, 'hit-feed.json');
+  if (fs.existsSync(hfPath)) {
+    const savedHits = JSON.parse(fs.readFileSync(hfPath, 'utf8'));
+    if (Array.isArray(savedHits)) {
+      globalHitFeed.push(...savedHits.filter((x) => x && x.id).slice(0, MAX_GLOBAL_HITS));
+    }
   }
 } catch {}
 
@@ -943,11 +975,12 @@ function recordPopReport(raw) {
 const cloudHydrationPromise = (async () => {
   if (!CLOUD_SYNC_ENABLED) return;
   try {
-    const [mailDoc, popDoc, weeklyDoc, themesDoc] = await Promise.all([
+    const [mailDoc, popDoc, weeklyDoc, themesDoc, hitFeedDoc] = await Promise.all([
       firestoreReadStateDoc('family_mail'),
       firestoreReadStateDoc('pop_report'),
       firestoreReadStateDoc('weekly_boards'),
       firestoreReadStateDoc('profile_themes'),
+      firestoreReadStateDoc('hit_feed'),
     ]);
     if (mailDoc && typeof mailDoc === 'object') {
       if (mailDoc.trainers && typeof mailDoc.trainers === 'object') {
@@ -1009,7 +1042,74 @@ const cloudHydrationPromise = (async () => {
         if (!cur || (rec.updatedAt || 0) > (cur.updatedAt || 0)) profileThemesMap.set(uid, rec);
       }
     }
-    console.log(`[cloud-state] Hydrated from Firestore (${FS_DB_ID}): mail=${familyMailState.items.length}, pop=${popReportMap.size}`);
+    if (hitFeedDoc && Array.isArray(hitFeedDoc.hits)) {
+      const byId = new Map();
+      for (const h of [...globalHitFeed, ...hitFeedDoc.hits]) {
+        if (!h || !h.id) continue;
+        if (!byId.has(h.id)) byId.set(h.id, h);
+      }
+      const mergedHits = [...byId.values()].sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, MAX_GLOBAL_HITS);
+      globalHitFeed.length = 0;
+      globalHitFeed.push(...mergedHits);
+    }
+    // Seed initial Season 1 family hits from real trainer showcases if hit_feed is brand new
+    if (globalHitFeed.length === 0) {
+      const seeded = [];
+      for (const [uid, tr] of Object.entries(familyMailState.trainers)) {
+        if (!tr || String(uid).startsWith('qa_') || !Array.isArray(tr.showcase)) continue;
+        const tName = cleanName(tr.name, 'Trainer');
+        const baseT = Number(tr.updatedAt) || Date.now();
+        tr.showcase.forEach((sc, idx) => {
+          if (!sc || typeof sc !== 'object') return;
+          if (String(sc.number || '').startsWith('SEALED:') || /sealed/i.test(sc.variant || '')) return;
+          const p = +(Number(sc.price) || 0).toFixed(2);
+          const gr = Number(sc.grade) || 0;
+          if (p < 10 && gr < 9) return;
+          const grader = ['PSA', 'BGS', 'CGC', 'TAG'].includes(String(sc.grader || '').toUpperCase()) ? String(sc.grader).toUpperCase() : (gr > 0 ? 'PSA' : '');
+          const disp = String(sc.disp || (gr ? String(gr) : '')).slice(0, 10);
+          const badge = sc.blackLabel ? '🖤 BGS 10 BL' : sc.pristine ? `✨ ${grader || 'CGC'} 10 PRISTINE` : (gr > 0 ? `${grader} ${disp}` : '');
+          seeded.push({
+            id: `seed-${uid.slice(0, 8)}-${idx}`,
+            t: baseT - idx * 45000,
+            trainer: tName,
+            trainerUid: cleanUid(uid),
+            action: gr > 0 ? 'graded' : 'pulled',
+            name: String(sc.name || 'Card').slice(0, 100),
+            cardName: String(sc.name || 'Card').slice(0, 100),
+            set: String(sc.set || '').slice(0, 80),
+            setName: String(sc.set || '').slice(0, 80),
+            rarity: String(sc.rarity || '').slice(0, 60),
+            tier: String(sc.tier || 'special').slice(0, 24),
+            variant: String(sc.variant || '').slice(0, 60),
+            badge,
+            godPack: false,
+            isPop1: !!sc.isPop1,
+            price: p,
+            img: safeHttpUrl(sc.img || sc.large),
+            large: safeHttpUrl(sc.large || sc.img),
+            kind: gr > 0 ? 'slab' : 'grail',
+            grade: gr,
+            grader,
+            disp,
+            blackLabel: !!sc.blackLabel,
+            pristine: !!sc.pristine,
+            tagScore: sc.tagScore ? Number(sc.tagScore) : null,
+          });
+        });
+      }
+      if (seeded.length) {
+        seeded.sort((a, b) => (b.t || 0) - (a.t || 0));
+        globalHitFeed.push(...seeded.slice(0, MAX_GLOBAL_HITS));
+        persistGlobalHitFeed();
+      }
+    }
+    if (globalHitFeed.length && hitFeedClients.size) {
+      const initPayload = `event: init\ndata: ${JSON.stringify({ hits: globalHitFeed })}\n\n`;
+      for (const res of hitFeedClients) {
+        try { res.write(initPayload); } catch { hitFeedClients.delete(res); }
+      }
+    }
+    console.log(`[cloud-state] Hydrated from Firestore (${FS_DB_ID}): mail=${familyMailState.items.length}, pop=${popReportMap.size}, hits=${globalHitFeed.length}`);
   } catch (e) {
     console.warn('[cloud-state] Firestore hydration skipped:', e.message);
   }
@@ -1808,6 +1908,10 @@ const server = http.createServer(async (req, res) => {
       return send(res, 405, { error: 'method not allowed' });
     }
 
+    if (p.startsWith('/api/hitfeed') || p.startsWith('/api/weekly') || p.startsWith('/api/popreport') || p.startsWith('/api/profile-theme') || p.startsWith('/api/mail/')) {
+      await ensureCloudStateHydrated();
+    }
+
     // ---- Live Global "Big Hit" News Ticker (/api/hitfeed) ----
     if (p === '/api/hitfeed' && req.method === 'GET') {
       return send(res, 200, { hits: globalHitFeed });
@@ -1831,10 +1935,6 @@ const server = http.createServer(async (req, res) => {
       }, 20000);
       req.on('close', () => { clearInterval(hb); hitFeedClients.delete(res); });
       return;
-    }
-
-    if (p.startsWith('/api/weekly') || p.startsWith('/api/popreport') || p.startsWith('/api/profile-theme') || p.startsWith('/api/mail/')) {
-      await ensureCloudStateHydrated();
     }
 
     // ---- 🗓️ Weekly Community "Set of the Week" Pack-Off (/api/weekly) ----

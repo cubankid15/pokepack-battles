@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10.3.1" />
+  <link rel="stylesheet" href="style.css?v=10.4" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -79,7 +79,7 @@
       <div class="live-bar-tabs">
         <button type="button" class="lb-tab on" data-lbm="deals">⚡ Deals</button>
         <button type="button" class="lb-tab" data-lbm="market">📈 Market</button>
-        <button type="button" class="lb-tab" data-lbm="hits"><span class="hit-ticker-dot"></span> Hits <span id="liveHitCount" class="lb-cnt"></span></button>
+        <button type="button" class="lb-tab" data-lbm="hits" title="View live pulls &amp; graded slabs (click again to open full Live Feed)"><span class="hit-ticker-dot"></span> Hits <span id="liveHitCount" class="lb-cnt"></span><span id="liveHitUnread" class="lb-unread hidden"></span></button>
       </div>
       <div id="flashTicker" class="flash-ticker"></div>
       <div id="marketTicker" class="flash-ticker hidden"></div>
@@ -1183,6 +1183,28 @@
     </div>
   </div>
 
+  <!-- 🔴 Live Pulls & Grails Feed Modal -->
+  <div id="liveHitsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="liveHitsModalTitle">
+    <div class="modal-card live-hits-modal-card">
+      <div class="daily-modal-head" style="margin-bottom:8px">
+        <div>
+          <h2 id="liveHitsModalTitle" style="margin:0;display:flex;align-items:center;gap:8px"><span class="hit-ticker-dot"></span> Live Pulls &amp; Grails Feed</h2>
+          <div class="muted small">Real-time hits, God Packs, Gem 10 Slabs &amp; Grails across everyone — tap any pull to inspect in 3D!</div>
+        </div>
+        <button id="liveHitsCloseBtn" type="button" class="btn ghost small" aria-label="Close live pulls feed">✕</button>
+      </div>
+      <div class="lhm-toolbar">
+        <div class="seg" id="liveHitsFilterSeg">
+          <button type="button" class="on" data-lhf="live">🌍 Live Feed</button>
+          <button type="button" data-lhf="top">👑 Top Grails</button>
+          <button type="button" data-lhf="mine">🎒 My Hits</button>
+        </div>
+        <span id="liveHitsSubCount" class="muted small"></span>
+      </div>
+      <div id="liveHitsModalBody" class="lhm-list"></div>
+    </div>
+  </div>
+
   <!-- Card zoom, 3D Physical Slab Loupe, Centering Grid, UV Check & Price Breakdown -->
   <div id="zoomModal" class="modal hidden">
     <div class="zoom" id="zoomBox">
@@ -1214,8 +1236,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=10.3.1"></script>
-  <script type="module" src="cloud.js?v=10.3.1"></script>
-  <script src="app.js?v=10.3.1"></script>
+  <script src="packs.js?v=10.4"></script>
+  <script type="module" src="cloud.js?v=10.4"></script>
+  <script src="app.js?v=10.4"></script>
 </body>
 </html>
