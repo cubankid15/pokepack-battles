@@ -2026,6 +2026,23 @@
     }
     return fallback3d;
   }
+  const crackingSealedUids = new Set();
+
+  function prefetchHeldSealedSets() {
+    if (!S.sets.length) return;
+    const seen = new Set();
+    for (const it of getSealedVault()) {
+      if (!it?.setId || seen.has(it.setId) || S.prepCache.has(it.setId)) continue;
+      seen.add(it.setId);
+      if (seen.size > 6) break;
+    }
+    let delay = 40;
+    for (const sid of seen) {
+      setTimeout(() => { getPreparedSet(sid).catch(() => {}); }, delay);
+      delay += 160;
+    }
+  }
+
   function renderSealedShelfCardsHTML(items) {
     const pinnedSet = new Set(getShowcaseIds());
     return items.map((it) => {
@@ -2035,6 +2052,7 @@
       const isBox = it.kind === 'box';
       const isBundle = it.kind === 'bundle';
       const isPinned = pinnedSet.has(it.uid);
+      const isCracking = crackingSealedUids.has(it.uid);
       const setObj = S.sets.find((s) => s.id === it.setId);
       const packImg = (it.setId && P.realPackArtUrl) ? P.realPackArtUrl(it.setId, 0) : '';
       const logoImg = it.logo || setObj?.images?.logo || '';
@@ -2045,7 +2063,14 @@
           : logoImg
             ? `<img class="sealed-item-art is-logo" src="${esc(img(logoImg))}" alt="${esc(it.setName)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling?.classList.remove('hidden')"><div class="sealed-item-ico hidden">🃏</div>`
             : '<div class="sealed-item-ico">🃏</div>';
-      const crackLabel = (isBox || isBundle) ? '✂️ Open Box Tray' : '✂️ Crack Pack';
+      const crackLabel = isCracking
+        ? '<span class="spinner"></span> Opening…'
+        : (isBox || isBundle) ? '✂️ Open Box Tray' : '✂️ Crack Pack';
+      const mktPill = plPct >= 10
+        ? ' <span class="mkt-inline-pill boom">📈 SPIKE · SELL</span>'
+        : plPct <= -5
+          ? ' <span class="mkt-inline-pill dip">📉 DIP · HOLD</span>'
+          : '';
       return `<div class="sealed-item-card ${isBox ? 'is-box' : isBundle ? 'is-bundle' : ''}">
         <div class="sealed-item-head">
           <div class="sealed-item-art-wrap ${isBox ? 'is-box' : ''}">
@@ -2061,23 +2086,24 @@
           </div>
         </div>
         <div class="sealed-item-pl">
-          <span>Market: <b style="color:var(--yellow)">${money(q.currentPrice)}</b></span>
+          <span>Market: <b style="color:var(--yellow)">${money(q.currentPrice)}</b>${mktPill}</span>
           <b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))} (${plPct >= 0 ? '+' : ''}${plPct.toFixed(1)}%)</b>
         </div>
         <div class="sealed-item-actions">
-          <button type="button" class="btn green small" data-sealed-sell="${esc(it.uid)}">💰 Sell ${money(q.currentPrice)}</button>
-          <button type="button" class="btn primary small" data-sealed-crack="${esc(it.uid)}">${crackLabel}</button>
+          <button type="button" class="btn green small" data-sealed-sell="${esc(it.uid)}" ${isCracking ? 'disabled' : ''}>💰 Sell ${money(q.currentPrice)}</button>
+          <button type="button" class="btn primary small" data-sealed-crack="${esc(it.uid)}" ${isCracking ? 'disabled' : ''}>${crackLabel}</button>
         </div>
       </div>`;
     }).join('');
   }
   function bindSealedShelfEvents(container, revealTarget = null) {
     if (!container) return;
+    prefetchHeldSealedSets();
     container.querySelectorAll('[data-sealed-sell]').forEach((b) => {
       b.onclick = () => sellSealedProduct(b.dataset.sealedSell);
     });
     container.querySelectorAll('[data-sealed-crack]').forEach((b) => {
-      b.onclick = () => crackSealedProduct(b.dataset.sealedCrack, revealTarget);
+      b.onclick = () => crackSealedProduct(b.dataset.sealedCrack, revealTarget, b);
     });
     container.querySelectorAll('[data-sealed-pin]').forEach((b) => {
       b.onclick = () => {
@@ -2119,6 +2145,7 @@
       boughtAt: Date.now(),
     });
     saveSealedVault(vault);
+    getPreparedSet(set.id).catch(() => {});
     SFX.cash();
     recordNetWorthPoint();
     scheduleCloudSync();
@@ -2133,6 +2160,7 @@
     }
   }
   function sellSealedProduct(uid) {
+    if (crackingSealedUids.has(uid)) return;
     const vault = getSealedVault();
     const idx = vault.findIndex((x) => x.uid === uid);
     if (idx === -1) return;
@@ -2153,7 +2181,8 @@
     renderSealedVaultUI();
     if ($('#view-binder')?.classList.contains('active')) renderBinder();
   }
-  async function crackSealedProduct(uid, revealTarget = null) {
+  async function crackSealedProduct(uid, revealTarget = null, btnEl = null) {
+    if (crackingSealedUids.has(uid)) return;
     const vault = getSealedVault();
     const idx = vault.findIndex((x) => x.uid === uid);
     if (idx === -1) return;
@@ -2166,13 +2195,23 @@
       S.modes.sub = 'box';
       $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
       renderModesUI();
+      setTimeout(() => $('#boxBar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
       return;
     }
-    const rev = revealTarget || $('#sealedRevealWrap');
-    if (rev && !isMultiBox && hasOpenPaidBox) {
-      rev.classList.remove('hidden');
-      rev.innerHTML = `<div class="empty"><span class="spinner"></span>Tearing open your sealed ${esc(item.setName)} ${sealedKindLabel(item.kind)}…</div>`;
+
+    crackingSealedUids.add(uid);
+    const origBtnHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span class="spinner"></span> Opening…';
     }
+    const rev = revealTarget || ($('#view-binder')?.classList.contains('active') ? $('#binderSealedRevealWrap') : $('#sealedRevealWrap'));
+    if (rev && !isMultiBox && !S.prepCache.has(item.setId)) {
+      rev.classList.remove('hidden');
+      rev.innerHTML = `<div class="empty"><span class="spinner"></span>Preparing your sealed <b>${esc(item.setName)}</b> ${sealedKindLabel(item.kind)}…</div>`;
+      setTimeout(() => rev.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30);
+    }
+
     try {
       const prep = await getPreparedSet(item.setId);
       const curVault = getSealedVault();
@@ -2183,6 +2222,7 @@
       if (getShowcaseIds().includes(uid)) {
         save('ppb_showcase', getShowcaseIds().filter((x) => x !== uid));
       }
+      crackingSealedUids.delete(uid);
       renderSealedVaultUI();
       if ($('#view-binder')?.classList.contains('active')) renderBinder();
 
@@ -2192,9 +2232,11 @@
           ? Array.from({ length: 6 }, () => P.openPack(prep))
           : P.openBoosterBox(prep);
         S.modes.prep = prep;
+        S.modes.setId = prep.set.id;
         if ($('#modeSetSelect') && S.sets.some((s) => s.id === item.setId)) {
           $('#modeSetSelect').value = item.setId;
         }
+        syncQuickSetActive('#modeQuickSets', prep.set.id);
         clearBoxStackTimer();
         S.modes.activeRip = null;
         S.modes.box = {
@@ -2223,11 +2265,11 @@
         S.modes.sub = 'box';
         $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
         renderModesUI();
-        showToast(`✂️ Unsealed ${item.setName} ${sealedKindLabel(item.kind)}! Tap any pack in the tray to tear & flip one-by-one!`, 'win');
+        showToast(`✂️ Unsealed ${item.setName} ${sealedKindLabel(item.kind)}! Click ✂️ Rip Next Pack or any pack in the tray!`, 'win');
+        setTimeout(() => $('#boxBar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
       } else {
         const pack = P.openPack(prep);
         const totalVal = pack.reduce((a, p) => a + (Number(p.price) || 0), 0);
-        const isGod = pack.some((p) => p.godPack);
         recordQuest('packs', 1);
         for (const p of pack) { if (p.price >= 10) recordQuest('hit10', 1); }
         addToBinder(pack, item.setName);
@@ -2241,70 +2283,54 @@
           st.bestPull = { name: best.card.name, price: best.price, set: item.setName, rarity: best.card.rarity, img: best.card.images?.small };
         }
         save('ppb_stats', st);
+        addCollectorXP(15, 'Cracked Sealed Booster Pack');
         recordNetWorthPoint();
         checkGlobalAchievements();
         scheduleCloudSync();
 
-        if (!hasOpenPaidBox) {
-          S.modes.prep = prep;
-          S.modes.setId = prep.set.id;
-          if ($('#modeSetSelect') && S.sets.some((s) => s.id === item.setId)) {
-            $('#modeSetSelect').value = item.setId;
-          }
-          if (S.modes.box && S.modes.box.isFree) S.modes.box = null;
-          mountActiveBoxRip({
-            pulls: pack,
-            prep,
-            slotIdx: -1,
-            packNum: 1,
-            totalPacks: 1,
-            fromBox: false,
-            fromSealed: true,
-            isFree: false,
-            costPaid: item.paid,
-            triggeredHot: false,
-            tactile: true,
-            variantIdx: S.modes.singleRipCount++,
-          });
-          preloadPulls(pack);
-          switchTab('modes');
-          S.modes.sub = 'box';
-          $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
-          renderModesUI();
-          showToast(`✂️ Ready to rip your sealed ${item.setName} Booster Pack! Swipe top seal or tap to tear!`, 'win');
-          setTimeout(() => $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
-          return;
-        }
+        // Re-query the active reveal container in case renderBinder() just refreshed the DOM!
+        const liveRev = $('#view-binder')?.classList.contains('active')
+          ? ($('#binderSealedRevealWrap') || rev)
+          : ($('#sealedRevealWrap') || rev);
 
-        if (isGod && rev) {
-          mountGodPackSlowRoll(rev, { pulls: pack, setName: item.setName, label: `✨ SEALED VAULT GOD PACK — ${item.setName}`, ticketCost: item.paid });
-          return;
-        }
-        SFX.rip();
-        const newCnt = pack.filter((p) => p.isNew).length;
-        const pl = totalVal - item.paid;
-        if (rev) {
-          rev.innerHTML = `<div class="panel" style="border-color:rgba(110,168,255,.45)">
-            <div class="modes-head" style="margin-bottom:10px">
-              <div>
-                <h3 style="margin:0">✂️ Cracked Sealed ${esc(item.setName)} Booster Pack!${newCnt ? ` <span class="new-inline-pill">✨ ${newCnt} NEW</span>` : ''}</h3>
-                <div class="muted small">All ${pack.length} cards added to your Binder · Paid ${money(item.paid)} · Pulled <b style="color:var(--win)">${money(totalVal)}</b> (<b style="color:${pl >= 0 ? 'var(--win)' : '#ff7b7b'}">${pl >= 0 ? '+' : '-'}${money(Math.abs(pl))}</b>)</div>
-              </div>
-              <button type="button" class="btn ghost small" id="sealedCloseRevBtn">Hide</button>
-            </div>
-            <div class="binder-grid">${pack.map((p, i) => `<div class="bcard" data-sv-hit="${i}" style="cursor:pointer">
-              <div class="bframe ${holoTierClass(p.price, p.tier, p.reverse, item.setName)}">${newBadgeHTML(p)}<img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}"></div>
-              <div class="meta"><span class="n">${esc(p.card.name)}</span><span class="p">${money(p.price)}</span></div>
-            </div>`).join('')}</div>
-          </div>`;
-          $('#sealedCloseRevBtn')?.addEventListener('click', () => rev.classList.add('hidden'));
-          rev.querySelectorAll('[data-sv-hit]').forEach((el) => {
-            el.onclick = () => openZoomPull(pack[Number(el.dataset.svHit)], item.setName);
+        if (liveRev) {
+          liveRev.classList.remove('hidden');
+          const findNextPack = () => getSealedVault().find((x) => x.kind === 'pack');
+          mountWheelPackRip(liveRev, {
+            packs: [{ pulls: pack, prep }],
+            prizeTitle: `💼 Unsealed ${item.setName} Booster Pack`,
+            costBasis: item.paid,
+            costLabel: 'Paid',
+            forceTactile: true,
+            replayLabelFn: () => {
+              const nxt = findNextPack();
+              const rem = getSealedVault().filter((x) => x.kind === 'pack').length;
+              return nxt ? `✂️ Crack Next Pack (${nxt.setName}${rem > 1 ? ` · ${rem} left` : ''})` : '';
+            },
+            canReplayFn: () => !!findNextPack(),
+            onReplay: () => {
+              const nxt = findNextPack();
+              if (nxt) crackSealedProduct(nxt.uid, liveRev);
+            },
+            onClose: () => liveRev.classList.add('hidden'),
           });
+          showToast(`✂️ Ready to rip your ${item.setName} Booster Pack! Click/swipe to tear or tap ⚡ Skip Open!`, 'win');
+          setTimeout(() => liveRev.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+          return;
         }
       }
     } catch (e) {
-      if (rev) rev.innerHTML = `<div class="empty">Could not open sealed item: ${esc(e.message)}</div>`;
+      if (btnEl && document.body.contains(btnEl)) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origBtnHtml || '✂️ Retry Open';
+      }
+      showToast('Could not open sealed item: ' + (e.message || 'Network error'), 'warn');
+      if (rev) {
+        rev.classList.remove('hidden');
+        rev.innerHTML = `<div class="empty">Could not open sealed item: ${esc(e.message)}</div>`;
+      }
+    } finally {
+      crackingSealedUids.delete(uid);
     }
   }
 
@@ -2822,16 +2848,24 @@
   }
 
   // ---------------- set loading, Chaos Draft & Top 5 Chases ----------------
+  const prepInFlight = new Map();
   async function getPreparedSet(setId) {
     if (S.prepCache.has(setId)) return S.prepCache.get(setId);
+    if (prepInFlight.has(setId)) return prepInFlight.get(setId);
     const set = S.sets.find((s) => s.id === setId);
     if (!set) throw new Error(`Set ${setId} not found`);
-    const raw = await api('/api/cards/' + encodeURIComponent(setId));
-    if (!raw.length) throw new Error('No cards in set');
-    const prep = P.prepareSet(set, raw);
-    registerCardFallbacks(prep.cards);
-    S.prepCache.set(setId, prep);
-    return prep;
+    const job = (async () => {
+      const raw = await api('/api/cards/' + encodeURIComponent(setId));
+      if (!raw.length) throw new Error('No cards in set');
+      const prep = P.prepareSet(set, raw);
+      registerCardFallbacks(prep.cards);
+      S.prepCache.set(setId, prep);
+      return prep;
+    })().finally(() => {
+      prepInFlight.delete(setId);
+    });
+    prepInFlight.set(setId, job);
+    return job;
   }
 
   async function loadSets() {
@@ -2862,6 +2896,7 @@
       status.textContent = '';
       await selectSet(sel.value);
       renderLadder();
+      setTimeout(prefetchHeldSealedSets, 350);
     } catch (e) {
       status.innerHTML = `Couldn't load sets (${esc(e.message)}). <a href="#" id="retrySets" style="color:var(--yellow)">Retry</a>`;
       $('#retrySets').onclick = (ev) => { ev.preventDefault(); loadSets(); };
@@ -3581,9 +3616,9 @@
       return `<div class="pack ${themeCls} has-real-art rippable">
         <img class="pack-real-photo" src="${esc(img(realUrl))}" alt="Official Booster Pack" onerror="this.closest('.pack')?.classList.add('pack-fallback-active')">
         <div class="pack-foil-sheen"></div>
-        <div class="tear-strip"><div class="tear-progress"></div><span>✂ SWIPE TOP TO TEAR</span></div>
+        <div class="tear-strip"><div class="tear-progress"></div><span>✂ CLICK OR SWIPE TO TEAR</span></div>
         ${fbInner}
-        <span class="rip-cue">Drag seal or tap to rip</span>
+        <span class="rip-cue">Click or drag seal to rip</span>
       </div>`;
     }
     if (!rippable) {
@@ -3591,10 +3626,10 @@
     }
     return `<div class="pack ${themeCls} rippable">
       ${artBg}
-      <div class="tear-strip"><div class="tear-progress"></div><span>✂ SWIPE TOP TO TEAR</span></div>
+      <div class="tear-strip"><div class="tear-progress"></div><span>✂ CLICK OR SWIPE TO TEAR</span></div>
       <img class="pack-art-logo" src="${logo}" alt="">
       <span class="pack-era-tag">${eraTag}</span>
-      <span class="rip-cue">Drag seal or tap to rip</span>
+      <span class="rip-cue">Click or drag seal to rip</span>
       <span class="pack-art-footer">${esc(artName)}10 Additional Game Cards</span>
     </div>`;
   }
@@ -3743,7 +3778,7 @@
       if (packEl) {
         e.preventDefault();
         const rect = packEl.getBoundingClientRect();
-        tearState = { packEl, startX: e.clientX, width: rect.width, torn: false, moved: 0 };
+        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0, pct: 0, pointerType: e.pointerType || 'mouse' };
         return;
       }
 
@@ -3784,10 +3819,11 @@
       if (tearState && !tearState.torn) {
         const dx = Math.abs(e.clientX - tearState.startX);
         tearState.moved = Math.max(tearState.moved, dx);
-        const pct = Math.min(100, (dx / (tearState.width * 0.65)) * 100);
+        const pct = Math.min(100, (dx / (tearState.width * 0.55)) * 100);
+        tearState.pct = Math.max(tearState.pct || 0, pct);
         const bar = tearState.packEl.querySelector('.tear-progress');
         if (bar) bar.style.width = pct + '%';
-        if (pct >= 80) {
+        if (pct >= 62) {
           tearState.torn = true;
           tearState.packEl.classList.add('torn');
           triggerPackRip();
@@ -3803,7 +3839,7 @@
           peekCard.el.classList.add('peeling-slow');
           peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
         }
-        if (pct >= 72) {
+        if (pct >= 70) {
           const pc = peekCard;
           peekCard = null;
           pc.el.classList.remove('peeling-slow');
@@ -3830,7 +3866,7 @@
         const ts = tearState;
         tearState = null;
         if (!ts.torn) {
-          if (ts.moved < 18) {
+          if (ts.moved < 32 || (ts.pct || 0) >= 24 || ts.pointerType === 'mouse') {
             ts.packEl.classList.add('torn');
             triggerPackRip();
           } else {
@@ -3855,8 +3891,8 @@
         peekCard = null;
         pc.el.classList.remove('peeling-slow', 'peeking');
         pc.el.style.removeProperty('--peel');
-        // Quick tap OR dragged past 26% reveals the final hit; gentle tease (<26%) snaps back so you can peek again!
-        if (pc.moved < 14 || pc.pct >= 26) {
+        // Quick tap/click OR dragged past 22% reveals the final hit; gentle tease (<22%) snaps back!
+        if (pc.moved < 28 || pc.pct >= 22) {
           handleManualFlip(pc.idx);
         }
       }
@@ -8148,7 +8184,7 @@
       if (packEl) {
         e.preventDefault();
         const rect = packEl.getBoundingClientRect();
-        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0 };
+        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0, pct: 0, pointerType: e.pointerType || 'mouse' };
         return;
       }
       if (S.stackMode && lane.classList.contains('stack-mode')) {
@@ -8183,10 +8219,11 @@
       if (tearState && !tearState.torn) {
         const dx = Math.abs(e.clientX - tearState.startX);
         tearState.moved = Math.max(tearState.moved, dx);
-        const pct = Math.min(100, (dx / (tearState.width * 0.65)) * 100);
+        const pct = Math.min(100, (dx / (tearState.width * 0.55)) * 100);
+        tearState.pct = Math.max(tearState.pct || 0, pct);
         const bar = tearState.packEl.querySelector('.tear-progress');
         if (bar) bar.style.width = pct + '%';
-        if (pct >= 80) {
+        if (pct >= 62) {
           tearState.torn = true;
           tearState.packEl.classList.add('torn');
           tearBoxPackWrapper();
@@ -8202,7 +8239,7 @@
           peekCard.el.classList.add('peeling-slow');
           peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
         }
-        if (pct >= 72) {
+        if (pct >= 70) {
           const pc = peekCard;
           peekCard = null;
           pc.el.classList.remove('peeling-slow');
@@ -8229,7 +8266,7 @@
         const ts = tearState;
         tearState = null;
         if (!ts.torn) {
-          if (ts.moved < 18) {
+          if (ts.moved < 32 || (ts.pct || 0) >= 24 || ts.pointerType === 'mouse') {
             ts.packEl.classList.add('torn');
             tearBoxPackWrapper();
           } else {
@@ -8251,7 +8288,7 @@
         peekCard = null;
         pc.el.classList.remove('peeling-slow', 'peeking');
         pc.el.style.removeProperty('--peel');
-        if (pc.moved < 14 || pc.pct >= 26) boxFlipCard(pc.idx);
+        if (pc.moved < 28 || pc.pct >= 22) boxFlipCard(pc.idx);
       }
       swipeFlipping = false;
     };
@@ -8272,15 +8309,29 @@
     });
   }
 
+  let modesLoadToken = 0;
   async function initModesView() {
     if (!S.sets.length) return;
     const setId = $('#modeSetSelect').value || S.modes.setId || S.sets[0].id;
     S.modes.setId = setId;
     syncQuickSetActive('#modeQuickSets', setId);
     S.modes.hunting = false;
-    $('#boxSummary').innerHTML = '<span class="spinner"></span>Loading set data…';
+    const reqToken = ++modesLoadToken;
+    const isCached = S.prepCache.has(setId);
+    if (!isCached) {
+      $('#boxSummary').innerHTML = '<span class="spinner"></span>Loading set data…';
+      ['#buySinglePackBtn', '#buyBundleBtn', '#buyBoxBtn'].forEach((sel) => {
+        const b = $(sel);
+        if (b) b.disabled = true;
+      });
+    }
     try {
       const prep = await getPreparedSet(setId);
+      if (reqToken !== modesLoadToken) return;
+      ['#buySinglePackBtn', '#buyBundleBtn', '#buyBoxBtn'].forEach((sel) => {
+        const b = $(sel);
+        if (b) b.disabled = false;
+      });
       S.modes.prep = prep;
       if (S.modes.box && S.modes.box.setId !== setId) {
         const tot = S.modes.box.totalPacks || 36;
@@ -8299,6 +8350,11 @@
       S.modeChasesExpanded = false;
       renderModesUI();
     } catch (e) {
+      if (reqToken !== modesLoadToken) return;
+      ['#buySinglePackBtn', '#buyBundleBtn', '#buyBoxBtn'].forEach((sel) => {
+        const b = $(sel);
+        if (b) b.disabled = false;
+      });
       $('#boxSummary').textContent = 'Could not load set: ' + e.message;
     }
   }
@@ -9276,24 +9332,24 @@
     const sid = S.vaultGodSetId || S.modes.prep?.set?.id || S.set?.id || 'swsh12pt5';
     S.vaultGodSetId = S.sets.some((s) => s.id === sid) ? sid : (S.sets[0]?.id || 'sv3pt5');
 
-    // Group all available sets by series (same order as main Set picker!)
-    const bySeries = new Map();
-    for (const s of S.sets) {
-      const k = s.series || 'Other';
-      if (!bySeries.has(k)) bySeries.set(k, []);
-      bySeries.get(k).push(s);
-    }
-    const optsHtml = [...bySeries.entries()].map(([series, list]) =>
-      `<optgroup label="${esc(series)}">${list.map((s) => `<option value="${esc(s.id)}" ${s.id === S.vaultGodSetId ? 'selected' : ''}>${esc(s.name)} (${s.total || s.printedTotal || ''})</option>`).join('')}</optgroup>`
-    ).join('');
+    const optsHtml = buildSetSelectOptionsHTML();
     const pillsHtml = GOD_QUICK_SETS
       .filter((q) => S.sets.some((s) => s.id === q.id))
-      .map((q) => `<button type="button" class="qchip ${q.id === S.vaultGodSetId ? 'on' : ''}" data-god-set="${esc(q.id)}">${q.label}</button>`)
+      .map((q) => {
+        const sObj = S.sets.find((s) => s.id === q.id);
+        const sig = sObj ? setMarketSignal(sObj) : null;
+        const boomTag = sig?.boomPct > 0 ? ` <span class="qchip-tag boom">📈 +${sig.boomPct}%</span>` : '';
+        return `<button type="button" class="qchip ${q.id === S.vaultGodSetId ? 'on' : ''} ${sig?.boomPct > 0 ? 'qchip-boom' : ''}" data-god-set="${esc(q.id)}">${q.label}${boomTag}</button>`;
+      })
       .join('');
 
     const cachedPrep = S.prepCache.get(S.vaultGodSetId);
     const renderBody = (prep) => {
       const info = prep ? P.godPackTicketInfo(prep) : null;
+      const godSig = prep?.set ? setMarketSignal(prep.set) : null;
+      const spikeBadge = godSig?.boomPct > 0
+        ? ` <span class="mkt-inline-pill boom">📈 +${godSig.boomPct}% CARD SELL SPIKE</span>`
+        : '';
       const br = getBankroll();
       const canBuy = info && br >= info.cost;
       const topLine = info?.topChase
@@ -9321,7 +9377,7 @@
         <div class="god-ticket-card">
           <div class="god-ticket-top">
             <div>
-              <div style="font-weight:900;font-size:17px">${info ? esc(info.label) : '✨ All-Set God Pack Tickets'} — <span style="color:var(--yellow)">${esc(prep?.set?.name || 'Loading…')}</span></div>
+              <div style="font-weight:900;font-size:17px">${info ? esc(info.label) : '✨ All-Set God Pack Tickets'} — <span style="color:var(--yellow)">${esc(prep?.set?.name || 'Loading…')}</span>${spikeBadge}</div>
               <div class="muted small" style="margin-top:2px">${info ? `${esc(info.desc)} Avg EV ~<b>${money(info.godEv)}</b>${topLine}` : '<span class="spinner"></span>Calculating live TCGplayer God Pack ticket price…'}</div>
             </div>
             <button id="buyGodTicketBtn" class="btn primary" ${!canBuy ? 'disabled' : ''}>
@@ -9334,6 +9390,7 @@
           </div>
           ${topHitsHtml}
         </div>`;
+      if ($('#vaultGodSetSelect')) $('#vaultGodSetSelect').value = S.vaultGodSetId;
       godBox.querySelectorAll('[data-god-set]').forEach((b) => {
         b.onclick = () => { S.vaultGodSetId = b.dataset.godSet; renderVaultGodBox(); };
       });
@@ -10160,16 +10217,31 @@
     }, 60);
   }
 
-  // Tactile sealed-foil pack ripper mounted directly inside #wheelRevealWrap (supports 1-pack, 2-pack, Hot Pack, Vintage, & Skip Open!)
-  function mountWheelPackRip(containerEl, { packs, prizeTitle, isHot = false }) {
+  // Tactile sealed-foil pack ripper mounted directly inside #wheelRevealWrap or #sealedRevealWrap (supports 1-pack, 2-pack, Hot Pack, Vintage, Sealed Vault, & Skip Open!)
+  function mountWheelPackRip(containerEl, {
+    packs,
+    prizeTitle,
+    isHot = false,
+    costBasis = P.WHEEL_COST,
+    costLabel = '',
+    forceTactile = false,
+    replayLabelFn = null,
+    canReplayFn = null,
+    onReplay = null,
+    onClose = null,
+  }) {
     if (!containerEl || !Array.isArray(packs) || !packs.length) return;
     let packIdx = 0;
     let ripped = false;
     const flipped = new Set();
     let stackCursor = 0;
     let stackTimer = null;
-    let skipAllMode = !!WHEEL.skipOpen;
+    let skipAllMode = !forceTactile && !!WHEEL.skipOpen;
     let gestureCleanup = null;
+
+    const replayHandler = typeof onReplay === 'function' ? onReplay : spinPokeWheel;
+    const getReplayLabel = () => (typeof replayLabelFn === 'function' ? replayLabelFn() : `🎡 Spin Again (${money(P.WHEEL_COST)})`);
+    const canReplay = () => (typeof canReplayFn === 'function' ? canReplayFn() : getBankroll() >= P.WHEEL_COST);
 
     const clearTimer = () => { if (stackTimer) { clearTimeout(stackTimer); stackTimer = null; } };
     const allPulls = packs.flatMap((pk) => pk.pulls.map((p) => ({ p, setName: pk.prep.set.name })));
@@ -10179,19 +10251,21 @@
     const renderSummaryAll = () => {
       clearTimer();
       WHEEL.activeSkipFn = null;
-      const diff = grandTotal - P.WHEEL_COST;
-      const canSpin = getBankroll() >= P.WHEEL_COST;
+      const diff = grandTotal - costBasis;
+      const rLabel = getReplayLabel();
+      const rOk = canReplay();
       containerEl.innerHTML = `
         <div class="wheel-rip-stage">
           <div class="box-rip-head" style="margin-bottom:8px">
             <div class="box-rip-title-wrap">
               <h2 style="margin:0;font-size:17px">${esc(prizeTitle)}</h2>
               <span class="pack-val">${money(grandTotal)}</span>
-              <span class="grade-delta ${diff >= 0 ? 'up' : 'down'}" style="margin:0">${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))} vs ${money(P.WHEEL_COST)}</span>
+              <span class="grade-delta ${diff >= 0 ? 'up' : 'down'}" style="margin:0">${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))} vs ${costLabel ? esc(costLabel) + ' ' : ''}${money(costBasis)}</span>
               ${grandNew ? `<span class="new-inline-pill">✨ ${grandNew} NEW</span>` : ''}
             </div>
             <div class="box-rip-actions">
-              <button type="button" class="btn small primary" id="wheelSpinAgainBtn" ${!canSpin ? 'disabled' : ''}>🎡 Spin Again (${money(P.WHEEL_COST)})</button>
+              ${rLabel ? `<button type="button" class="btn small primary" id="wheelSpinAgainBtn" ${!rOk ? 'disabled' : ''}>${esc(rLabel)}</button>` : ''}
+              ${onClose ? '<button type="button" class="btn small ghost" id="wheelCloseStageBtn">✕ Hide</button>' : ''}
             </div>
           </div>
           <div class="muted small" style="margin-bottom:8px">✓ All ${allPulls.length} cards saved to your Binder — tap any card to inspect or grade!</div>
@@ -10209,7 +10283,8 @@
           if (item) openZoomPull(item.p, item.setName);
         };
       });
-      containerEl.querySelector('#wheelSpinAgainBtn')?.addEventListener('click', spinPokeWheel);
+      containerEl.querySelector('#wheelSpinAgainBtn')?.addEventListener('click', replayHandler);
+      containerEl.querySelector('#wheelCloseStageBtn')?.addEventListener('click', () => { if (onClose) onClose(); });
     };
 
     if (skipAllMode) {
@@ -10241,6 +10316,7 @@
             <button type="button" class="btn small ghost" id="wRipSkipBtn" title="Skip manual ripping and reveal all cards right now">⚡ Skip Open</button>
             <button type="button" class="btn green small hidden" id="wRipNextPackBtn">▶ Pack 2 / 2</button>
             <button type="button" class="btn primary small hidden" id="wRipSpinAgainBtn">🎡 Spin Again</button>
+            ${onClose ? '<button type="button" class="btn ghost small" id="wRipCloseBtn" title="Hide opened pack tray">✕ Hide</button>' : ''}
           </div>
         </div>
         <div id="wRipHint" class="hint small" style="margin:4px 0 8px"></div>
@@ -10258,6 +10334,7 @@
     const skipBtn = containerEl.querySelector('#wRipSkipBtn');
     const nextPackBtn = containerEl.querySelector('#wRipNextPackBtn');
     const spinAgainBtn = containerEl.querySelector('#wRipSpinAgainBtn');
+    const closeStageBtn = containerEl.querySelector('#wRipCloseBtn');
 
     const curPack = () => packs[packIdx];
 
@@ -10331,13 +10408,13 @@
           : `🃏 Ripping ${pfx}${pk.prep.set.name}`;
 
       if (!ripped) {
-        valEl.textContent = `${total} Cards Sealed`;
+        valEl.textContent = `${total} Cards Sealed${costLabel ? ` · ${costLabel} ${money(costBasis)}` : ''}`;
         progEl.textContent = '✓ Saved to Binder';
       } else if (!done) {
         valEl.textContent = `Revealed: ${money(revealedVal)}`;
         progEl.textContent = `${flipped.size} / ${total} flipped`;
       } else {
-        const diff = grandTotal - P.WHEEL_COST;
+        const diff = grandTotal - costBasis;
         valEl.textContent = packs.length > 1 && !hasMorePacks
           ? `2-Pack Total: ${money(grandTotal)} (${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))})`
           : `${money(revealedVal)}${packs.length === 1 ? ` (${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))})` : ''}`;
@@ -10352,9 +10429,10 @@
       skipBtn.textContent = (!ripped && packs.length > 1) ? '⚡ Skip Both Packs' : (done && hasMorePacks ? '⚡ Reveal Pack 2' : '⚡ Skip Open');
       nextPackBtn.classList.toggle('hidden', !(done && hasMorePacks));
       if (hasMorePacks) nextPackBtn.textContent = `▶ Rip Pack ${packIdx + 2} / ${packs.length} (${packs[packIdx + 1].prep.set.name})`;
-      spinAgainBtn.classList.toggle('hidden', !(done && !hasMorePacks));
-      spinAgainBtn.disabled = getBankroll() < P.WHEEL_COST;
-      spinAgainBtn.textContent = `🎡 Spin Again (${money(P.WHEEL_COST)})`;
+      const rLabel = getReplayLabel();
+      spinAgainBtn.classList.toggle('hidden', !(done && !hasMorePacks && !!rLabel));
+      spinAgainBtn.disabled = !canReplay();
+      if (rLabel) spinAgainBtn.textContent = rLabel;
 
       if (done && !hasMorePacks) WHEEL.activeSkipFn = null;
 
@@ -10484,7 +10562,14 @@
         mountPackStage();
       }
     };
-    spinAgainBtn.onclick = spinPokeWheel;
+    spinAgainBtn.onclick = replayHandler;
+    if (closeStageBtn) {
+      closeStageBtn.onclick = () => {
+        if (typeof gestureCleanup === 'function') gestureCleanup();
+        WHEEL.activeSkipFn = null;
+        if (onClose) onClose();
+      };
+    }
 
     // Bind tactile drag-to-tear, swipe-flip, stack drag, slow-peel, and 🔍 inspect gestures on #wRipLane
     let tearState = null;
@@ -10508,7 +10593,7 @@
       if (packEl) {
         e.preventDefault();
         const rect = packEl.getBoundingClientRect();
-        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0 };
+        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0, pct: 0, pointerType: e.pointerType || 'mouse' };
         return;
       }
       if (S.stackMode && lane.classList.contains('stack-mode')) {
@@ -10546,10 +10631,11 @@
       if (tearState && !tearState.torn) {
         const dx = Math.abs(e.clientX - tearState.startX);
         tearState.moved = Math.max(tearState.moved, dx);
-        const pct = Math.min(100, (dx / (tearState.width * 0.65)) * 100);
+        const pct = Math.min(100, (dx / (tearState.width * 0.55)) * 100);
+        tearState.pct = Math.max(tearState.pct || 0, pct);
         const bar = tearState.packEl.querySelector('.tear-progress');
         if (bar) bar.style.width = pct + '%';
-        if (pct >= 80) {
+        if (pct >= 62) {
           tearState.torn = true;
           tearState.packEl.classList.add('torn');
           tearWrapper();
@@ -10565,7 +10651,7 @@
           peekCard.el.classList.add('peeling-slow');
           peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
         }
-        if (pct >= 72) {
+        if (pct >= 70) {
           const pc = peekCard;
           peekCard = null;
           flipCard(pc.idx);
@@ -10589,21 +10675,24 @@
 
     const onUp = () => {
       if (tearState) {
-        if (!tearState.torn) {
-          if (tearState.moved < 14) tearWrapper();
-          else {
-            const bar = tearState.packEl.querySelector('.tear-progress');
+        const ts = tearState;
+        tearState = null;
+        if (!ts.torn) {
+          if (ts.moved < 32 || (ts.pct || 0) >= 24 || ts.pointerType === 'mouse') {
+            ts.packEl.classList.add('torn');
+            tearWrapper();
+          } else {
+            const bar = ts.packEl.querySelector('.tear-progress');
             if (bar) bar.style.width = '0%';
           }
         }
-        tearState = null;
       }
       if (peekCard) {
         const pc = peekCard;
         peekCard = null;
         pc.el.classList.remove('peeling-slow');
         pc.el.style.removeProperty('--peel');
-        if (pc.moved < 14 || pc.pct >= 32) flipCard(pc.idx);
+        if (pc.moved < 28 || pc.pct >= 22) flipCard(pc.idx);
       }
       if (stackDrag) {
         const sd = stackDrag;
@@ -12171,6 +12260,7 @@
         $('#batchGradeModal')?.classList.add('hidden');
         $('#marketModal')?.classList.add('hidden');
         $('#mailModal')?.classList.add('hidden');
+        $('#liveHitsModal')?.classList.add('hidden');
         $('#binderMoreMenu')?.classList.add('hidden');
         $('#binderMoreBtn')?.setAttribute('aria-expanded', 'false');
         if (wpPreviewId) stopWallpaperPreview(false);
@@ -12188,6 +12278,8 @@
         turnBinderPage(e.key === 'ArrowRight' ? 1 : -1);
       }
       if ((e.key === ' ' || e.key === 'Enter') && !['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+        const anyModalOpen = [...document.querySelectorAll('.modal')].some((m) => !m.classList.contains('hidden'));
+        if (anyModalOpen) return;
         if (!$('#arena').classList.contains('hidden') && $('#resultModal').classList.contains('hidden')) {
           e.preventDefault();
           if (!$('#flipNextBtn').classList.contains('hidden') && !$('#flipNextBtn').disabled) $('#flipNextBtn').click();
@@ -12195,6 +12287,11 @@
         } else if ($('#view-modes')?.classList.contains('active') && S.modes.sub === 'box' && S.modes.activeRip && !isRipFullyRevealed(S.modes.activeRip)) {
           e.preventDefault();
           boxFlipNext();
+        } else {
+          const wTear = document.querySelector('#wRipTearBtn:not(.hidden)');
+          const wNext = document.querySelector('#wRipNextCardBtn:not(.hidden)');
+          if (wTear && wTear.offsetParent !== null) { e.preventDefault(); wTear.click(); }
+          else if (wNext && wNext.offsetParent !== null) { e.preventDefault(); wNext.click(); }
         }
       }
     });

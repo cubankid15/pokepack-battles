@@ -265,7 +265,7 @@ async function fetchCardsFromTcgdex(setId) {
       try {
         const r = await fetch(`${TCGDEX_API}/cards/${encodeURIComponent(cid)}`, {
           headers: { 'User-Agent': 'PokePackBattles/3.0' },
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(6500),
         });
         if (r.ok) {
           out[i] = normalizeTcgdexCard(setId, await r.json());
@@ -275,7 +275,7 @@ async function fetchCardsFromTcgdex(setId) {
       out[i] = normalizeTcgdexCard(setId, stubCards[i]);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(18, stubCards.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(36, stubCards.length) }, worker));
   return out.filter(Boolean);
 }
 
@@ -284,65 +284,96 @@ function countPricedCards(cards) {
   return cards.filter((c) => c?.tcgplayer?.prices || c?.cardmarket?.prices).length;
 }
 
+const cardsMemCache = new Map(); // cacheKey -> Array<Card>
+
+async function refreshSingleSetCards(setId, file) {
+  return once('cards-single:' + setId, async () => {
+    let tcgdexFallback = null;
+    try {
+      const all = await fetchCardsFromTcgdex(setId);
+      if (all.length) {
+        const priced = countPricedCards(all);
+        if (priced >= Math.max(1, Math.floor(all.length * 0.25))) {
+          cardsMemCache.set('single:' + setId, all);
+          await fsp.writeFile(file, JSON.stringify(all)).catch(() => {});
+          return all;
+        }
+        console.warn(`TCGdex ${setId} has low price coverage (${priced}/${all.length}); probing pokemontcg.io (fast cap)`);
+        tcgdexFallback = all;
+      }
+    } catch (e) {
+      console.warn(`TCGdex fetch for ${setId} failed (${e.message}); falling back to pokemontcg.io`);
+    }
+
+    // Fast-capped fallback to api.pokemontcg.io (never stall 30-120s when tcgdexFallback is already ready!)
+    const q = encodeURIComponent(`set.id:${setId}`);
+    const probeTimeoutMs = tcgdexFallback ? 4500 : 12000;
+    const pageSizes = tcgdexFallback ? [250] : [250, 100];
+    let all = [], lastErr;
+    for (const pageSize of pageSizes) {
+      try {
+        let page = 1, total = Infinity;
+        all = [];
+        while (all.length < total) {
+          const headers = API_KEY ? { 'X-Api-Key': API_KEY } : {};
+          const res = await fetch(`${API}/cards?q=${q}&page=${page}&pageSize=${pageSize}&select=${CARD_FIELDS}`, {
+            headers,
+            signal: AbortSignal.timeout(probeTimeoutMs),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const json = await res.json();
+          all = all.concat(json.data || []);
+          total = json.totalCount ?? all.length;
+          if (!json.data || json.data.length === 0) break;
+          page++;
+        }
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        console.warn(`cards ${setId} pageSize=${pageSize} probe failed: ${e.message}`);
+      }
+    }
+    if (lastErr || !all.length) {
+      if (tcgdexFallback) {
+        cardsMemCache.set('single:' + setId, tcgdexFallback);
+        await fsp.writeFile(file, JSON.stringify(tcgdexFallback)).catch(() => {});
+        return tcgdexFallback;
+      }
+      throw lastErr || new Error(`No cards found for ${setId}`);
+    }
+    const chosen = (tcgdexFallback && countPricedCards(tcgdexFallback) > countPricedCards(all)) ? tcgdexFallback : all;
+    cardsMemCache.set('single:' + setId, chosen);
+    await fsp.writeFile(file, JSON.stringify(chosen)).catch(() => {});
+    return chosen;
+  });
+}
+
 async function fetchSingleSetCards(setId) {
+  const mem = cardsMemCache.get('single:' + setId);
+  if (mem) return mem;
   const name = `cards-v2-${setId}.json`;
   const file = path.join(CACHE_DIR, name);
-  const cached = await readCache(name, CARDS_TTL_MS);
-  if (cached && cached.fresh) return cached.data;
+  let cached = await readCache(name, CARDS_TTL_MS);
+  if (!cached) {
+    // Rescue pre-bundled v1 seed cache files when they already have valid pricing coverage
+    const legacy = await readCache(`cards-${setId}.json`, CARDS_TTL_MS);
+    if (legacy && Array.isArray(legacy.data) && legacy.data.length && countPricedCards(legacy.data) >= Math.max(1, Math.floor(legacy.data.length * 0.25))) {
+      cached = legacy;
+    }
+  }
+  if (cached && Array.isArray(cached.data) && cached.data.length) {
+    cardsMemCache.set('single:' + setId, cached.data);
+    if (!cached.fresh) {
+      // Stale-while-revalidate in background so player never waits!
+      refreshSingleSetCards(setId, file).catch(() => {});
+    }
+    return cached.data;
+  }
   try {
-    return await once('cards-single:' + setId, async () => {
-      // Primary: TCGdex (fast, reliable, daily TCGplayer USD + Cardmarket EUR pricing across all eras including 2026 sets)
-      let tcgdexFallback = null;
-      try {
-        const all = await fetchCardsFromTcgdex(setId);
-        if (all.length) {
-          const priced = countPricedCards(all);
-          if (priced >= Math.max(1, Math.floor(all.length * 0.25))) {
-            await fsp.writeFile(file, JSON.stringify(all));
-            return all;
-          }
-          // e.g. Hidden Fates Shiny Vault (sma) has 0/94 pricing on TCGdex — try pokemontcg.io for real TCGplayer prices!
-          console.warn(`TCGdex ${setId} has low price coverage (${priced}/${all.length}); checking pokemontcg.io for pricing`);
-          tcgdexFallback = all;
-        }
-      } catch (e) {
-        console.warn(`TCGdex fetch for ${setId} failed (${e.message}); falling back to pokemontcg.io`);
-      }
-
-      // Fallback: api.pokemontcg.io
-      const q = encodeURIComponent(`set.id:${setId}`);
-      let all = [], lastErr;
-      for (const pageSize of [100, 50]) {
-        try {
-          let page = 1, total = Infinity;
-          all = [];
-          while (all.length < total) {
-            const json = await apiJSON(`/cards?q=${q}&page=${page}&pageSize=${pageSize}&select=${CARD_FIELDS}`);
-            all = all.concat(json.data || []);
-            total = json.totalCount ?? all.length;
-            if (!json.data || json.data.length === 0) break;
-            page++;
-          }
-          lastErr = null;
-          break;
-        } catch (e) {
-          lastErr = e;
-          console.warn(`cards ${setId} pageSize=${pageSize} failed: ${e.message}`);
-        }
-      }
-      if (lastErr || !all.length) {
-        if (tcgdexFallback) {
-          await fsp.writeFile(file, JSON.stringify(tcgdexFallback));
-          return tcgdexFallback;
-        }
-        throw lastErr || new Error(`No cards found for ${setId}`);
-      }
-      const chosen = (tcgdexFallback && countPricedCards(tcgdexFallback) > countPricedCards(all)) ? tcgdexFallback : all;
-      await fsp.writeFile(file, JSON.stringify(chosen));
-      return chosen;
-    });
+    return await refreshSingleSetCards(setId, file);
   } catch (e) {
-    if (cached) return cached.data;
+    if (cached?.data) return cached.data;
     throw e;
   }
 }
@@ -358,37 +389,50 @@ function tagSubsetCard(card, tag) {
   return { ...card, rarity, subsetTag: tag };
 }
 
+async function refreshMergedSetCards(setId, subs, mergedFile) {
+  return once('cards-merged:' + setId, async () => {
+    const [mainCards, ...subLists] = await Promise.all([
+      fetchSingleSetCards(setId),
+      ...subs.map((sub) => fetchSingleSetCards(sub.id).catch((e) => {
+        console.warn(`Companion subset ${sub.id} for ${setId} failed: ${e.message}`);
+        return [];
+      })),
+    ]);
+    const seen = new Set(mainCards.map((c) => c.id));
+    const merged = [...mainCards];
+    subs.forEach((sub, i) => {
+      for (const c of (subLists[i] || [])) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        merged.push(tagSubsetCard(c, sub.tag));
+      }
+    });
+    cardsMemCache.set('merged:' + setId, merged);
+    await fsp.writeFile(mergedFile, JSON.stringify(merged)).catch(() => {});
+    return merged;
+  });
+}
+
 async function getCards(setId) {
   const subs = COMPANION_SUBSETS[setId];
   if (!subs || !subs.length) return fetchSingleSetCards(setId);
 
+  const mem = cardsMemCache.get('merged:' + setId);
+  if (mem) return mem;
   const mergedName = `cards-merged-v2-${setId}.json`;
   const mergedFile = path.join(CACHE_DIR, mergedName);
   const cached = await readCache(mergedName, CARDS_TTL_MS);
-  if (cached && cached.fresh) return cached.data;
+  if (cached && Array.isArray(cached.data) && cached.data.length) {
+    cardsMemCache.set('merged:' + setId, cached.data);
+    if (!cached.fresh) {
+      refreshMergedSetCards(setId, subs, mergedFile).catch(() => {});
+    }
+    return cached.data;
+  }
   try {
-    return await once('cards-merged:' + setId, async () => {
-      const [mainCards, ...subLists] = await Promise.all([
-        fetchSingleSetCards(setId),
-        ...subs.map((sub) => fetchSingleSetCards(sub.id).catch((e) => {
-          console.warn(`Companion subset ${sub.id} for ${setId} failed: ${e.message}`);
-          return [];
-        })),
-      ]);
-      const seen = new Set(mainCards.map((c) => c.id));
-      const merged = [...mainCards];
-      subs.forEach((sub, i) => {
-        for (const c of (subLists[i] || [])) {
-          if (seen.has(c.id)) continue;
-          seen.add(c.id);
-          merged.push(tagSubsetCard(c, sub.tag));
-        }
-      });
-      await fsp.writeFile(mergedFile, JSON.stringify(merged));
-      return merged;
-    });
+    return await refreshMergedSetCards(setId, subs, mergedFile);
   } catch (e) {
-    if (cached) return cached.data;
+    if (cached?.data) return cached.data;
     throw e;
   }
 }
