@@ -540,13 +540,13 @@
       return { kind: 'sell', pct: bonus.pct, tag: bonus.tag, reason: bonus.reason };
     }
     const setObj = resolveEntrySetObj(entry);
-    const dip = setObj ? isSetInDip(setObj) : null;
-    if (dip) {
+    const sig = setObj ? setMarketSignal(setObj) : null;
+    if (sig && sig.dipPct > 0) {
       return {
         kind: 'hold',
-        pct: dip.pct,
+        pct: sig.dipPct,
         tag: '🛡️ DIP · HOLD',
-        reason: `${dip.emoji} ${dip.short}: ${entry.set || 'Set'} packs are -${dip.pct}% off right now — HOLD cards until a +34%..+44% Market Boom!`,
+        reason: `${sig.dipSource}: ${entry.set || setObj?.name || 'Set'} packs are -${sig.dipPct}% off right now — HOLD cards until a +34%..+44% Market Boom!`,
       };
     }
     return null;
