@@ -8413,7 +8413,7 @@
     const loose36 = +(effectivePackCost(prep) * 36).toFixed(2);
     const isFlash = getFlashDeal().discountSet.id === prep.set.id;
     const activeDip = isSetInDip(prep);
-    const mktSig = setMarketSignal(prep);
+    const mktSig = setMarketSignal(prep) || { dipPct: 0, boomPct: 0, dipSource: '', boomSource: '' };
     const hasSale = !isFreeMode && baseSingle > singleCost + 0.01;
 
     const heroWrap = $('#boxHeroWrap');
@@ -8428,7 +8428,7 @@
 
     if (heroWrap) {
       const boxVisual = boosterBoxArtHTML(activeSetName, logoImg, packImg, activeSetId, activeKind, true);
-      const dealBadges = `${activeDip ? ` <span class="mkt-inline-pill dip" title="${esc(mktSig.dipReason || '')}">📉 -${activeDip.pct}% DIP · CHEAP RIP</span>` : ''}${isFlash && (!activeDip || activeDip.pct < 25) ? ' <span class="mkt-inline-pill dip">⚡ -25% FLASH DEAL</span>' : ''}${mktSig.boomPct > 0 ? ` <span class="mkt-inline-pill boom" title="${esc(mktSig.boomReason || '')}">📈 +${mktSig.boomPct}% CARD SELL SPIKE</span>` : ''}`;
+      const dealBadges = `${activeDip ? ` <span class="mkt-inline-pill dip" title="${esc(mktSig.dipSource || '')}">📉 -${activeDip.pct}% DIP · CHEAP RIP</span>` : ''}${isFlash && (!activeDip || activeDip.pct < 25) ? ' <span class="mkt-inline-pill dip">⚡ -25% FLASH DEAL</span>' : ''}${mktSig.boomPct > 0 ? ` <span class="mkt-inline-pill boom" title="${esc(mktSig.boomSource || '')}">📈 +${mktSig.boomPct}% CARD SELL SPIKE</span>` : ''}`;
       const badgeLine = b
         ? `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">${b.fromSealed ? '💼 UNSEALED FROM VAULT · ' : ''}📦 ${totalPacks}-PACK ${activeKind === 'bundle' ? 'BOOSTER BUNDLE' : 'BOOSTER BOX'}</span>`
         : `<span class="pill" style="background:rgba(255,203,5,.18);border:1px solid rgba(255,203,5,.55);color:var(--yellow)">🃏 1 PACK · 🎁 6-PK BUNDLE · 📦 36-PK BOX</span>${dealBadges}`;
