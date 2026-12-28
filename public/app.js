@@ -1031,7 +1031,7 @@
     const t = Number(ts) || 0;
     if (!t) return '';
     const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
-    if (sec < 45) return longForm ? 'Just now' : 'now';
+    if (sec < 60) return longForm ? 'Just now' : 'now';
     const min = Math.floor(sec / 60);
     if (min < 60) return longForm ? `${min}m ago` : `${min}m`;
     const hr = Math.floor(min / 60);

@@ -518,6 +518,29 @@ function persistGlobalHitFeed() {
     }));
   }
 }
+function baseHitCardName(s) {
+  return String(s || '').replace(/\s*\((?:PSA|BGS|CGC|TAG)\b[^)]*\)\s*$/i, '').trim().toLowerCase();
+}
+function dedupeGlobalHits(list) {
+  const out = [];
+  for (const h of list) {
+    if (!h || !h.id) continue;
+    const base = baseHitCardName(h.name);
+    const tr = String(h.trainer || '').toLowerCase();
+    const dupIdx = out.findIndex((x) =>
+      String(x.trainer || '').toLowerCase() === tr
+      && baseHitCardName(x.name) === base
+      && Math.abs((Number(x.price) || 0) - (Number(h.price) || 0)) < 0.05
+      && Math.abs((Number(x.t) || 0) - (Number(h.t) || 0)) < 8000
+    );
+    if (dupIdx === -1) {
+      out.push(h);
+    } else if ((Number(h.grade) || 0) > (Number(out[dupIdx].grade) || 0) || (h.badge && !out[dupIdx].badge)) {
+      out[dupIdx] = h;
+    }
+  }
+  return out;
+}
 function pushGlobalHit(raw) {
   const price = Math.max(0, Math.min(1000000, Number(raw?.price) || 0));
   const godPack = !!raw?.godPack || raw?.kind === 'godpack';
@@ -564,6 +587,29 @@ function pushGlobalHit(raw) {
     pristine: !!raw?.pristine,
     tagScore: raw?.tagScore ? Math.max(0, Math.min(1000, Math.floor(Number(raw.tagScore) || 0))) : null,
   };
+  // Deduplicate burst double-posts (e.g. older cached client tab sending raw + slab back-to-back)
+  const baseName = baseHitCardName(hit.name);
+  const trLower = hit.trainer.toLowerCase();
+  const recentIdx = globalHitFeed.findIndex((x) =>
+    String(x.trainer || '').toLowerCase() === trLower
+    && baseHitCardName(x.name) === baseName
+    && Math.abs((Number(x.price) || 0) - hit.price) < 0.05
+    && Math.abs(hit.t - (Number(x.t) || 0)) < 8000
+  );
+  if (recentIdx !== -1) {
+    const prev = globalHitFeed[recentIdx];
+    if (hit.grade > (Number(prev.grade) || 0) || (hit.badge && !prev.badge)) {
+      hit.id = prev.id;
+      globalHitFeed[recentIdx] = hit;
+      persistGlobalHitFeed();
+      const updPayload = `event: hit\ndata: ${JSON.stringify(hit)}\n\n`;
+      for (const res of hitFeedClients) {
+        try { res.write(updPayload); } catch { hitFeedClients.delete(res); }
+      }
+      return hit;
+    }
+    return prev;
+  }
   globalHitFeed.unshift(hit);
   if (globalHitFeed.length > MAX_GLOBAL_HITS) globalHitFeed.length = MAX_GLOBAL_HITS;
   persistGlobalHitFeed();
@@ -1048,9 +1094,11 @@ const cloudHydrationPromise = (async () => {
         if (!h || !h.id) continue;
         if (!byId.has(h.id)) byId.set(h.id, h);
       }
-      const mergedHits = [...byId.values()].sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, MAX_GLOBAL_HITS);
+      const rawSorted = [...byId.values()].sort((a, b) => (b.t || 0) - (a.t || 0));
+      const mergedHits = dedupeGlobalHits(rawSorted).slice(0, MAX_GLOBAL_HITS);
       globalHitFeed.length = 0;
       globalHitFeed.push(...mergedHits);
+      if (mergedHits.length < rawSorted.length) persistGlobalHitFeed();
     }
     // Seed initial Season 1 family hits from real trainer showcases if hit_feed is brand new
     if (globalHitFeed.length === 0) {
