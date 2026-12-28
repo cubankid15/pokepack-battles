@@ -3050,10 +3050,29 @@ body.in-arena #liveBar { display: none !important; }
 @media (max-width: 860px) {
   .shop-mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 359px) {
-  .shop-mode-card { padding: 7px 8px; gap: 6px; }
-  .shop-mode-card .sm-ico { font-size: 17px; }
-  .shop-mode-card .sm-txt b { font-size: 11.5px; }
+@media (max-width: 720px) {
+  #view-modes .modes-head > div > h1 { font-size: 17px; line-height: 1.2; margin: 0; }
+  #view-modes .modes-head > div > p.muted { display: none; }
+  .shop-mode-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 7px;
+    margin-top: 6px;
+    padding-bottom: 3px;
+  }
+  .shop-mode-grid::-webkit-scrollbar { display: none; }
+  .shop-mode-card {
+    flex: 0 0 auto;
+    padding: 7px 11px;
+    gap: 7px;
+  }
+  .shop-mode-card .sm-ico { font-size: 18px; }
+  .shop-mode-card .sm-txt b { font-size: 12px; }
+  .shop-mode-card .sm-txt small { font-size: 10px; }
+  .wheel-reveal-wrap { scroll-margin-top: 68px; scroll-margin-bottom: 86px; }
 }
 
 /* Ranks & Stats Hub Sub-Navigation */

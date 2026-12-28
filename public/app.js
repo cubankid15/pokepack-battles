@@ -9574,18 +9574,20 @@
         drawer.open = true;
       }
     }
+    const sliceTitle = (s) => (String(s.label || '').startsWith(s.emoji) ? s.label : `${s.emoji} ${s.label}`);
     if (oddsEl && slices.length && !oddsEl.children.length) {
       oddsEl.innerHTML = slices.map((s) => `
         <div class="wheel-odd-row">
           <span class="wo-swatch" style="background:${s.color}"></span>
           <div class="wo-info">
-            <div class="wo-title">${s.emoji} ${esc(s.label)}</div>
+            <div class="wo-title">${esc(sliceTitle(s))}</div>
             <div class="muted small">${esc(s.desc)}</div>
           </div>
           <span class="wo-pct">${s.weight}%</span>
         </div>`).join('');
     }
     syncWheelSkipButtons();
+    $('#subModePick .shop-mode-card.on')?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     const btn = $('#spinWheelBtn');
     const br = getBankroll();
     if (btn) {
@@ -9600,7 +9602,9 @@
     if (!rev) return;
     $('.wheel-top-deck')?.classList.add('has-prize');
     setTimeout(() => {
-      try { rev.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+      try {
+        rev.scrollIntoView({ behavior: 'smooth', block: window.innerWidth <= 860 ? 'center' : 'nearest' });
+      } catch {}
     }, 60);
   }
 
@@ -10115,10 +10119,11 @@
 
     await sleep(3350);
 
+    const winSliceText = String(winSlice.label || '').startsWith(winSlice.emoji) ? winSlice.label : `${winSlice.emoji} ${winSlice.label}`;
     const rev = $('#wheelRevealWrap');
     if (rev) {
       rev.classList.remove('hidden');
-      rev.innerHTML = `<div class="wheel-rip-stage"><div class="empty"><span class="spinner"></span>Preparing ${winSlice.emoji} ${esc(winSlice.label)}…</div></div>`;
+      rev.innerHTML = `<div class="wheel-rip-stage"><div class="empty"><span class="spinner"></span>Preparing ${esc(winSliceText)}…</div></div>`;
       focusWheelPrize(rev);
     }
     try {
@@ -10261,7 +10266,7 @@
       }
       checkGlobalAchievements();
       scheduleCloudSync();
-      if ($('#wheelStatus')) $('#wheelStatus').textContent = `Landed on ${winSlice.emoji} ${winSlice.label}!`;
+      if ($('#wheelStatus')) $('#wheelStatus').textContent = `Landed on ${winSliceText}!`;
       focusWheelPrize(rev);
     } catch (e) {
       if (rev) rev.innerHTML = `<div class="empty">Wheel reward error: ${esc(e.message)}</div>`;
