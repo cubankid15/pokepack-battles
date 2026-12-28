@@ -1399,15 +1399,9 @@
             const myUid = window.PokeCloud?.getUser()?.uid || '';
             const fromMe = (myUid && item.trainerUid === myUid)
               || String(item.trainer || '').toLowerCase() === currentTrainerName().toLowerCase();
-            if (!fromMe) {
-              if ($('#liveBar')?.dataset.mode !== 'hits') {
-                unreadLiveHits++;
-                syncUnreadHitBadge();
-              }
-              if ((Number(item.price) || 0) >= 35 || item.godPack || (Number(item.grade) || 0) >= 10 || item.isPop1) {
-                const verb = hitActionVerb(item);
-                showToast(`📣 ${item.trainer} just ${verb.word} ${item.name}${item.badge ? ` (${item.badge})` : ''} — ${money(item.price)}!`, 'win');
-              }
+            if (!fromMe && $('#liveBar')?.dataset.mode !== 'hits') {
+              unreadLiveHits++;
+              syncUnreadHitBadge();
             }
           }
         } catch {}
