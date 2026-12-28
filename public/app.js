@@ -9518,11 +9518,42 @@
   }
 
   // ---------------- $15 CARD-SHOP MYSTERY REPACK / SPIN WHEEL ----------------
-  const WHEEL = { deg: 0, spinning: false, built: false };
+  const WHEEL = {
+    deg: 0,
+    spinning: false,
+    built: false,
+    skipOpen: !!load('ppb_wheel_skip_open', 0),
+    activeSkipFn: null,
+  };
+
+  function syncWheelSkipButtons() {
+    const btn = $('#wheelSkipOpenBtn');
+    if (!btn) return;
+    btn.classList.toggle('primary', WHEEL.skipOpen);
+    btn.classList.toggle('ghost', !WHEEL.skipOpen);
+    btn.textContent = WHEEL.skipOpen ? '⚡ Skip Open: ON' : '⚡ Skip Open: Off';
+  }
+
+  function toggleWheelSkipOpen() {
+    WHEEL.skipOpen = !WHEEL.skipOpen;
+    save('ppb_wheel_skip_open', WHEEL.skipOpen ? 1 : 0);
+    syncWheelSkipButtons();
+    vibrate(14);
+    if (WHEEL.skipOpen && typeof WHEEL.activeSkipFn === 'function') {
+      WHEEL.activeSkipFn();
+    }
+    showToast(
+      WHEEL.skipOpen
+        ? '⚡ Wheel Skip Open ON — won packs reveal all cards instantly!'
+        : '✂️ Wheel Skip Open Off — tear & rip won booster packs manually!',
+      'info'
+    );
+  }
 
   function renderWheelUI() {
     const wheelEl = $('#pokeWheel');
     const oddsEl = $('#wheelOddsList');
+    const drawer = $('#wheelOddsDrawer');
     const slices = P.WHEEL_SLICES || [];
     if (wheelEl && !WHEEL.built && slices.length) {
       WHEEL.built = true;
@@ -9534,12 +9565,16 @@
         acc += s.weight;
         const midDeg = ((start + acc) / 2) * 3.6;
         stops.push(`${s.color} ${start}% ${acc}%`);
-        labels.push(`<div class="wheel-lbl" style="transform:translate(-50%,-50%) rotate(${midDeg.toFixed(1)}deg) translateY(-82px)"><span>${s.emoji} ${esc(s.short)}</span></div>`);
+        labels.push(`<div class="wheel-lbl" style="transform:translate(-50%,-50%) rotate(${midDeg.toFixed(1)}deg) translateY(var(--wheel-r, -76px))"><span>${s.emoji} ${esc(s.short)}</span></div>`);
       }
       wheelEl.style.background = `conic-gradient(${stops.join(', ')})`;
       wheelEl.innerHTML = labels.join('');
+      if (drawer && window.innerWidth >= 920 && !drawer.dataset.initOpen) {
+        drawer.dataset.initOpen = '1';
+        drawer.open = true;
+      }
     }
-    if (oddsEl && slices.length) {
+    if (oddsEl && slices.length && !oddsEl.children.length) {
       oddsEl.innerHTML = slices.map((s) => `
         <div class="wheel-odd-row">
           <span class="wo-swatch" style="background:${s.color}"></span>
@@ -9550,6 +9585,7 @@
           <span class="wo-pct">${s.weight}%</span>
         </div>`).join('');
     }
+    syncWheelSkipButtons();
     const btn = $('#spinWheelBtn');
     const br = getBankroll();
     if (btn) {
@@ -9558,6 +9594,488 @@
         ? '🎡 Spinning…'
         : (br >= P.WHEEL_COST ? `🎡 Spin PokéWheel — ${money(P.WHEEL_COST)}` : `Need ${money(P.WHEEL_COST)} (Play Price Guess!)`);
     }
+  }
+
+  function focusWheelPrize(rev) {
+    if (!rev) return;
+    $('.wheel-top-deck')?.classList.add('has-prize');
+    setTimeout(() => {
+      try { rev.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+    }, 60);
+  }
+
+  // Tactile sealed-foil pack ripper mounted directly inside #wheelRevealWrap (supports 1-pack, 2-pack, Hot Pack, Vintage, & Skip Open!)
+  function mountWheelPackRip(containerEl, { packs, prizeTitle, isHot = false }) {
+    if (!containerEl || !Array.isArray(packs) || !packs.length) return;
+    let packIdx = 0;
+    let ripped = false;
+    const flipped = new Set();
+    let stackCursor = 0;
+    let stackTimer = null;
+    let skipAllMode = !!WHEEL.skipOpen;
+    let gestureCleanup = null;
+
+    const clearTimer = () => { if (stackTimer) { clearTimeout(stackTimer); stackTimer = null; } };
+    const allPulls = packs.flatMap((pk) => pk.pulls.map((p) => ({ p, setName: pk.prep.set.name })));
+    const grandTotal = allPulls.reduce((a, x) => a + x.p.price, 0);
+    const grandNew = allPulls.filter((x) => x.p.isNew).length;
+
+    const renderSummaryAll = () => {
+      clearTimer();
+      WHEEL.activeSkipFn = null;
+      const diff = grandTotal - P.WHEEL_COST;
+      const canSpin = getBankroll() >= P.WHEEL_COST;
+      containerEl.innerHTML = `
+        <div class="wheel-rip-stage">
+          <div class="box-rip-head" style="margin-bottom:8px">
+            <div class="box-rip-title-wrap">
+              <h2 style="margin:0;font-size:17px">${esc(prizeTitle)}</h2>
+              <span class="pack-val">${money(grandTotal)}</span>
+              <span class="grade-delta ${diff >= 0 ? 'up' : 'down'}" style="margin:0">${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))} vs ${money(P.WHEEL_COST)}</span>
+              ${grandNew ? `<span class="new-inline-pill">✨ ${grandNew} NEW</span>` : ''}
+            </div>
+            <div class="box-rip-actions">
+              <button type="button" class="btn small primary" id="wheelSpinAgainBtn" ${!canSpin ? 'disabled' : ''}>🎡 Spin Again (${money(P.WHEEL_COST)})</button>
+            </div>
+          </div>
+          <div class="muted small" style="margin-bottom:8px">✓ All ${allPulls.length} cards saved to your Binder — tap any card to inspect or grade!</div>
+          <div class="daily-pulls">${allPulls
+            .map((x, idx) => ({ ...x, origIdx: idx }))
+            .sort((a, b) => b.p.price - a.p.price)
+            .map(({ p, origIdx }) => {
+              const hc = holoTierClass(p.price, p.tier, !!p.reverse, p.card?.setName);
+              return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-wsum="${origIdx}">${newBadgeHTML(p)}<img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
+            }).join('')}</div>
+        </div>`;
+      containerEl.querySelectorAll('[data-wsum]').forEach((el) => {
+        el.onclick = () => {
+          const item = allPulls[Number(el.dataset.wsum)];
+          if (item) openZoomPull(item.p, item.setName);
+        };
+      });
+      containerEl.querySelector('#wheelSpinAgainBtn')?.addEventListener('click', spinPokeWheel);
+    };
+
+    if (skipAllMode) {
+      const best = allPulls.reduce((m, x) => (!m || x.p.price > m.p.price ? x : m), null);
+      if (best) SFX.hit(best.p.tier || 'rare', best.p.price || 5);
+      renderSummaryAll();
+      return;
+    }
+
+    WHEEL.activeSkipFn = () => {
+      const best = allPulls.reduce((m, x) => (!m || x.p.price > m.p.price ? x : m), null);
+      SFX.rip();
+      if (best) SFX.hit(best.p.tier || 'rare', best.p.price || 5);
+      renderSummaryAll();
+    };
+
+    containerEl.innerHTML = `
+      <div class="wheel-rip-stage">
+        <div class="box-rip-head">
+          <div class="box-rip-title-wrap">
+            <h2 id="wRipTitle" style="margin:0;font-size:17px">${esc(prizeTitle)}</h2>
+            <span id="wRipVal" class="pack-val"></span>
+            <span id="wRipProg" class="muted small"></span>
+          </div>
+          <div class="box-rip-actions">
+            <button type="button" class="btn primary small" id="wRipTearBtn">✂️ Rip Pack!</button>
+            <button type="button" class="btn small hidden" id="wRipNextCardBtn">Flip Next</button>
+            <button type="button" class="btn small ghost" id="wRipStackBtn">${S.stackMode ? '🃏 Grid View' : '🃏 Stack Pull'}</button>
+            <button type="button" class="btn small ghost" id="wRipSkipBtn" title="Skip manual ripping and reveal all cards right now">⚡ Skip Open</button>
+            <button type="button" class="btn green small hidden" id="wRipNextPackBtn">▶ Pack 2 / 2</button>
+            <button type="button" class="btn primary small hidden" id="wRipSpinAgainBtn">🎡 Spin Again</button>
+          </div>
+        </div>
+        <div id="wRipHint" class="hint small" style="margin:4px 0 8px"></div>
+        <div id="wRipLane" class="cards interactive"></div>
+      </div>`;
+
+    const titleEl = containerEl.querySelector('#wRipTitle');
+    const valEl = containerEl.querySelector('#wRipVal');
+    const progEl = containerEl.querySelector('#wRipProg');
+    const hintEl = containerEl.querySelector('#wRipHint');
+    const lane = containerEl.querySelector('#wRipLane');
+    const tearBtn = containerEl.querySelector('#wRipTearBtn');
+    const nextCardBtn = containerEl.querySelector('#wRipNextCardBtn');
+    const stackBtn = containerEl.querySelector('#wRipStackBtn');
+    const skipBtn = containerEl.querySelector('#wRipSkipBtn');
+    const nextPackBtn = containerEl.querySelector('#wRipNextPackBtn');
+    const spinAgainBtn = containerEl.querySelector('#wRipSpinAgainBtn');
+
+    const curPack = () => packs[packIdx];
+
+    const syncStackDOM = () => {
+      const pk = curPack();
+      const cards = [...lane.querySelectorAll('.card')];
+      const oldHud = lane.querySelector('.stack-hud');
+      if (!cards.length || !ripped) {
+        if (oldHud) oldHud.remove();
+        lane.classList.remove('stack-mode');
+        return;
+      }
+      const done = flipped.size >= pk.pulls.length;
+      if (!S.stackMode || stackCursor >= cards.length || (done && stackCursor >= cards.length)) {
+        if (oldHud) oldHud.remove();
+        lane.classList.remove('stack-mode');
+        cards.forEach((c) => c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far', 'stack-final-suspense'));
+        return;
+      }
+      lane.classList.add('stack-mode');
+      const cur = Math.max(0, Math.min(cards.length - 1, stackCursor));
+      const isLast = cur === cards.length - 1;
+      const topCard = cards[cur];
+      const topFlipped = topCard?.classList.contains('flipped');
+      cards.forEach((c, i) => {
+        c.classList.remove('stack-done', 'stack-top', 'stack-next', 'stack-back', 'stack-far', 'stack-final-suspense');
+        if (i < cur) c.classList.add('stack-done');
+        else if (i === cur) {
+          c.classList.add('stack-top');
+          if (isLast && !topFlipped) c.classList.add('stack-final-suspense');
+        } else if (i === cur + 1) c.classList.add('stack-next');
+        else if (i === cur + 2) c.classList.add('stack-back');
+        else c.classList.add('stack-far');
+      });
+      let hud = oldHud;
+      if (!hud) {
+        hud = document.createElement('div');
+        hud.className = 'stack-hud';
+        lane.prepend(hud);
+      }
+      if (isLast && !topFlipped) {
+        hud.innerHTML = `<span class="sh-final">★ FINAL CARD (${cards.length}/${cards.length}) · Slide to peel or tap to reveal!</span>`;
+      } else if (topFlipped) {
+        hud.innerHTML = `<span>Card ${cur + 1} / ${cards.length} · <b>Tap or swipe card off →</b></span>`;
+      } else {
+        hud.innerHTML = `<span>Card ${cur + 1} / ${cards.length} · Tap or swipe to pull!</span>`;
+      }
+    };
+
+    const advanceStack = (expectedIdx = null) => {
+      clearTimer();
+      const cards = [...lane.querySelectorAll('.card')];
+      if (!cards.length) return;
+      if (expectedIdx != null && stackCursor !== expectedIdx) return;
+      stackCursor = Math.min(cards.length, stackCursor + 1);
+      syncStackDOM();
+    };
+
+    const syncHeader = () => {
+      const pk = curPack();
+      const total = pk.pulls.length;
+      const done = ripped && flipped.size >= total;
+      const hasMorePacks = packIdx < packs.length - 1;
+      const revealedVal = pk.pulls.reduce((s, p, idx) => s + (flipped.has(idx) ? p.price : 0), 0);
+      const pfx = packs.length > 1 ? `Pack ${packIdx + 1}/${packs.length}: ` : '';
+
+      titleEl.textContent = !ripped
+        ? `✂️ ${pfx}${pk.prep.set.name} — Sealed Pack`
+        : done
+          ? `${pfx}${pk.prep.set.name} Pulls`
+          : `🃏 Ripping ${pfx}${pk.prep.set.name}`;
+
+      if (!ripped) {
+        valEl.textContent = `${total} Cards Sealed`;
+        progEl.textContent = '✓ Saved to Binder';
+      } else if (!done) {
+        valEl.textContent = `Revealed: ${money(revealedVal)}`;
+        progEl.textContent = `${flipped.size} / ${total} flipped`;
+      } else {
+        const diff = grandTotal - P.WHEEL_COST;
+        valEl.textContent = packs.length > 1 && !hasMorePacks
+          ? `2-Pack Total: ${money(grandTotal)} (${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))})`
+          : `${money(revealedVal)}${packs.length === 1 ? ` (${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))})` : ''}`;
+        progEl.textContent = '✓ Saved to Binder';
+      }
+
+      tearBtn.classList.toggle('hidden', ripped);
+      nextCardBtn.classList.toggle('hidden', !ripped || done);
+      stackBtn.classList.toggle('hidden', done);
+      stackBtn.textContent = S.stackMode ? '🃏 Grid View' : '🃏 Stack Pull';
+      skipBtn.classList.toggle('hidden', done && !hasMorePacks);
+      skipBtn.textContent = (!ripped && packs.length > 1) ? '⚡ Skip Both Packs' : (done && hasMorePacks ? '⚡ Reveal Pack 2' : '⚡ Skip Open');
+      nextPackBtn.classList.toggle('hidden', !(done && hasMorePacks));
+      if (hasMorePacks) nextPackBtn.textContent = `▶ Rip Pack ${packIdx + 2} / ${packs.length} (${packs[packIdx + 1].prep.set.name})`;
+      spinAgainBtn.classList.toggle('hidden', !(done && !hasMorePacks));
+      spinAgainBtn.disabled = getBankroll() < P.WHEEL_COST;
+      spinAgainBtn.textContent = `🎡 Spin Again (${money(P.WHEEL_COST)})`;
+
+      if (done && !hasMorePacks) WHEEL.activeSkipFn = null;
+
+      if (!ripped) {
+        hintEl.textContent = 'Drag across the top foil seal (or tap the pack) to tear it open — or tap ⚡ Skip Open!';
+      } else if (!done) {
+        hintEl.textContent = S.stackMode
+          ? 'Tap or swipe each card off the stack one-by-one — final card is the ★ HIT!'
+          : 'Tap or swipe across cards to flip! Slide ★ FINAL HIT to slow-peel, or tap 🔍 to inspect.';
+      } else if (hasMorePacks) {
+        hintEl.textContent = `Pack 1 complete (${money(revealedVal)})! Tap ▶ Rip Pack 2 / 2 to tear your second pack!`;
+      } else {
+        hintEl.textContent = `Pack complete!${grandNew ? ` ✨ ${grandNew} NEW card${grandNew === 1 ? '' : 's'} discovered!` : ''} Tap 🔍 on any card to inspect or grade.`;
+      }
+    };
+
+    const mountPackStage = () => {
+      clearTimer();
+      const pk = curPack();
+      const set = pk.prep.set;
+      const logo = img(set.images?.logo);
+      const theme = P.packThemeOf ? P.packThemeOf(set) : 'sv';
+      const arts = P.packArtsOf ? P.packArtsOf(pk.prep) : [];
+      const variantIdx = Math.floor(Math.random() * Math.max(1, arts.length));
+      const packArt = arts.length ? arts[variantIdx % arts.length] : null;
+      preloadPulls(pk.pulls);
+
+      if (!ripped) {
+        lane.classList.remove('stack-mode');
+        lane.classList.add('has-wrapper');
+        lane.innerHTML = packWrapperHTML(logo, true, isHot ? '🔥 HOT PACK' : null, theme, packArt, set.id, variantIdx);
+      } else {
+        lane.classList.remove('has-wrapper');
+        lane.innerHTML = pk.pulls.map((p, i) => cardHTML({ ...p, flipped: flipped.has(i) }, i)).join('');
+        syncStackDOM();
+      }
+      syncHeader();
+    };
+
+    const tearWrapper = () => {
+      if (ripped) return;
+      ripped = true;
+      stackCursor = 0;
+      SFX.rip();
+      vibrate(25);
+      const pk = curPack();
+      if (pk.pulls[0]?.godPack) {
+        showHitBanner('✨ GOD PACK!! ✨', { card: { name: 'Every single card is a HIT!' }, tier: 'special', price: pk.pulls.reduce((a, p) => a + p.price, 0) });
+        triggerDramaReveal();
+      } else if (isHot) {
+        showHitBanner('🔥 HOT PACK!!', { card: { name: 'Guaranteed Ultra+ Hit inside!' }, tier: 'ultra', price: pk.pulls[pk.pulls.length - 1]?.price || 0 });
+      }
+      mountPackStage();
+    };
+
+    const flipCard = (i, fast = false) => {
+      const pk = curPack();
+      if (!ripped || flipped.has(i) || i < 0 || i >= pk.pulls.length) return;
+      flipped.add(i);
+      const yp = pk.pulls[i];
+      applyCardRevealDOM(lane.querySelector(`.card[data-i="${i}"]`), yp, i);
+
+      if (S.stackMode) {
+        clearTimer();
+        stackCursor = i;
+        syncStackDOM();
+        const isLast = i === pk.pulls.length - 1;
+        const isHit = yp.price >= 3 || ['holo', 'double', 'ultra', 'illustration', 'special'].includes(yp.tier);
+        if (fast) {
+          stackCursor = i + 1;
+          setTimeout(syncStackDOM, 120);
+        } else if (isLast) {
+          stackTimer = setTimeout(() => advanceStack(i), isHit ? 1350 : 850);
+        } else if (!isHit) {
+          stackTimer = setTimeout(() => advanceStack(i), 540);
+        }
+      }
+
+      SFX.flip();
+      if (yp.price >= 50 || yp.tier === 'special') {
+        vibrate([30, 25, 75]);
+        showHitBanner('🔥 MASSIVE WHEEL HIT!!', yp);
+        triggerDramaReveal();
+        Confetti.burst(95);
+      } else {
+        SFX.hit(yp.tier, yp.price);
+        if (yp.price >= 15 || yp.tier === 'ultra' || yp.tier === 'illustration') vibrate([18, 25, 40]);
+        if (isBigHit(yp)) {
+          showHitBanner('Wheel pull', yp);
+          if (yp.price >= BIG_HIT_USD) Confetti.burst(75);
+        }
+      }
+      syncHeader();
+    };
+
+    tearBtn.onclick = tearWrapper;
+    nextCardBtn.onclick = () => {
+      if (!ripped) { tearWrapper(); return; }
+      if (S.stackMode) {
+        const topEl = lane.querySelector('.card.stack-top');
+        if (topEl && topEl.classList.contains('flipped')) {
+          advanceStack(Number(topEl.dataset.i));
+          return;
+        }
+      }
+      const pk = curPack();
+      const nxt = pk.pulls.findIndex((_, i) => !flipped.has(i));
+      if (nxt !== -1) flipCard(nxt);
+    };
+    stackBtn.onclick = () => {
+      S.stackMode = !S.stackMode;
+      syncAllStackModeButtons();
+      syncStackDOM();
+      syncHeader();
+    };
+    skipBtn.onclick = () => {
+      if (typeof gestureCleanup === 'function') gestureCleanup();
+      if (WHEEL.activeSkipFn) WHEEL.activeSkipFn();
+      else renderSummaryAll();
+    };
+    nextPackBtn.onclick = () => {
+      if (packIdx < packs.length - 1) {
+        packIdx++;
+        ripped = false;
+        flipped.clear();
+        stackCursor = 0;
+        mountPackStage();
+      }
+    };
+    spinAgainBtn.onclick = spinPokeWheel;
+
+    // Bind tactile drag-to-tear, swipe-flip, stack drag, slow-peel, and 🔍 inspect gestures on #wRipLane
+    let tearState = null;
+    let peekCard = null;
+    let stackDrag = null;
+    let swipeFlipping = false;
+
+    lane.addEventListener('click', (e) => {
+      const insp = e.target.closest('.inspect-btn');
+      if (insp) {
+        e.stopPropagation();
+        const pk = curPack();
+        const p = pk.pulls[Number(insp.dataset.inspect)];
+        if (p) openZoomPull(p, pk.prep.set.name);
+      }
+    });
+
+    lane.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.inspect-btn')) return;
+      const packEl = e.target.closest('.pack.rippable');
+      if (packEl) {
+        e.preventDefault();
+        const rect = packEl.getBoundingClientRect();
+        tearState = { packEl, startX: e.clientX, width: Math.max(120, rect.width), torn: false, moved: 0 };
+        return;
+      }
+      if (S.stackMode && lane.classList.contains('stack-mode')) {
+        const topEl = e.target.closest('.card.stack-top');
+        if (!topEl) return;
+        e.preventDefault();
+        const idx = Number(topEl.dataset.i);
+        if (!Number.isInteger(idx)) return;
+        const wasFlipped = topEl.classList.contains('flipped');
+        if (!wasFlipped && topEl.classList.contains('rare-slot')) {
+          const rect = topEl.getBoundingClientRect();
+          peekCard = { el: topEl, idx, startY: e.clientY, startX: e.clientX, h: Math.max(140, rect.height), pct: 0, moved: 0 };
+          return;
+        }
+        topEl.classList.add('dragging');
+        stackDrag = { el: topEl, idx, startX: e.clientX, dx: 0, wasFlipped };
+        return;
+      }
+      const cardEl = e.target.closest('.card:not(.flipped)');
+      if (!cardEl) return;
+      e.preventDefault();
+      const idx = Number(cardEl.dataset.i);
+      if (!Number.isInteger(idx)) return;
+      if (cardEl.classList.contains('rare-slot')) {
+        const rect = cardEl.getBoundingClientRect();
+        peekCard = { el: cardEl, idx, startY: e.clientY, startX: e.clientX, h: Math.max(140, rect.height), pct: 0, moved: 0 };
+        return;
+      }
+      swipeFlipping = true;
+      flipCard(idx);
+    });
+
+    const onMove = (e) => {
+      if (!document.body.contains(lane)) { if (gestureCleanup) gestureCleanup(); return; }
+      if (tearState && !tearState.torn) {
+        const dx = Math.abs(e.clientX - tearState.startX);
+        tearState.moved = Math.max(tearState.moved, dx);
+        const pct = Math.min(100, (dx / (tearState.width * 0.65)) * 100);
+        const bar = tearState.packEl.querySelector('.tear-progress');
+        if (bar) bar.style.width = pct + '%';
+        if (pct >= 80) {
+          tearState.torn = true;
+          tearState.packEl.classList.add('torn');
+          tearWrapper();
+        }
+        return;
+      }
+      if (peekCard) {
+        const dist = Math.max(e.clientY - peekCard.startY, Math.abs(e.clientX - peekCard.startX) * 0.85, 0);
+        peekCard.moved = Math.max(peekCard.moved, dist);
+        const pct = Math.min(100, (dist / (peekCard.h * 0.72)) * 100);
+        peekCard.pct = pct;
+        if (pct > 3) {
+          peekCard.el.classList.add('peeling-slow');
+          peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
+        }
+        if (pct >= 72) {
+          const pc = peekCard;
+          peekCard = null;
+          flipCard(pc.idx);
+        }
+        return;
+      }
+      if (stackDrag) {
+        stackDrag.dx = e.clientX - stackDrag.startX;
+        stackDrag.el.style.setProperty('--drag-x', stackDrag.dx.toFixed(1) + 'px');
+        stackDrag.el.style.setProperty('--drag-r', (stackDrag.dx * 0.06).toFixed(2) + 'deg');
+        return;
+      }
+      if (swipeFlipping && !S.stackMode) {
+        const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#wRipLane .card:not(.flipped)');
+        if (hit && !hit.classList.contains('rare-slot')) {
+          const idx = Number(hit.dataset.i);
+          if (Number.isInteger(idx)) flipCard(idx);
+        }
+      }
+    };
+
+    const onUp = () => {
+      if (tearState) {
+        if (!tearState.torn) {
+          if (tearState.moved < 14) tearWrapper();
+          else {
+            const bar = tearState.packEl.querySelector('.tear-progress');
+            if (bar) bar.style.width = '0%';
+          }
+        }
+        tearState = null;
+      }
+      if (peekCard) {
+        const pc = peekCard;
+        peekCard = null;
+        pc.el.classList.remove('peeling-slow');
+        pc.el.style.removeProperty('--peel');
+        if (pc.moved < 14 || pc.pct >= 32) flipCard(pc.idx);
+      }
+      if (stackDrag) {
+        const sd = stackDrag;
+        stackDrag = null;
+        sd.el.classList.remove('dragging');
+        sd.el.style.removeProperty('--drag-x');
+        sd.el.style.removeProperty('--drag-r');
+        if (sd.wasFlipped) {
+          advanceStack(sd.idx);
+        } else if (Math.abs(sd.dx) > 42) {
+          flipCard(sd.idx, true);
+        } else {
+          flipCard(sd.idx);
+        }
+      }
+      swipeFlipping = false;
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    gestureCleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    mountPackStage();
   }
 
   async function spinPokeWheel() {
@@ -9569,6 +10087,7 @@
     const slices = P.WHEEL_SLICES || [];
     if (!slices.length) return;
     WHEEL.spinning = true;
+    WHEEL.activeSkipFn = null;
     addBankroll(-P.WHEEL_COST);
     SFX.rip();
     renderWheelUI();
@@ -9594,53 +10113,54 @@
     const wheelEl = $('#pokeWheel');
     if (wheelEl) wheelEl.style.transform = `rotate(${WHEEL.deg.toFixed(1)}deg)`;
 
-    await sleep(3550);
+    await sleep(3350);
 
     const rev = $('#wheelRevealWrap');
     if (rev) {
       rev.classList.remove('hidden');
-      rev.innerHTML = `<div class="empty"><span class="spinner"></span>Claiming ${winSlice.emoji} ${esc(winSlice.label)}…</div>`;
+      rev.innerHTML = `<div class="wheel-rip-stage"><div class="empty"><span class="spinner"></span>Preparing ${winSlice.emoji} ${esc(winSlice.label)}…</div></div>`;
+      focusWheelPrize(rev);
     }
     try {
-      const renderPackPulls = (title, pulls, setName) => {
-        const tot = pulls.reduce((a, p) => a + p.price, 0);
-        const newCnt = pulls.filter((p) => p.isNew).length;
-        if (!rev) return;
-        rev.innerHTML = `<div class="panel">
-          <div class="k" style="color:var(--yellow);margin-bottom:8px">${esc(title)} · Total ${money(tot)}${newCnt ? ` <span class="new-inline-pill">✨ ${newCnt} NEW</span>` : ''}</div>
-          <div class="daily-pulls">${pulls.map((p, i) => {
-            const hc = holoTierClass(p.price, p.tier);
-            return `<div class="daily-pull-item ${hc ? 'foil-tilt ' + hc : ''}" data-wp="${i}">${newBadgeHTML(p)}<img src="${esc(img(p.card.images?.small))}" alt="${esc(p.card.name)}"><div class="dp-p">${money(p.price)}</div></div>`;
-          }).join('')}</div>
-        </div>`;
-        rev.querySelectorAll('[data-wp]').forEach((el) => {
-          el.onclick = () => openZoomPull(pulls[+el.dataset.wp], setName);
-        });
-      };
-
       const modernPool = ['sv3pt5', 'sv8pt5', 'sv8', 'sv10', 'me1', 'me55'].filter((id) => S.sets.some((s) => s.id === id));
       const pickModern = () => modernPool[Math.floor(Math.random() * modernPool.length)] || S.sets[0]?.id || 'sv3pt5';
+      const savePackPulls = (pulls, setName) => {
+        addToBinder(pulls, setName);
+        recordHitFeed(pulls, setName);
+        for (const p of pulls) { if (p.price >= 10) recordQuest('hit10', 1); }
+        addCollectorXP(25, 'PokéWheel Pack');
+      };
 
       if (winSlice.id === 'cash20' || winSlice.id === 'cash40') {
         const amt = winSlice.id === 'cash40' ? 40 : 20;
         addBankroll(amt);
         SFX.cash();
         Confetti.burst(amt >= 40 ? 120 : 65);
-        if (rev) rev.innerHTML = `<div class="panel" style="text-align:center"><h2 style="color:var(--win);margin:0">${winSlice.emoji} +${money(amt)} CASH WON!</h2><p class="muted" style="margin:6px 0 0">Added straight to your Bankroll!</p></div>`;
+        if (rev) {
+          rev.innerHTML = `<div class="wheel-rip-stage" style="text-align:center">
+            <h2 style="color:var(--win);margin:0">${winSlice.emoji} +${money(amt)} CASH WON!</h2>
+            <p class="muted" style="margin:6px 0 10px">Added straight to your Bankroll (+${money(amt - P.WHEEL_COST)} net profit)!</p>
+            <button type="button" class="btn small primary" id="wheelCashSpinAgainBtn" ${getBankroll() < P.WHEEL_COST ? 'disabled' : ''}>🎡 Spin Again (${money(P.WHEEL_COST)})</button>
+          </div>`;
+          rev.querySelector('#wheelCashSpinAgainBtn')?.addEventListener('click', spinPokeWheel);
+        }
         showToast(`🎡 PokéWheel hit ${winSlice.label}! +${money(amt)} added!`, 'win');
       } else if (winSlice.id === 'slab') {
         const sid = pickModern();
         const prep = await getPreparedSet(sid);
         const { card, set, gradeRes } = P.rollVaultSlab('bronze', [prep]);
         const { variantStr } = addGradedSlabToBinder(card, set, gradeRes);
+        addCollectorXP(30, 'PokéWheel Slab');
         Confetti.burst(95);
         SFX.hit('ultra', gradeRes.gradedPrice);
         if (rev) {
-          rev.innerHTML = `<div class="panel" style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+          rev.innerHTML = `<div class="wheel-rip-stage" style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
             <div class="k" style="color:var(--yellow)">🏆 POKÉWHEEL BRONZE SLAB UNBOXED!</div>
             ${realSlabHTML({ imgUrl: card.images?.large || card.images?.small, name: card.name, set: set.name, number: card.number, grader: gradeRes.grader, disp: gradeRes.disp, blackLabel: !!gradeRes.blackLabel, pristine: !!gradeRes.pristine, tagScore: gradeRes.tagScore, cert: gradeRes.cert, subgrades: gradeRes.subgrades })}
             <div><b>${esc(card.name)}</b> (${esc(set.name)}) · <b style="color:var(--win)">${money(gradeRes.gradedPrice)}</b></div>
+            <button type="button" class="btn small primary" id="wheelSlabSpinAgainBtn" ${getBankroll() < P.WHEEL_COST ? 'disabled' : ''}>🎡 Spin Again (${money(P.WHEEL_COST)})</button>
           </div>`;
+          rev.querySelector('#wheelSlabSpinAgainBtn')?.addEventListener('click', spinPokeWheel);
         }
         showToast(`🎡 PokéWheel Slab: ${variantStr} ${card.name} (${money(gradeRes.gradedPrice)})!`, 'win');
       } else if (winSlice.id === 'pack2') {
@@ -9648,61 +10168,101 @@
         const p2 = await getPreparedSet(S.sets.some((s) => s.id === 'sv8') ? 'sv8' : pickModern());
         const pulls1 = P.openPack(p1);
         const pulls2 = P.openPack(p2);
-        addToBinder(pulls1, p1.set.name);
-        addToBinder(pulls2, p2.set.name);
+        savePackPulls(pulls1, p1.set.name);
+        savePackPulls(pulls2, p2.set.name);
         recordQuest('packs', 2);
         Confetti.burst(70);
-        SFX.hit('holo', 15);
-        const all = [...pulls1, ...pulls2];
-        renderPackPulls(`🎁 2× WHEEL PACKS (${p1.set.name} + ${p2.set.name})`, all, p1.set.name);
-        showToast(`🎡 Won 2× Packs worth ${money(all.reduce((a, p) => a + p.price, 0))}!`, 'win');
+        mountWheelPackRip(rev, {
+          packs: [{ prep: p1, pulls: pulls1 }, { prep: p2, pulls: pulls2 }],
+          prizeTitle: `🎁 2× WHEEL PACKS (${p1.set.name} + ${p2.set.name})`,
+        });
+        showToast(
+          WHEEL.skipOpen
+            ? `🎡 Won 2× Packs worth ${money([...pulls1, ...pulls2].reduce((a, p) => a + p.price, 0))}!`
+            : `🎡 Won 2× Sealed Packs (${p1.set.name} & ${p2.set.name})! Tear open Pack 1 or tap ⚡ Skip Open!`,
+          'win'
+        );
       } else if (winSlice.id === 'hotpack') {
         const prep = await getPreparedSet(pickModern());
         const pulls = P.openPack(prep, { hotPack: true });
-        addToBinder(pulls, prep.set.name);
+        savePackPulls(pulls, prep.set.name);
         recordQuest('packs', 1);
-        triggerDramaReveal();
-        renderPackPulls(`🔥 HOT PACK (${prep.set.name}) — Guaranteed Ultra+ Hit!`, pulls, prep.set.name);
-        showToast(`🎡🔥 HOT PACK from ${prep.set.name} (${money(pulls.reduce((a, p) => a + p.price, 0))})!`, 'win');
+        Confetti.burst(85);
+        mountWheelPackRip(rev, {
+          packs: [{ prep, pulls }],
+          prizeTitle: `🔥 GUARANTEED HOT PACK (${prep.set.name})`,
+          isHot: true,
+        });
+        showToast(
+          WHEEL.skipOpen
+            ? `🎡🔥 HOT PACK from ${prep.set.name} (${money(pulls.reduce((a, p) => a + p.price, 0))})!`
+            : `🎡🔥 Won a Sealed ${prep.set.name} HOT PACK! Slide across the foil to rip it!`,
+          'win'
+        );
       } else if (winSlice.id === 'godpack') {
         const prep = await getPreparedSet(pickModern());
         const pulls = P.openPack(prep, { forceGodPack: true });
-        addToBinder(pulls, prep.set.name);
+        savePackPulls(pulls, prep.set.name);
         recordQuest('packs', 1);
         unlockAchievement('god_pack');
-        SFX.rip();
-        mountGodPackSlowRoll(rev, {
-          pulls,
-          setName: prep.set.name,
-          label: '🎡✨ WHEEL GOD PACK JACKPOT',
-          ticketCost: 0,
-        });
-        showToast(`🎡✨ JACKPOT GOD PACK from ${prep.set.name}! Slow-roll your hits 1-by-1!`, 'win');
+        if (WHEEL.skipOpen) {
+          mountWheelPackRip(rev, {
+            packs: [{ prep, pulls }],
+            prizeTitle: `🎡✨ WHEEL GOD PACK JACKPOT (${prep.set.name})`,
+            isHot: true,
+          });
+        } else {
+          SFX.rip();
+          mountGodPackSlowRoll(rev, {
+            pulls,
+            setName: prep.set.name,
+            label: '🎡✨ WHEEL GOD PACK JACKPOT',
+            ticketCost: 0,
+          });
+        }
+        showToast(`🎡✨ JACKPOT GOD PACK from ${prep.set.name}!`, 'win');
       } else if (winSlice.id === 'vintage') {
         const prep = await getPreparedSet(S.sets.some((s) => s.id === 'base1') ? 'base1' : pickModern());
         const pulls = P.openPack(prep);
-        addToBinder(pulls, prep.set.name);
+        savePackPulls(pulls, prep.set.name);
         recordQuest('packs', 1);
-        triggerDramaReveal();
-        renderPackPulls(`🏛️ 1999 BASE SET VINTAGE PACK ($125 VALUE!)`, pulls, prep.set.name);
-        showToast(`🎡👑 1999 BASE SET PACK HIT! Total ${money(pulls.reduce((a, p) => a + p.price, 0))}!`, 'win');
+        Confetti.burst(110);
+        mountWheelPackRip(rev, {
+          packs: [{ prep, pulls }],
+          prizeTitle: `🏛️ 1999 BASE SET VINTAGE PACK ($125 VALUE!)`,
+        });
+        showToast(
+          WHEEL.skipOpen
+            ? `🎡👑 1999 BASE SET PACK HIT! Total ${money(pulls.reduce((a, p) => a + p.price, 0))}!`
+            : `🎡👑 Won a Sealed 1999 BASE SET Booster Pack! Tear the vintage foil!`,
+          'win'
+        );
       } else {
         // pack1
         const prep = await getPreparedSet(pickModern());
         const pulls = P.openPack(prep);
-        addToBinder(pulls, prep.set.name);
+        savePackPulls(pulls, prep.set.name);
         recordQuest('packs', 1);
-        SFX.hit(pulls[pulls.length - 1]?.tier || 'rare', pulls[pulls.length - 1]?.price || 2);
-        renderPackPulls(`📦 WHEEL PACK (${prep.set.name})`, pulls, prep.set.name);
-        showToast(`🎡 Pulled ${prep.set.name} pack (${money(pulls.reduce((a, p) => a + p.price, 0))})!`, 'info');
+        mountWheelPackRip(rev, {
+          packs: [{ prep, pulls }],
+          prizeTitle: `📦 WHEEL PACK (${prep.set.name})`,
+        });
+        showToast(
+          WHEEL.skipOpen
+            ? `🎡 Pulled ${prep.set.name} pack (${money(pulls.reduce((a, p) => a + p.price, 0))})!`
+            : `🎡 Won a Sealed ${prep.set.name} Booster Pack! Slide to tear & rip!`,
+          'info'
+        );
       }
 
+      recordNetWorthPoint();
       if (['cash40', 'hotpack', 'godpack', 'vintage'].includes(winSlice.id)) {
         unlockAchievement('wheel_jackpot');
       }
       checkGlobalAchievements();
       scheduleCloudSync();
       if ($('#wheelStatus')) $('#wheelStatus').textContent = `Landed on ${winSlice.emoji} ${winSlice.label}!`;
+      focusWheelPrize(rev);
     } catch (e) {
       if (rev) rev.innerHTML = `<div class="empty">Wheel reward error: ${esc(e.message)}</div>`;
     } finally {
@@ -10904,6 +11464,7 @@
       btn.addEventListener('click', () => placeAuctionBid(Number(btn.dataset.bidInc) || 5));
     });
     $('#spinWheelBtn')?.addEventListener('click', spinPokeWheel);
+    $('#wheelSkipOpenBtn')?.addEventListener('click', toggleWheelSkipOpen);
     $('#sealedSetSelect')?.addEventListener('change', updateSealedCustomQuote);
     $('#sealedBuyPackBtn')?.addEventListener('click', () => buySealedProduct($('#sealedSetSelect')?.value, 'pack'));
     $('#sealedBuyBundleBtn')?.addEventListener('click', () => buySealedProduct($('#sealedSetSelect')?.value, 'bundle'));

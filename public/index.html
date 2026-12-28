@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10.1" />
+  <link rel="stylesheet" href="style.css?v=10.2" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -673,22 +673,30 @@
 
         <!-- $15 Card-Shop Mystery Repack / Spin Wheel Stage -->
         <div id="wheelStage" class="hidden">
-          <div class="wheel-layout">
+          <div class="wheel-top-deck">
             <div class="wheel-left">
               <div class="wheel-wrap">
                 <div class="wheel-pointer" aria-hidden="true">▼</div>
                 <div id="pokeWheel" class="poke-wheel"></div>
                 <div class="wheel-hub"><span>$15</span></div>
               </div>
-              <button id="spinWheelBtn" class="btn primary big" style="max-width:290px;margin-top:14px">🎡 Spin PokéWheel — $15.00</button>
-              <div id="wheelStatus" class="muted small" style="margin-top:6px;text-align:center"></div>
+              <div class="wheel-cta-row">
+                <button id="spinWheelBtn" class="btn primary big wheel-spin-btn">🎡 Spin PokéWheel — $15.00</button>
+                <button id="wheelSkipOpenBtn" type="button" class="btn small ghost" title="Toggle between manually tearing &amp; ripping won packs vs instantly revealing all cards">⚡ Skip Open: Off</button>
+              </div>
+              <div id="wheelStatus" class="muted small wheel-status-txt">Tap Spin for a shot at 2× Packs, Hot Packs, Slabs, 1999 Base Set, or a God Pack!</div>
             </div>
-            <div class="wheel-right">
-              <h2 style="margin:0 0 8px">🎡 Transparent Wheel Odds</h2>
-              <div id="wheelOddsList" class="wheel-odds"></div>
-            </div>
+
+            <div id="wheelRevealWrap" class="wheel-reveal-wrap hidden"></div>
           </div>
-          <div id="wheelRevealWrap" class="hidden" style="margin-top:14px"></div>
+
+          <details id="wheelOddsDrawer" class="wheel-odds-drawer">
+            <summary class="wheel-odds-summary">
+              <span>🎡 <b>Wheel Prize Odds</b> <span class="muted small">(7 Slices · 100% Transparent)</span></span>
+              <span class="wheel-odds-chevron">▾</span>
+            </summary>
+            <div id="wheelOddsList" class="wheel-odds"></div>
+          </details>
         </div>
 
         <!-- 💼 Sealed Collector Vault Stage (Buy, Hold & Invest or Crack Open Later!) -->
@@ -1203,8 +1211,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=10.1"></script>
-  <script type="module" src="cloud.js?v=10.1"></script>
-  <script src="app.js?v=10.1"></script>
+  <script src="packs.js?v=10.2"></script>
+  <script type="module" src="cloud.js?v=10.2"></script>
+  <script src="app.js?v=10.2"></script>
 </body>
 </html>
