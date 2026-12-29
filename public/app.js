@@ -557,17 +557,28 @@
     if (bonus) return +(base * (1 + bonus.pct / 100)).toFixed(2);
     return base;
   }
+  function isEntryWorthGrading(entry) {
+    if (!entry || entry.grade || entry.missing || !P.gradeEvSummary) return false;
+    const rawP = Number(entry.basePrice ?? entry.price) || 0;
+    if (rawP < 8) return false; // fast-path: cards under $8 are always negative EV vs $12+ fee
+    const setObj = resolveEntrySetObj(entry);
+    const era = P.eraOfSet ? P.eraOfSet(setObj || entry.set || '') : 'modern';
+    const cent = P.centeringMeta ? P.centeringMeta(entry) : null;
+    return P.gradeEvSummary(rawP, era, cent?.id)?.verdict === 'yes';
+  }
   function updateBinderMarketBadges(binderOpt = null) {
     const spikeEl = $('#binderSpikeBadge');
     const dipEl = $('#binderDipBadge');
-    if (!spikeEl && !dipEl) return;
+    const evEl = $('#binderGradeEvBadge');
+    if (!spikeEl && !dipEl && !evEl) return;
     const b = binderOpt || load('ppb_binder', {});
-    let spikeCnt = 0, dipCnt = 0;
+    let spikeCnt = 0, dipCnt = 0, evCnt = 0;
     for (const e of Object.values(b)) {
       if (!e || typeof e !== 'object') continue;
       const adv = cardMarketAdvice(e);
       if (adv?.kind === 'sell') spikeCnt++;
       else if (adv?.kind === 'hold') dipCnt++;
+      if (isEntryWorthGrading(e)) evCnt++;
     }
     if (spikeEl) {
       spikeEl.textContent = String(spikeCnt);
@@ -576,6 +587,10 @@
     if (dipEl) {
       dipEl.textContent = String(dipCnt);
       dipEl.classList.toggle('hidden', dipCnt <= 0);
+    }
+    if (evEl) {
+      evEl.textContent = String(evCnt);
+      evEl.classList.toggle('hidden', evCnt <= 0);
     }
   }
   function renderMarketTicker() {
@@ -6392,6 +6407,7 @@
       if (S.binderFilter === 'locked' && (e.missing || !lockedSet.has(e.id))) return false;
       if (S.binderFilter === 'spiking' && (e.missing || cardMarketAdvice(e)?.kind !== 'sell')) return false;
       if (S.binderFilter === 'dipping' && (e.missing || cardMarketAdvice(e)?.kind !== 'hold')) return false;
+      if (S.binderFilter === 'gradeev' && (e.missing || !isEntryWorthGrading(e))) return false;
       if (q && !`${e.name} ${e.set || ''} ${e.number || ''} ${e.rarity || ''} ${e.variant || ''}`.toLowerCase().includes(q)) return false;
       return true;
     };
@@ -6461,7 +6477,9 @@
             ? '<div class="empty">No cards in your Binder are spiking right now — tap <b>📊 Market</b> to see active Boom sets, Slab Waves &amp; Hot Buybacks!</div>'
             : S.binderFilter === 'dipping'
               ? '<div class="empty">None of your Binder cards belong to a set currently in a 📉 Market Dip!</div>'
-              : '<div class="empty">No cards match that filter.</div>';
+              : S.binderFilter === 'gradeev'
+                ? '<div class="empty">No raw cards currently have positive average Grading EV — pull a higher-value or 50/50 centered chase card!</div>'
+                : '<div class="empty">No cards match that filter.</div>';
       }
       return;
     }
@@ -8752,10 +8770,19 @@
     if (saved && saved.date === key && Array.isArray(saved.slots)) return saved;
     return { date: key, slots: [] };
   }
+  function updateVendorBadge() {
+    const el = $('#shopVendorBadge');
+    if (!el) return;
+    const left = Math.max(0, 3 - getVendorClaimed().slots.length);
+    el.textContent = String(left);
+    el.classList.toggle('hidden', left <= 0);
+  }
   function markVendorClaimed(slotId) {
     const st = getVendorClaimed();
     if (!st.slots.includes(slotId)) st.slots.push(slotId);
     save('ppb_vendor_claimed', st);
+    updateVendorBadge();
+    if (typeof registerMyMailDirectory === 'function') registerMyMailDirectory();
   }
   function msUntilNextVendorDay() {
     const now = new Date();
@@ -8851,9 +8878,9 @@
             <span class="vendor-slot-tag">🃏 RAW CHASE SINGLE</span>
             <span class="vendor-disc-pill">-${singleDiscPct}% OFF</span>
           </div>
-          <div class="vendor-art-wrap">
+          <div class="vendor-art-wrap vendor-art-inspectable" id="vInspectSingleArt" title="Tap to inspect card, centering &amp; Worth Grading EV">
             <img class="vendor-card-img" src="${hdImg(singleObj?.card?.images?.large || singleObj?.card?.images?.small, singleObj?.card?.images?.small)}" alt="${esc(singleObj?.card?.name || 'Chase Single')}">
-            ${sClaimed ? '<div class="vendor-sold-stamp">✅ SOLD</div>' : ''}
+            ${sClaimed ? '<div class="vendor-sold-stamp">✅ SOLD</div>' : '<span class="vendor-inspect-pill">🔍 Inspect &amp; EV</span>'}
           </div>
           <div class="vendor-deal-body">
             <div class="vendor-deal-title">${esc(singleObj?.card?.name || 'Featured Chase')}</div>
@@ -8923,6 +8950,23 @@
             </div>
           </div>
         </div>`;
+
+      // Wire Quick-Inspect on Deal 1 Raw Chase Single
+      $('#vInspectSingleArt')?.addEventListener('click', () => {
+        if (!singleObj?.card) return;
+        openZoomCard({
+          imgUrl: singleObj.card.images?.large || singleObj.card.images?.small,
+          name: singleObj.card.name,
+          number: singleObj.card.number || '',
+          rarity: singleObj.card.displayRarity || singleObj.card.rarity || '',
+          variant: singleObj.variant || 'holofoil',
+          setName: singlePrep.set.name,
+          price: singleMkt,
+          tcgUrl: singleObj.card.tcgUrl || '',
+          source: `🎪 Vendor Table Deal (${money(singleDealPrice)} · -${singleDiscPct}% OFF)`,
+          centering: singleCent?.id || 'mint',
+        });
+      });
 
       // Wire Deal 1: Raw Chase Single
       $('#vBuySingleBtn')?.addEventListener('click', () => {
@@ -12586,6 +12630,7 @@
     renderBankroll();
     updateBinderBadge();
     updateSealedBadges();
+    updateVendorBadge();
     updateDailyDot();
     if ($('#arena') && typeof MutationObserver !== 'undefined') {
       new MutationObserver(syncArenaBodyClass).observe($('#arena'), { attributes: true, attributeFilter: ['class'] });
@@ -14173,7 +14218,7 @@
       const bestPull = (st.bestPull && st.bestPull.name)
         ? st.bestPull
         : (showcase[0] ? { name: showcase[0].name, price: showcase[0].price, img: showcase[0].img, set: showcase[0].set } : null);
-      await fetch('/api/mail/register', {
+      const resp = await fetch('/api/mail/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -14196,8 +14241,23 @@
           wins: st.wins || 0,
           battles: st.battles || 0,
           bestStreak: st.bestStreak || 0,
+          vendorClaimed: getVendorClaimed(),
         }),
       });
+      const data = await resp.json().catch(() => null);
+      const srvVc = data?.trainer?.vendorClaimed;
+      const todayKey = vendorDateKey();
+      if (srvVc && srvVc.date === todayKey && Array.isArray(srvVc.slots)) {
+        const cur = getVendorClaimed();
+        const mergedSlots = [...new Set([...cur.slots, ...srvVc.slots])];
+        if (mergedSlots.length !== cur.slots.length) {
+          save('ppb_vendor_claimed', { date: todayKey, slots: mergedSlots });
+          updateVendorBadge();
+          if (S.modes?.sub === 'vendor' && $('#view-modes')?.classList.contains('active')) {
+            renderVendorTableUI();
+          }
+        }
+      }
     } catch {}
   }
 

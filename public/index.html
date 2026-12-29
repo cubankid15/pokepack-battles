@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10.7.1" />
+  <link rel="stylesheet" href="style.css?v=10.8" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -525,7 +525,7 @@
             <button data-sm="vault" class="shop-mode-card"><span class="sm-ico">🏛️</span><span class="sm-txt"><b>Mystery Vault</b><small>Graded slabs</small></span></button>
             <button data-sm="auction" class="shop-mode-card"><span class="sm-ico">🔨</span><span class="sm-txt"><b>Auction House</b><small>Live bidding</small></span></button>
             <button data-sm="wheel" class="shop-mode-card"><span class="sm-ico">🎡</span><span class="sm-txt"><b>$15 Spin Wheel</b><small>Instant roll</small></span></button>
-            <button data-sm="vendor" class="shop-mode-card"><span class="sm-ico">🎪</span><span class="sm-txt"><b>Vendor Table</b><small>3 daily deals</small></span></button>
+            <button data-sm="vendor" class="shop-mode-card"><span class="sm-ico">🎪</span><span class="sm-txt"><b>Vendor Table <span id="shopVendorBadge" class="mini-count">3</span></b><small>3 daily deals</small></span></button>
           </div>
         </div>
 
@@ -876,6 +876,7 @@
               <button data-bf="all" class="on">All</button>
               <button data-bf="spiking" title="Cards &amp; slabs currently spiking +25% to +44% — best to SELL NOW!">📈 Spiking <span id="binderSpikeBadge" class="mini-count mkt-spike-cnt hidden">0</span></button>
               <button data-bf="dipping" title="Cards from sets currently in a Market Dip — best to HOLD for a future Boom!">🛡️ Hold (Dip) <span id="binderDipBadge" class="mini-count mkt-dip-cnt hidden">0</span></button>
+              <button data-bf="gradeev" title="Raw cards with positive average Grading EV (factoring in centering, era &amp; fees)!">✅ Worth Grading <span id="binderGradeEvBadge" class="mini-count mkt-spike-cnt hidden">0</span></button>
               <button data-bf="graded">Slabs</button>
               <button data-bf="raw">Raw</button>
               <button data-bf="locked">🔒 Locked</button>
@@ -1245,8 +1246,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=10.7.1"></script>
-  <script type="module" src="cloud.js?v=10.7.1"></script>
-  <script src="app.js?v=10.7.1"></script>
+  <script src="packs.js?v=10.8"></script>
+  <script type="module" src="cloud.js?v=10.8"></script>
+  <script src="app.js?v=10.8"></script>
 </body>
 </html>

@@ -994,6 +994,24 @@ function registerMailTrainer(body) {
     wins: body?.wins !== undefined ? Math.floor(numOr(body.wins, prev.wins || 0, 0, 1000000, 0)) : (prev.wins ?? null),
     battles: body?.battles !== undefined ? Math.floor(numOr(body.battles, prev.battles || 0, 0, 1000000, 0)) : (prev.battles ?? null),
     bestStreak: body?.bestStreak !== undefined ? Math.floor(numOr(body.bestStreak, prev.bestStreak || 0, 0, 100000, 0)) : (prev.bestStreak ?? null),
+    vendorClaimed: (() => {
+      const allowedSlots = new Set(['single', 'slab', 'pack']);
+      const cleanVc = (v) => {
+        if (!v || typeof v !== 'object') return null;
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(v.date || '')) ? String(v.date) : '';
+        if (!date) return null;
+        const slots = Array.isArray(v.slots)
+          ? [...new Set(v.slots.map((s) => String(s || '')).filter((s) => allowedSlots.has(s)))]
+          : [];
+        return { date, slots };
+      };
+      const inc = cleanVc(body?.vendorClaimed);
+      const old = cleanVc(prev.vendorClaimed);
+      if (!inc) return old || null;
+      if (!old || inc.date > old.date) return inc;
+      if (old.date > inc.date) return old;
+      return { date: inc.date, slots: [...new Set([...old.slots, ...inc.slots])] };
+    })(),
     updatedAt: Date.now(),
   };
   persistFamilyMail();
