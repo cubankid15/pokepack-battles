@@ -2719,6 +2719,7 @@
           }
         }
         save('ppb_binder', mergedBinder);
+        syncMispricedGrailsInBinder(true);
         persistSyncQueue();
         updateBinderBadge();
         renderBankroll();
@@ -2727,6 +2728,7 @@
         if ($('#view-leaderboard')?.classList.contains('active') && !$('#view-stats')?.classList.contains('hidden')) renderStats();
       } else {
         // First time syncing this account: upload entire local binder + profile.
+        syncMispricedGrailsInBinder(true);
         Object.keys(localBinder).forEach((k) => markBinderDirty(k));
         persistSyncQueue();
       }
@@ -2738,6 +2740,72 @@
       console.warn('Cloud load error:', e);
       setSyncIndicator('error', 'Cloud load failed — tap to retry');
     }
+  }
+
+  function syncMispricedGrailsInBinder(silentIfNone = true) {
+    const floors = P.VINTAGE_GRAIL_PRICE_FLOORS;
+    if (!floors) return 0;
+    const binder = load('ppb_binder', {});
+    let updatedCount = 0;
+    const upgradedNames = [];
+    for (const [k, e] of Object.entries(binder)) {
+      if (!e || typeof e !== 'object') continue;
+      const baseId = String(e.cardId || k.replace(/-(?:rev|psa|bgs|cgc|tag).*$/i, '')).toLowerCase();
+      const fl = floors[baseId];
+      if (!fl) continue;
+      const isSlab = (Number(e.grade) || 0) > 0;
+      if (!isSlab) {
+        if ((Number(e.price) || 0) < fl.price * 0.4) {
+          const oldP = Number(e.price) || 0;
+          e.price = fl.price;
+          e.rarity = fl.rarity;
+          e.tier = fl.tier;
+          e.source = 'Verified Vintage Market';
+          e.last = Date.now();
+          markBinderDirty(k);
+          updatedCount++;
+          upgradedNames.push(`${e.name} (${money(oldP)} → ${money(fl.price)})`);
+        }
+      } else {
+        const curBase = Number(e.basePrice) || 0;
+        if (curBase < fl.price * 0.4) {
+          const oldP = Number(e.price) || 0;
+          const graderId = (e.grader || 'PSA').toUpperCase();
+          const era = P.eraOfSet(e.set || '');
+          const tiers = (P.GRADERS[graderId] || P.GRADERS.PSA).eras[era] || P.GRADERS.PSA.eras.vintage;
+          const row = tiers.find((t) =>
+            (e.blackLabel ? !!t.blackLabel : !t.blackLabel)
+            && (e.pristine ? !!t.pristine : !t.pristine)
+            && String(t.disp) === String(e.disp || e.grade)
+          ) || tiers.find((t) => t.grade === Number(e.grade)) || tiers[tiers.length - 1];
+          e.basePrice = fl.price;
+          e.price = P.calcSlabPrice ? P.calcSlabPrice(fl.price, row) : +(fl.price * (row?.mult || 1)).toFixed(2);
+          e.rarity = fl.rarity;
+          e.tier = fl.tier;
+          e.last = Date.now();
+          markBinderDirty(k);
+          updatedCount++;
+          upgradedNames.push(`${e.name} Slab (${money(oldP)} → ${money(e.price)})`);
+        }
+      }
+    }
+    if (updatedCount > 0) {
+      save('ppb_binder', binder);
+      const st = loadStats();
+      for (const e of Object.values(binder)) {
+        if (!e || e.grade) continue;
+        if (!st.bestPull || (Number(e.price) || 0) > (Number(st.bestPull.price) || 0)) {
+          st.bestPull = { name: e.name, price: e.price, set: e.set, rarity: e.rarity, img: e.img };
+        }
+      }
+      save('ppb_stats', st);
+      updateBinderBadge();
+      recordNetWorthPoint();
+      if ($('#view-binder')?.classList.contains('active')) renderBinder();
+      if (!silentIfNone) scheduleCloudSync(true);
+      showToast(`✨ Updated vintage market price: ${upgradedNames.slice(0, 2).join(', ')}!`, 'win');
+    }
+    return updatedCount;
   }
 
   async function flushCloudSyncNow() {
@@ -2890,6 +2958,7 @@
       status.textContent = '';
       await selectSet(sel.value);
       renderLadder();
+      syncMispricedGrailsInBinder(false);
       setTimeout(prefetchHeldSealedSets, 350);
     } catch (e) {
       status.innerHTML = `Couldn't load sets (${esc(e.message)}). <a href="#" id="retrySets" style="color:var(--yellow)">Retry</a>`;
