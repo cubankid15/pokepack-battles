@@ -2414,6 +2414,25 @@
         src.connect(f); f.connect(g); g.connect(c.destination); src.start();
         tone(310, 0.04, 'sine', 0.035, 0.01);
       },
+      heartbeat(intensity = 1) {
+        const c = ensure(); if (!c) return;
+        const lv = Math.max(0.6, Math.min(1.6, Number(intensity) || 1));
+        const thump = (delay, startHz, endHz, vol) => {
+          const t = c.currentTime + delay;
+          const o = c.createOscillator();
+          const g = c.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(startHz, t);
+          o.frequency.exponentialRampToValueAtTime(endHz, t + 0.11);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(vol * lv, t + 0.018);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+          o.connect(g); g.connect(c.destination);
+          o.start(t); o.stop(t + 0.16);
+        };
+        thump(0, 74, 36, 0.16);
+        thump(0.155, 64, 34, 0.12);
+      },
       cash() { tone(880, 0.09, 'sine', 0.06, 0); tone(1320, 0.14, 'sine', 0.06, 0.07); },
       crack() {
         const c = ensure(); if (!c) return;
@@ -3770,11 +3789,15 @@
     const revCls = (flipped && rs && !holoCls) ? `foil-tilt rev-foil rev-${esc(rs.id)}` : '';
     const bigCls = (!hidden && flipped && p.price >= BIG_HIT_USD) ? 'big-hit' : '';
     const isHotFinal = !hidden && isRare && (p.price >= 10 || ['ultra', 'illustration', 'special'].includes(p.tier));
+    const suspenseTier = (!hidden && isRare && !flipped)
+      ? ((p.price >= 200) ? 'prismatic' : (p.price >= 50 || p.tier === 'special') ? 'gold' : '')
+      : '';
+    const suspenseCls = suspenseTier ? `peel-suspense-${suspenseTier}` : '';
     const cardSrc = !hidden ? hdImg(p.card?.images?.large || p.card?.images?.small, p.card?.images?.small) : '';
     const peelUnder = (!hidden && isRare && !flipped)
-      ? `<div class="peel-front"><div class="peel-rim"></div><img src="${cardSrc}" alt=""></div>`
+      ? `<div class="peel-front"><div class="peel-rim"></div>${suspenseTier ? `<div class="peel-heat-pill">${suspenseTier === 'prismatic' ? '🌈 MEGA GRAIL AURA…' : '✨ GOLD BORDER HEAT…'}</div>` : ''}<img src="${cardSrc}" alt=""></div>`
       : '';
-    return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${flipped ? 'flipped' : ''} ${bigCls}" data-i="${i}">
+    return `<div class="card ${tierCls} ${isRare ? 'rare-slot' : ''} ${isHotFinal ? 'final-hit-aura' : ''} ${suspenseCls} ${flipped ? 'flipped' : ''} ${bigCls}" data-i="${i}"${suspenseTier ? ` data-suspense="${suspenseTier}"` : ''}>
       <div class="inner">
         ${peelUnder}
         <div class="face back">${isRare ? '<span class="hit-badge">★ FINAL HIT · SLIDE TO PEEL</span>' : ''}</div>
@@ -3784,6 +3807,23 @@
       </div>
       <div class="tag">${hidden ? '&nbsp;' : `<div class="tag-top"><span>${money(p.price)}</span><button class="inspect-btn" data-inspect="${i}" title="Inspect card &amp; TCGplayer price">🔍</button></div><span class="r">${esc(p.card.rarity || '—')}</span>`}</div>
     </div>`;
+  }
+
+  function onSlowPeelProgress(pc, pct) {
+    if (!pc?.el) return;
+    const susp = pc.el.dataset.suspense || '';
+    if (!susp) return;
+    const isPrism = susp === 'prismatic';
+    const marks = isPrism ? [7, 24, 42, 58] : [10, 32, 54];
+    const stage = pc.beatStage || 0;
+    if (stage < marks.length && pct >= marks[stage]) {
+      pc.beatStage = stage + 1;
+      SFX.heartbeat(isPrism ? (1.1 + stage * 0.12) : (0.9 + stage * 0.1));
+      vibrate(isPrism ? [16, 45, 22] : [12, 40, 14]);
+      pc.el.classList.remove('peel-thump');
+      void pc.el.offsetWidth;
+      pc.el.classList.add('peel-thump');
+    }
   }
 
   function applyCardRevealDOM(el, p, i) {
@@ -3901,6 +3941,7 @@
         if (pct > 3) {
           peekCard.el.classList.add('peeling-slow');
           peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
+          onSlowPeelProgress(peekCard, pct);
         }
         if (pct >= 70) {
           const pc = peekCard;
@@ -5477,19 +5518,26 @@
     $('#gradeCloseBtn').disabled = false;
     $('#gradeCloseBtn').textContent = 'Cancel';
 
+    const evSum = P.gradeEvSummary ? P.gradeEvSummary(basePrice, era, cent?.id) : null;
+    const bestGid = evSum?.best?.grader?.id || 'PSA';
+    const fmtEv = (n) => `${n >= 0 ? '+' : '-'}${money(Math.abs(n))}`;
+
     const opts = ['PSA', 'BGS', 'CGC', 'TAG'].map((gid) => {
-      const pv = P.graderPreview(basePrice, gid, era, cent?.id);
+      const pv = evSum?.byGrader?.[gid] || P.graderPreview(basePrice, gid, era, cent?.id);
       const canAfford = br >= pv.fee;
+      const isBestEv = gid === bestGid && (pv.expectedNetProfit >= -3);
+      const evCls = pv.expectedNetProfit >= 2 ? 'pos' : pv.expectedNetProfit >= -3 ? 'mid' : 'neg';
       const topLine = `<b>${pv.topLabel}:</b> ${pv.topMult}x (${money(pv.topValue)})`;
       const second = pv.tiers[1];
       const secLine = second ? `<div><b>${second.short}:</b> ${second.mult}x (${Math.round(second.weight * 100)}%)</div>` : '';
-      return `<div class="grader-opt g-${gid.toLowerCase()}">
-        <div class="grader-name"><span>${pv.grader.name}</span><span class="grader-fee">${money(pv.fee)}</span></div>
+      return `<div class="grader-opt g-${gid.toLowerCase()} ${isBestEv ? 'best-ev' : ''}">
+        <div class="grader-name"><span>${pv.grader.name}${isBestEv ? ' <span class="ev-best-tag">⭐ Best EV</span>' : ''}</span><span class="grader-fee">${money(pv.fee)}</span></div>
         <div class="grader-desc">${esc(pv.grader.tagline)}</div>
         <div class="grader-odds">
           <div>${topLine}</div>
           ${secLine}
           <div><b>Gem+ Rate:</b> <span style="color:${cent?.id === 'gem' ? '#56f5ff' : cent?.id === 'oc' ? '#ff8a8a' : 'inherit'};font-weight:800">${pv.gemRatePct}%</span> (${eraInfo.id})</div>
+          <div class="grader-ev-line ${evCls}">Avg EV: <b>${fmtEv(pv.expectedNetProfit)}</b> <span class="muted">(avg slab ${money(pv.expectedSlabValue)})</span></div>
         </div>
         <button class="btn primary small" data-submit-grader="${gid}" ${!canAfford ? 'disabled' : ''}>
           ${canAfford ? `Grade w/ ${pv.grader.name} (${money(pv.fee)})` : `Need ${money(pv.fee)}`}
@@ -5501,6 +5549,17 @@
       ? `<span class="era-pill" style="border-color:${cent.color};color:${cent.color};margin-left:4px">🎯 ${esc(cent.label)} · ${esc(cent.tip)}</span>`
       : '';
 
+    const evBannerHtml = evSum ? (() => {
+      const b = evSum.best;
+      if (evSum.verdict === 'yes') {
+        return `<div class="grade-ev-banner yes">✅ <b>Worth Grading!</b> Best EV: <b>${b.grader.name}</b> averages <b style="color:var(--win)">${fmtEv(b.expectedNetProfit)}</b> net profit (${b.gemRatePct}% Gem+ odds).</div>`;
+      }
+      if (evSum.verdict === 'coinflip') {
+        return `<div class="grade-ev-banner mid">⚖️ <b>Toss-Up to Grade:</b> Best EV is <b>${b.grader.name}</b> (${fmtEv(b.expectedNetProfit)} avg) — worth a shot if chasing a ${esc(b.topLabel)}!</div>`;
+      }
+      return `<div class="grade-ev-banner no">⚠️ <b>Keep Raw:</b> Grading averages <b>${fmtEv(b.expectedNetProfit)}</b> (best: ${b.grader.name}) — grading fee outweighs raw value unless you hit a lucky 10.</div>`;
+    })() : '';
+
     $('#gradeStage').innerHTML = `
       <div class="grade-preview">
         <img src="${hdImg(e.large || e.img, e.img)}" alt="">
@@ -5511,6 +5570,7 @@
           <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:5px"><span class="era-pill">${esc(eraInfo.label)} · ${esc(eraInfo.note)}</span>${centBadgeHtml}</div>
         </div>
       </div>
+      ${evBannerHtml}
       <div class="grader-grid">${opts}</div>`;
 
     $('#gradeStage').querySelectorAll('button[data-submit-grader]').forEach((btn) => {
@@ -7408,10 +7468,194 @@
     return merged.slice(0, 25);
   }
 
+  function renderWeeklyFamilyAwards(rows) {
+    const wrap = $('#weeklyAwardsWrap');
+    if (!wrap) return;
+    const list = Array.isArray(rows) ? rows : [];
+    const hits = Array.isArray(S.globalHits) ? S.globalHits : [];
+    const weekCutoff = Date.now() - 7 * 86400000;
+    const weekHits = hits.filter((h) => (Number(h.at) || 0) >= weekCutoff);
+    const poolHits = weekHits.length ? weekHits : hits;
+
+    // 1. 💎 Pull of the Week (best raw or overall pull)
+    let bestPullHit = [...poolHits].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0))[0] || null;
+    if (!bestPullHit && list.length) {
+      const topR = [...list].filter((r) => r.bestPullName).sort((a, b) => (Number(b.bestPullPrice) || 0) - (Number(a.bestPullPrice) || 0))[0];
+      if (topR) {
+        bestPullHit = {
+          trainer: topR.displayName || 'Trainer',
+          name: topR.bestPullName,
+          set: topR.bestPullSet || 'Pokémon TCG',
+          price: Number(topR.bestPullPrice) || 0,
+          img: topR.bestPullImg || '',
+          large: topR.bestPullImg || '',
+        };
+      }
+    }
+
+    // 2. 🏆 Best Slab Hit
+    let bestSlabHit = [...poolHits]
+      .filter((h) => Number(h.grade) > 0 || h.kind === 'slab' || !!h.grader)
+      .sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0))[0] || null;
+    if (!bestSlabHit && list.length) {
+      let topS = null;
+      for (const r of list) {
+        for (const sc of (Array.isArray(r.showcase) ? r.showcase : [])) {
+          if ((Number(sc.grade) > 0 || sc.grader) && (!topS || (Number(sc.price) || 0) > (Number(topS.price) || 0))) {
+            topS = {
+              trainer: r.displayName || 'Trainer',
+              name: sc.name,
+              set: sc.set || 'Pokémon TCG',
+              price: Number(sc.price) || 0,
+              img: sc.img || '',
+              large: sc.large || sc.img || '',
+              grader: sc.grader || 'PSA',
+              grade: Number(sc.grade) || 10,
+              disp: sc.disp || String(sc.grade || 10),
+              blackLabel: !!sc.blackLabel,
+              pristine: !!sc.pristine,
+              tagScore: sc.tagScore || 0,
+            };
+          }
+        }
+      }
+      bestSlabHit = topS;
+    }
+
+    // 3. 🍀 Luckiest Ripper
+    const luckiest = [...list]
+      .filter((r) => Number.isFinite(Number(r.luckPct)))
+      .sort((a, b) => (Number(b.luckPct) || 0) - (Number(a.luckPct) || 0))[0] || null;
+
+    // 4. 📚 Top Collector (Highest Level + Badges/Trophies)
+    const topCollector = [...list]
+      .sort((a, b) => (Number(b.collectorLevel) || 1) - (Number(a.collectorLevel) || 1)
+        || (Number(b.badgesCount) || 0) - (Number(a.badgesCount) || 0)
+        || (Number(b.netWorth) || 0) - (Number(a.netWorth) || 0))[0] || null;
+
+    if (!bestPullHit && !bestSlabHit && !luckiest && !topCollector) {
+      wrap.classList.add('hidden');
+      return;
+    }
+
+    const weekLabel = weekHits.length ? 'Last 7 Days · Live' : 'Season 1 · Live';
+    const cards = [];
+
+    if (bestPullHit) {
+      cards.push(`<button type="button" class="award-card award-pull" data-award="pull">
+        <div class="award-kicker">💎 PULL OF THE WEEK</div>
+        <div class="award-body">
+          ${bestPullHit.img ? `<img class="award-thumb" src="${esc(img(bestPullHit.img))}" alt="">` : '<div class="award-ico">💎</div>'}
+          <div class="award-meta">
+            <div class="award-winner">${esc(bestPullHit.trainer || 'Trainer')}</div>
+            <div class="award-sub">${esc(bestPullHit.name)}</div>
+            <div class="award-val">${money(bestPullHit.price)}</div>
+          </div>
+        </div>
+      </button>`);
+    }
+
+    if (bestSlabHit) {
+      const slabTag = `${bestSlabHit.grader || 'PSA'} ${bestSlabHit.disp || bestSlabHit.grade || 10}${bestSlabHit.blackLabel ? ' BL' : bestSlabHit.pristine ? '★' : ''}`;
+      cards.push(`<button type="button" class="award-card award-slab" data-award="slab">
+        <div class="award-kicker">🏆 BEST SLAB HIT</div>
+        <div class="award-body">
+          ${bestSlabHit.img ? `<img class="award-thumb" src="${esc(img(bestSlabHit.img))}" alt="">` : '<div class="award-ico">🏆</div>'}
+          <div class="award-meta">
+            <div class="award-winner">${esc(bestSlabHit.trainer || 'Trainer')}</div>
+            <div class="award-sub">${esc(slabTag)} · ${esc(bestSlabHit.name)}</div>
+            <div class="award-val">${money(bestSlabHit.price)}</div>
+          </div>
+        </div>
+      </button>`);
+    } else {
+      cards.push(`<div class="award-card award-slab award-empty">
+        <div class="award-kicker">🏆 BEST SLAB HIT</div>
+        <div class="award-body"><div class="award-ico">🏛️</div><div class="award-meta"><div class="award-winner">Up for Grabs!</div><div class="award-sub">Grade a card or open a Vault Slab to claim!</div></div></div>
+      </div>`);
+    }
+
+    if (luckiest) {
+      const lp = Number(luckiest.luckPct) || 0;
+      cards.push(`<button type="button" class="award-card award-luck" data-award="luck">
+        <div class="award-kicker">🍀 LUCKIEST RIPPER</div>
+        <div class="award-body">
+          ${luckiest.photoURL ? `<img class="award-avatar" src="${esc(luckiest.photoURL)}" alt="">` : '<div class="award-ico">🍀</div>'}
+          <div class="award-meta">
+            <div class="award-winner">${esc(luckiest.displayName || 'Trainer')}</div>
+            <div class="award-sub">${luckiest.wins || 0}W / ${luckiest.battles || 0} battles</div>
+            <div class="award-val">${lp >= 0 ? '+' : ''}${lp.toFixed(1)}% Luck</div>
+          </div>
+        </div>
+      </button>`);
+    }
+
+    if (topCollector) {
+      const tCount = Array.isArray(topCollector.trophies) ? topCollector.trophies.length : 0;
+      cards.push(`<button type="button" class="award-card award-collector" data-award="collector">
+        <div class="award-kicker">📚 TOP COLLECTOR</div>
+        <div class="award-body">
+          ${topCollector.photoURL ? `<img class="award-avatar" src="${esc(topCollector.photoURL)}" alt="">` : '<div class="award-ico">📚</div>'}
+          <div class="award-meta">
+            <div class="award-winner">${esc(topCollector.displayName || 'Trainer')}</div>
+            <div class="award-sub">Lv.${Number(topCollector.collectorLevel) || 1} · ${topCollector.badgesCount || 0} badges${tCount ? ` · ${tCount} 🏆` : ''}</div>
+            <div class="award-val">${money(topCollector.netWorth)}</div>
+          </div>
+        </div>
+      </button>`);
+    }
+
+    wrap.innerHTML = `<div class="weekly-awards-head">
+        <span class="weekly-awards-title">👑 Weekly Family Awards</span>
+        <span class="muted small">${esc(weekLabel)}</span>
+      </div>
+      <div class="weekly-awards-grid">${cards.join('')}</div>`;
+    wrap.classList.remove('hidden');
+
+    wrap.querySelector('[data-award="pull"]')?.addEventListener('click', () => {
+      if (!bestPullHit) return;
+      openZoomCard({
+        imgUrl: bestPullHit.large || bestPullHit.img,
+        name: bestPullHit.name,
+        setName: bestPullHit.set || '',
+        price: bestPullHit.price || 0,
+        source: `💎 Pull of the Week by ${bestPullHit.trainer || 'Trainer'}`,
+      });
+    });
+    wrap.querySelector('[data-award="slab"]')?.addEventListener('click', () => {
+      if (!bestSlabHit) return;
+      openZoomCard({
+        imgUrl: bestSlabHit.large || bestSlabHit.img,
+        name: bestSlabHit.name,
+        setName: bestSlabHit.set || '',
+        price: bestSlabHit.price || 0,
+        grade: bestSlabHit.grade || 10,
+        slab: {
+          grader: bestSlabHit.grader || 'PSA',
+          disp: bestSlabHit.disp || String(bestSlabHit.grade || 10),
+          blackLabel: !!bestSlabHit.blackLabel,
+          pristine: !!bestSlabHit.pristine,
+          tagScore: bestSlabHit.tagScore || 0,
+        },
+        source: `🏆 Best Slab Hit by ${bestSlabHit.trainer || 'Trainer'}`,
+      });
+    });
+    wrap.querySelector('[data-award="luck"]')?.addEventListener('click', () => {
+      if (luckiest) openPublicProfile(luckiest);
+    });
+    wrap.querySelector('[data-award="collector"]')?.addEventListener('click', () => {
+      if (topCollector) openPublicProfile(topCollector);
+    });
+  }
+
   function paintLeaderboardRows() {
     const user = window.PokeCloud?.getUser();
-    if (!user) return;
+    if (!user) {
+      renderWeeklyFamilyAwards([]);
+      return;
+    }
     const rows = mergeLeaderboardRows(lbRawRows, user);
+    renderWeeklyFamilyAwards(rows);
     if (!rows.length) {
       $('#lbList').innerHTML = '<div class="empty">No ranked trainers yet — finish a battle to claim #1!</div>';
       return;
@@ -7503,6 +7747,7 @@
     if (!user) {
       $('#lbGate').classList.remove('hidden');
       $('#lbList').innerHTML = '';
+      renderWeeklyFamilyAwards([]);
       if (lbMetaTimer) { clearInterval(lbMetaTimer); lbMetaTimer = null; }
       return;
     }
@@ -7819,6 +8064,24 @@
       chips.push(`<span class="zoom-mkt-callout sell"><b>${esc(zoomMktAdv.tag)}:</b> Sells for <b>${money(boostedP)}</b> (base ${money(baseP)}) — ${esc(zoomMktAdv.reason)}</span>`);
     } else if (zoomMktAdv?.kind === 'hold') {
       chips.push(`<span class="zoom-mkt-callout hold"><b>🛡️ HOLD (SET IN -${zoomMktAdv.pct}% DIP):</b> ${esc(setName || 'This set')} packs are discounted right now — rip cheap &amp; hold cards until a +34%..+44% Market Boom!</span>`);
+    }
+    if (!grade && !isSealedShowcase && P.gradeEvSummary) {
+      const rawP = Number(binderEntry?.basePrice ?? binderEntry?.price ?? price) || 0;
+      if (rawP > 0) {
+        const setMetaEv = S.sets.find((s) => s.name === setName);
+        const eraEv = P.eraOfSet ? P.eraOfSet(setMetaEv || setName || '') : 'modern';
+        const ev = P.gradeEvSummary(rawP, eraEv, cardCent?.id);
+        const b = ev.best;
+        const evSigned = `${b.expectedNetProfit >= 0 ? '+' : '-'}${money(Math.abs(b.expectedNetProfit))}`;
+        const centTag = cardCent ? ` · ${esc(cardCent.ratio)}` : '';
+        if (ev.verdict === 'yes') {
+          chips.push(`<span class="zoom-ev-callout yes"><b>✅ Worth Grading (${evSigned} avg EV):</b> Best via <b>${b.grader.name}</b> (${b.gemRatePct}% Gem+${centTag})</span>`);
+        } else if (ev.verdict === 'coinflip') {
+          chips.push(`<span class="zoom-ev-callout mid"><b>⚖️ Grading Toss-Up (${evSigned} avg EV):</b> Best via <b>${b.grader.name}</b> (${b.gemRatePct}% Gem+${centTag})</span>`);
+        } else {
+          chips.push(`<span class="zoom-ev-callout no"><b>⚠️ Keep Raw (${evSigned} avg EV):</b> ${b.grader.name} fee (${money(b.fee)}) outweighs average slab return${centTag}</span>`);
+        }
+      }
     }
     $('#zoomPrices').innerHTML = chips.join('');
     if (gradeBtn) {
@@ -8301,6 +8564,7 @@
         if (pct > 3) {
           peekCard.el.classList.add('peeling-slow');
           peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
+          onSlowPeelProgress(peekCard, pct);
         }
         if (pct >= 70) {
           const pc = peekCard;
@@ -8430,7 +8694,8 @@
     const isSealed = S.modes.sub === 'sealed';
     const isTradeUp = S.modes.sub === 'tradeup';
     const isWeekly = S.modes.sub === 'weekly';
-    const hideSetUI = isVault || isAuction || isWheel || isSealed || isTradeUp || isWeekly;
+    const isVendor = S.modes.sub === 'vendor';
+    const hideSetUI = isVault || isAuction || isWheel || isSealed || isTradeUp || isWeekly || isVendor;
     $('#boxStage').classList.toggle('hidden', isHunt || hideSetUI);
     $('#huntStage').classList.toggle('hidden', !isHunt);
     $('#vaultStage')?.classList.toggle('hidden', !isVault);
@@ -8439,6 +8704,7 @@
     $('#sealedStage')?.classList.toggle('hidden', !isSealed);
     $('#tradeUpStage')?.classList.toggle('hidden', !isTradeUp);
     $('#weeklyStage')?.classList.toggle('hidden', !isWeekly);
+    $('#vendorStage')?.classList.toggle('hidden', !isVendor);
     $('#huntTargetField').classList.toggle('hidden', !isHunt);
     $('#modeQuickSets')?.classList.toggle('hidden', hideSetUI);
     document.querySelector('.modes-setup')?.classList.toggle('hidden', hideSetUI);
@@ -8451,8 +8717,341 @@
     else if (isSealed) renderSealedVaultUI();
     else if (isTradeUp) renderTradeUpUI();
     else if (isWeekly) renderWeeklyUI();
+    else if (isVendor) renderVendorTableUI();
     else if (isHunt) { renderHuntUI(); renderModeChases(); }
     else { renderBoxUI(); renderModeChases(); }
+  }
+
+  // ---------------- 🎪 DAILY "CARD SHOW VENDOR TABLE" (3 ROTATING DAILY DEALS) ----------------
+  function vendorDateKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  function vendorSeedHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function getVendorClaimed() {
+    const key = vendorDateKey();
+    const saved = load('ppb_vendor_claimed', null);
+    if (saved && saved.date === key && Array.isArray(saved.slots)) return saved;
+    return { date: key, slots: [] };
+  }
+  function markVendorClaimed(slotId) {
+    const st = getVendorClaimed();
+    if (!st.slots.includes(slotId)) st.slots.push(slotId);
+    save('ppb_vendor_claimed', st);
+  }
+  function msUntilNextVendorDay() {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+    return Math.max(0, next.getTime() - now.getTime());
+  }
+
+  const VENDOR_SINGLE_SETS = ['sv3pt5', 'swsh7', 'swsh12pt5', 'sv8', 'sv8pt5', 'xy12', 'sm115', 'sv4pt5', 'swsh9', 'swsh11', 'ex13', 'neo1', 'base1'];
+  const VENDOR_SLAB_SETS = ['sv3pt5', 'swsh7', 'swsh12pt5', 'xy12', 'base1', 'neo1', 'sv8', 'sv8pt5', 'ex13', 'sm115'];
+  const VENDOR_PACK_SETS = ['base1', 'base2', 'base3', 'base4', 'neo1', 'neo3', 'ecard3', 'ex13', 'ex8', 'xy12', 'swsh7', 'sv3pt5', 'swsh12pt5'];
+
+  let vendorRenderToken = 0;
+  async function renderVendorTableUI() {
+    const hero = $('#vendorHero');
+    const grid = $('#vendorDealsGrid');
+    if (!hero || !grid) return;
+    const token = ++vendorRenderToken;
+    const dayKey = vendorDateKey();
+    const h1 = vendorSeedHash(`vendor-single-${dayKey}`);
+    const h2 = vendorSeedHash(`vendor-slab-${dayKey}`);
+    const h3 = vendorSeedHash(`vendor-pack-${dayKey}`);
+    const pickAvail = (pool, h) => {
+      const avail = pool.filter((id) => S.sets.some((s) => s.id === id));
+      const list = avail.length ? avail : S.sets.map((s) => s.id);
+      return list[h % list.length] || 'sv3pt5';
+    };
+    const singleSetId = pickAvail(VENDOR_SINGLE_SETS, h1);
+    const slabSetId = pickAvail(VENDOR_SLAB_SETS, h2);
+    const packSetId = pickAvail(VENDOR_PACK_SETS, h3);
+
+    const msLeft = msUntilNextVendorDay();
+    const hrsLeft = Math.floor(msLeft / 3600000);
+    const minsLeft = Math.floor((msLeft % 3600000) / 60000);
+    const claimed = getVendorClaimed().slots;
+    const leftCount = 3 - claimed.length;
+
+    hero.innerHTML = `<div class="vendor-hero-in">
+      <div>
+        <div class="vendor-kicker">🎪 TODAY'S CARD SHOW BOOTH · ${esc(dayKey)}</div>
+        <h2 style="margin:2px 0 4px">Card Show Vendor Table</h2>
+        <p class="muted small" style="margin:0">3 hand-picked daily bargains — <b>1 Raw Chase Single</b>, <b>1 Mystery Graded Slab</b>, and <b>1 Discounted Sealed Pack</b>. Refreshes in <b>${hrsLeft}h ${minsLeft}m</b>!</p>
+      </div>
+      <div class="vendor-meta-pills">
+        <span class="pill-chip">💰 Bankroll: <b style="color:var(--win)">${money(getBankroll())}</b></span>
+        <span class="pill-chip">${leftCount > 0 ? `🏷️ ${leftCount}/3 Deals Left` : '✅ Booth Cleared Today!'}</span>
+      </div>
+    </div>`;
+
+    if (!grid.children.length) {
+      grid.innerHTML = `<div class="empty"><span class="spinner"></span>Setting up today's Vendor Table deals…</div>`;
+    }
+
+    try {
+      const [singlePrep, slabPrep, packPrep] = await Promise.all([
+        getPreparedSet(singleSetId),
+        getPreparedSet(slabSetId),
+        getPreparedSet(packSetId),
+      ]);
+      if (token !== vendorRenderToken) return;
+
+      // Deal 1: Raw Chase Single (-22% to -28% off market!)
+      const chasePool = (singlePrep.topChases || []).filter((c) => c.price >= 14 && c.price <= 320);
+      const fallbackPool = (singlePrep.topChases || []).slice(0, 10);
+      const pickPool = chasePool.length ? chasePool : fallbackPool;
+      const singleObj = pickPool[h1 % Math.max(1, pickPool.length)] || singlePrep.topChases?.[0];
+      const singleDiscPct = 22 + (h1 % 7); // 22%..28%
+      const singleMkt = +(Number(singleObj?.price) || 25).toFixed(2);
+      const singleDealPrice = +Math.max(5, singleMkt * (1 - singleDiscPct / 100)).toFixed(2);
+      const singleCent = P.centeringMeta ? P.centeringMeta(`vendor-${dayKey}-${singleObj?.card?.id || 'c'}`) : null;
+
+      // Deal 2: Mystery Graded Slab (-20% to -26% off!)
+      const slabTier = (h2 % 3 === 0) ? 'silver' : 'bronze';
+      const slabTierMeta = P.VAULT_TIERS?.[slabTier] || { name: 'Silver Vault Slab', cost: 45 };
+      const slabDiscPct = 20 + (h2 % 7); // 20%..26%
+      const slabMkt = +(slabTierMeta.cost || 45);
+      const slabDealPrice = +Math.max(12, slabMkt * (1 - slabDiscPct / 100)).toFixed(2);
+      const slabSampleCard = slabPrep.topChases?.[0]?.card;
+
+      // Deal 3: Vintage / Classic Sealed Pack (-22% to -30% off!)
+      const packDiscPct = 22 + (h3 % 9); // 22%..30%
+      const packMkt = +(Number(packPrep.packCost) || 6).toFixed(2);
+      const packDealPrice = +Math.max(2, packMkt * (1 - packDiscPct / 100)).toFixed(2);
+      const packArt = (P.realPackArtUrl && P.realPackArtUrl(packPrep.set)) || packPrep.set?.images?.logo || '';
+
+      const br = getBankroll();
+      const sClaimed = claimed.includes('single');
+      const gClaimed = claimed.includes('slab');
+      const pClaimed = claimed.includes('pack');
+
+      grid.innerHTML = `
+        <div class="vendor-deal-card ${sClaimed ? 'claimed' : ''}">
+          <div class="vendor-deal-top">
+            <span class="vendor-slot-tag">🃏 RAW CHASE SINGLE</span>
+            <span class="vendor-disc-pill">-${singleDiscPct}% OFF</span>
+          </div>
+          <div class="vendor-art-wrap">
+            <img class="vendor-card-img" src="${hdImg(singleObj?.card?.images?.large || singleObj?.card?.images?.small, singleObj?.card?.images?.small)}" alt="${esc(singleObj?.card?.name || 'Chase Single')}">
+            ${sClaimed ? '<div class="vendor-sold-stamp">✅ SOLD</div>' : ''}
+          </div>
+          <div class="vendor-deal-body">
+            <div class="vendor-deal-title">${esc(singleObj?.card?.name || 'Featured Chase')}</div>
+            <div class="muted small">${esc(singlePrep.set.name)}${singleObj?.card?.number ? ' · #' + esc(singleObj.card.number) : ''} · ${esc(singleObj?.card?.displayRarity || singleObj?.card?.rarity || '')}</div>
+            ${singleCent ? `<div class="small" style="margin-top:3px;color:${singleCent.color};font-weight:800">🎯 ${esc(singleCent.label)}</div>` : ''}
+            <div class="vendor-price-row">
+              <span class="vendor-old-price">${money(singleMkt)}</span>
+              <span class="vendor-new-price">${money(singleDealPrice)}</span>
+            </div>
+            <div class="vendor-actions">
+              <button type="button" id="vBuySingleBtn" class="btn primary small" ${sClaimed || br < singleDealPrice ? 'disabled' : ''}>
+                ${sClaimed ? '✅ Claimed Today' : br < singleDealPrice ? `Need ${money(singleDealPrice)}` : `💸 Buy Single (${money(singleDealPrice)})`}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="vendor-deal-card ${gClaimed ? 'claimed' : ''}">
+          <div class="vendor-deal-top">
+            <span class="vendor-slot-tag">🏆 MYSTERY GRADED SLAB</span>
+            <span class="vendor-disc-pill">-${slabDiscPct}% OFF</span>
+          </div>
+          <div class="vendor-art-wrap vendor-slab-preview">
+            <div class="vendor-mystery-slab-box">
+              <div class="vendor-slab-hdr">PSA · BGS · CGC · TAG</div>
+              ${slabSampleCard ? `<img class="vendor-card-img blurred-tease" src="${hdImg(slabSampleCard.images?.large || slabSampleCard.images?.small, slabSampleCard.images?.small)}" alt="Mystery Slab">` : ''}
+              <div class="vendor-slab-q">?</div>
+            </div>
+            ${gClaimed ? '<div class="vendor-sold-stamp">✅ SOLD</div>' : ''}
+          </div>
+          <div class="vendor-deal-body">
+            <div class="vendor-deal-title">${esc(slabPrep.set.name)} Mystery Slab</div>
+            <div class="muted small">Guaranteed authenticated <b>${slabTier === 'silver' ? 'Silver Tier' : 'Bronze Tier'}</b> graded slab from <b>${esc(slabPrep.set.name)}</b>!</div>
+            <div class="vendor-price-row">
+              <span class="vendor-old-price">${money(slabMkt)}</span>
+              <span class="vendor-new-price">${money(slabDealPrice)}</span>
+            </div>
+            <div class="vendor-actions">
+              <button type="button" id="vBuySlabBtn" class="btn primary small" ${gClaimed || br < slabDealPrice ? 'disabled' : ''}>
+                ${gClaimed ? '✅ Claimed Today' : br < slabDealPrice ? `Need ${money(slabDealPrice)}` : `🏛️ Unbox Slab (${money(slabDealPrice)})`}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="vendor-deal-card ${pClaimed ? 'claimed' : ''}">
+          <div class="vendor-deal-top">
+            <span class="vendor-slot-tag">📦 FEATURED SEALED PACK</span>
+            <span class="vendor-disc-pill">-${packDiscPct}% OFF</span>
+          </div>
+          <div class="vendor-art-wrap">
+            ${packArt ? `<img class="vendor-pack-img" src="${esc(packArt)}" alt="${esc(packPrep.set.name)} Pack">` : `<div class="muted">${esc(packPrep.set.name)}</div>`}
+            ${pClaimed ? '<div class="vendor-sold-stamp">✅ SOLD</div>' : ''}
+          </div>
+          <div class="vendor-deal-body">
+            <div class="vendor-deal-title">${esc(packPrep.set.name)} Booster Pack</div>
+            <div class="muted small">${esc(packPrep.set.series || 'Pokémon TCG')} · Rip live on the table or stash in your Sealed Vault!</div>
+            <div class="vendor-price-row">
+              <span class="vendor-old-price">${money(packMkt)}</span>
+              <span class="vendor-new-price">${money(packDealPrice)}</span>
+            </div>
+            <div class="vendor-actions">
+              <button type="button" id="vRipPackBtn" class="btn primary small" ${pClaimed || br < packDealPrice ? 'disabled' : ''}>
+                ${pClaimed ? '✅ Claimed Today' : br < packDealPrice ? `Need ${money(packDealPrice)}` : `✂️ Buy & Rip (${money(packDealPrice)})`}
+              </button>
+              ${!pClaimed ? `<button type="button" id="vVaultPackBtn" class="btn small ghost" ${br < packDealPrice ? 'disabled' : ''}>💼 Vault</button>` : ''}
+            </div>
+          </div>
+        </div>`;
+
+      // Wire Deal 1: Raw Chase Single
+      $('#vBuySingleBtn')?.addEventListener('click', () => {
+        if (getVendorClaimed().slots.includes('single')) return;
+        if (getBankroll() < singleDealPrice || !singleObj?.card) return;
+        addBankroll(-singleDealPrice);
+        markVendorClaimed('single');
+        const pullObj = {
+          card: singleObj.card,
+          price: singleMkt,
+          tier: singleObj.tier || P.tierOf(singleObj.card),
+          variant: singleObj.variant || 'holofoil',
+          centering: singleCent?.id || 'mint',
+          centerDx: singleCent?.dx,
+          centerDy: singleCent?.dy,
+        };
+        addToBinder([pullObj], singlePrep.set.name);
+        addCollectorXP(25, 'Vendor Table Single');
+        SFX.cash();
+        Confetti.burst(55);
+        scheduleCloudSync();
+        const rev = $('#vendorRevealWrap');
+        if (rev) {
+          rev.classList.remove('hidden');
+          rev.innerHTML = `<div class="vendor-reveal-card">
+            <img src="${hdImg(singleObj.card.images?.large || singleObj.card.images?.small, singleObj.card.images?.small)}" alt="">
+            <div>
+              <div class="vendor-kicker">🎪 VENDOR DEAL CLAIMED!</div>
+              <div style="font-weight:900;font-size:17px">${esc(singleObj.card.name)}</div>
+              <div class="muted small">${esc(singlePrep.set.name)} · Paid <b>${money(singleDealPrice)}</b> for a <b style="color:var(--win)">${money(singleMkt)}</b> raw card (+${money(singleMkt - singleDealPrice)} instant equity!)</div>
+            </div>
+          </div>`;
+        }
+        showToast(`🎪 Bought ${singleObj.card.name} for ${money(singleDealPrice)} (Market ${money(singleMkt)})!`, 'win');
+        renderVendorTableUI();
+      });
+
+      // Wire Deal 2: Mystery Graded Slab
+      $('#vBuySlabBtn')?.addEventListener('click', () => {
+        if (getVendorClaimed().slots.includes('slab')) return;
+        if (getBankroll() < slabDealPrice) return;
+        addBankroll(-slabDealPrice);
+        markVendorClaimed('slab');
+        const { card, set, gradeRes } = P.rollVaultSlab(slabTier, [slabPrep]);
+        const { variantStr } = addGradedSlabToBinder(card, set, gradeRes);
+        addCollectorXP(35, 'Vendor Table Slab');
+        Confetti.burst(95);
+        SFX.hit('ultra', gradeRes.gradedPrice);
+        if (gradeRes.gradedPrice >= 50) {
+          broadcastGlobalHit({
+            name: card.name,
+            set: set.name,
+            rarity: card.displayRarity || card.rarity || '',
+            price: gradeRes.gradedPrice,
+            img: card.images?.small || card.images?.large || '',
+            large: card.images?.large || card.images?.small || '',
+            tier: 'special',
+            action: 'unboxed',
+            kind: 'slab',
+            badge: variantStr,
+            grade: gradeRes.grade,
+            grader: gradeRes.grader,
+            disp: gradeRes.disp,
+            blackLabel: !!gradeRes.blackLabel,
+            pristine: !!gradeRes.pristine,
+            tagScore: gradeRes.tagScore || 0,
+          });
+        }
+        scheduleCloudSync();
+        const rev = $('#vendorRevealWrap');
+        if (rev) {
+          rev.classList.remove('hidden');
+          rev.innerHTML = `<div class="vendor-reveal-card slab-rev">
+            ${realSlabHTML({ imgUrl: card.images?.large || card.images?.small, name: card.name, set: set.name, number: card.number, grader: gradeRes.grader, disp: gradeRes.disp, blackLabel: !!gradeRes.blackLabel, pristine: !!gradeRes.pristine, tagScore: gradeRes.tagScore, cert: gradeRes.cert, subgrades: gradeRes.subgrades })}
+            <div>
+              <div class="vendor-kicker">🏆 VENDOR MYSTERY SLAB UNBOXED!</div>
+              <div style="font-weight:900;font-size:17px">${esc(variantStr)} ${esc(card.name)}</div>
+              <div class="muted small">${esc(set.name)} · Paid <b>${money(slabDealPrice)}</b> → Slab Value <b style="color:var(--win)">${money(gradeRes.gradedPrice)}</b>!</div>
+            </div>
+          </div>`;
+        }
+        showToast(`🏆 Vendor Slab: ${variantStr} ${card.name} (${money(gradeRes.gradedPrice)})!`, 'win');
+        renderVendorTableUI();
+      });
+
+      // Wire Deal 3a: Buy & Rip Pack live
+      $('#vRipPackBtn')?.addEventListener('click', () => {
+        if (getVendorClaimed().slots.includes('pack')) return;
+        if (getBankroll() < packDealPrice) return;
+        addBankroll(-packDealPrice);
+        markVendorClaimed('pack');
+        const pulls = P.openPack(packPrep);
+        addToBinder(pulls, packPrep.set.name);
+        recordQuest('packs', 1);
+        addCollectorXP(20, 'Vendor Table Pack');
+        scheduleCloudSync();
+        const rev = $('#vendorRevealWrap');
+        if (rev) {
+          rev.classList.remove('hidden');
+          mountWheelPackRip(rev, {
+            packs: [{ prep: packPrep, pulls }],
+            prizeTitle: `🎪 VENDOR DEAL PACK · ${packPrep.set.name} (-${packDiscPct}% OFF)`,
+          });
+          rev.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        showToast(`✂️ Snagged ${packPrep.set.name} pack for ${money(packDealPrice)}! Tear it open!`, 'win');
+        renderVendorTableUI();
+      });
+
+      // Wire Deal 3b: Buy & Stash in Sealed Vault
+      $('#vVaultPackBtn')?.addEventListener('click', () => {
+        if (getVendorClaimed().slots.includes('pack')) return;
+        if (getBankroll() < packDealPrice) return;
+        addBankroll(-packDealPrice);
+        markVendorClaimed('pack');
+        const vault = getSealedVault();
+        vault.unshift({
+          id: `sv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          setId: packPrep.set.id,
+          setName: packPrep.set.name,
+          kind: 'pack',
+          packs: 1,
+          basePrice: packMkt,
+          paid: packDealPrice,
+          boughtAt: Date.now(),
+          logo: packPrep.set?.images?.logo || '',
+        });
+        saveSealedVault(vault);
+        SFX.cash();
+        scheduleCloudSync();
+        showToast(`💼 Stashed ${packPrep.set.name} Booster Pack in your Sealed Vault (${money(packDealPrice)} paid vs ${money(packMkt)} mkt)!`, 'win');
+        renderVendorTableUI();
+      });
+    } catch (e) {
+      if (token !== vendorRenderToken) return;
+      grid.innerHTML = `<div class="empty">Could not load today's Vendor Table: ${esc(e.message)}</div>`;
+    }
   }
 
   function boxPriceFor(prep) {
@@ -10713,6 +11312,7 @@
         if (pct > 3) {
           peekCard.el.classList.add('peeling-slow');
           peekCard.el.style.setProperty('--peel', pct.toFixed(1) + '%');
+          onSlowPeelProgress(peekCard, pct);
         }
         if (pct >= 70) {
           const pc = peekCard;

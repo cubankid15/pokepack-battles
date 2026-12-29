@@ -374,17 +374,40 @@
     const tiers = adjustTiersForCentering(rawTiers, centeringId);
     const gemRate = tiers.filter((t) => t.grade === 10 || t.disp === '9.5').reduce((a, t) => a + t.weight, 0);
     const top = tiers[0];
+    const bp = Math.max(0.05, Number(basePrice) || 0.05);
+    const fee = gradingFeeFor(bp, g.id);
+    const expectedSlabValue = +tiers.reduce((sum, t) => sum + t.weight * calcSlabPrice(bp, t), 0).toFixed(2);
+    const expectedNetProfit = +(expectedSlabValue - bp - fee).toFixed(2);
+    const roiPct = (bp + fee) > 0 ? +((expectedNetProfit / (bp + fee)) * 100).toFixed(1) : 0;
     return {
       grader: g,
       era: ERA_META[era] || ERA_META.modern,
-      fee: gradingFeeFor(basePrice, g.id),
+      fee,
       gemRatePct: +(gemRate * 100).toFixed(1),
       topLabel: top.short,
       topMult: top.mult,
-      topValue: calcSlabPrice(basePrice, top),
+      topValue: calcSlabPrice(bp, top),
+      expectedSlabValue,
+      expectedNetProfit,
+      roiPct,
       tiers,
       centering: centeringId ? CENTERING_TIERS[centeringId] || null : null,
     };
+  }
+
+  function gradeEvSummary(basePrice, era = 'modern', centeringId = null) {
+    const byGrader = {};
+    let best = null;
+    for (const gid of ['PSA', 'BGS', 'CGC', 'TAG']) {
+      const pv = graderPreview(basePrice, gid, era, centeringId);
+      byGrader[gid] = pv;
+      if (!best || pv.expectedNetProfit > best.expectedNetProfit) best = pv;
+    }
+    const net = best ? best.expectedNetProfit : -15;
+    let verdict = 'no';
+    if (net >= 2) verdict = 'yes';
+    else if (net >= -3) verdict = 'coinflip';
+    return { verdict, best, byGrader };
   }
 
   function rollSubgradesFor(graderId, picked, tagScore, centeringId = null) {
@@ -2027,7 +2050,7 @@
     ERA_PASSPORT_ERAS, ERA_PASSPORT_MILESTONES, MARKET_BOOMS, MARKET_DIPS, MARKET_SLAB_WAVES, BINDER_SKINS, GIFT_WRAPS,
     VINTAGE_GRAIL_PRICE_FLOORS,
     tierOf, inferCardTierAndRarity, eraOfSet, eraPassportIdOf, packThemeOf, packArtsOf, realPackArtUrl, realBoosterBoxUrl, realBoosterBundleUrl, reverseStyleOf, holoStyleOf, godPackTicketInfo, setOddsSummary, setRiskProfile, prepareSet, openPack, openBoosterBox,
-    scorePulls, gradingFeeFor, calcSlabPrice, graderPreview, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
+    scorePulls, gradingFeeFor, calcSlabPrice, graderPreview, gradeEvSummary, rollGrade, rollCrossover, rollVaultSlab, clashStatsFor, suggestPackCost,
     rollCardCentering, centeringMeta,
     currentFlashDeal, currentMarketMovers, isSetInMarketEvent, sealedMarketQuote, currentWeeklyChallenge, xpLevelInfo, rollTradeUp,
   };

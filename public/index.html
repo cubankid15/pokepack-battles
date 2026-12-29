@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10.6" />
+  <link rel="stylesheet" href="style.css?v=10.7" />
 </head>
 <body>
   <div id="wallpaperStage" class="wallpaper-stage hidden" aria-hidden="true">
@@ -525,6 +525,7 @@
             <button data-sm="vault" class="shop-mode-card"><span class="sm-ico">🏛️</span><span class="sm-txt"><b>Mystery Vault</b><small>Graded slabs</small></span></button>
             <button data-sm="auction" class="shop-mode-card"><span class="sm-ico">🔨</span><span class="sm-txt"><b>Auction House</b><small>Live bidding</small></span></button>
             <button data-sm="wheel" class="shop-mode-card"><span class="sm-ico">🎡</span><span class="sm-txt"><b>$15 Spin Wheel</b><small>Instant roll</small></span></button>
+            <button data-sm="vendor" class="shop-mode-card"><span class="sm-ico">🎪</span><span class="sm-txt"><b>Vendor Table</b><small>3 daily deals</small></span></button>
           </div>
         </div>
 
@@ -780,6 +781,13 @@
           </div>
           <div id="weeklyBoardList" class="lb-list"></div>
         </div>
+
+        <!-- 🎪 Daily Card Show Vendor Table Stage -->
+        <div id="vendorStage" class="hidden">
+          <div id="vendorHero" class="vendor-hero"></div>
+          <div id="vendorRevealWrap" class="hidden" style="margin-bottom:14px"></div>
+          <div id="vendorDealsGrid" class="vendor-deals-grid"></div>
+        </div>
       </div>
     </section>
 
@@ -918,6 +926,7 @@
             <p class="muted">Sign in with Google to view live rankings and sync your collection across phone &amp; desktop.</p>
             <button id="lbSignInBtn" class="btn primary">Sign in with Google</button>
           </div>
+          <div id="weeklyAwardsWrap" class="weekly-awards-wrap hidden"></div>
           <div id="lbList" class="lb-list"></div>
         </div>
 
@@ -1236,8 +1245,8 @@
     Pokémon &copy; Nintendo / Creatures / GAME FREAK / The Pokémon Company. Pull odds &amp; PSA grades are simulated.
   </footer>
 
-  <script src="packs.js?v=10.6"></script>
-  <script type="module" src="cloud.js?v=10.6"></script>
-  <script src="app.js?v=10.6"></script>
+  <script src="packs.js?v=10.7"></script>
+  <script type="module" src="cloud.js?v=10.7"></script>
+  <script src="app.js?v=10.7"></script>
 </body>
 </html>
