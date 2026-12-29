@@ -1384,6 +1384,10 @@
             globalHits = data.hits.slice(0, 60);
             renderGlobalHitTicker();
             if (!$('#liveHitsModal')?.classList.contains('hidden')) renderLiveHitsModal();
+            if ($('#view-leaderboard')?.classList.contains('active')) {
+              const u = window.PokeCloud?.getUser();
+              renderWeeklyFamilyAwards(u ? mergeLeaderboardRows(lbRawRows, u) : []);
+            }
           }
         } catch {}
       });
@@ -1395,6 +1399,10 @@
           globalHits = [item, ...globalHits.filter((x) => x.id !== item.id)].slice(0, 60);
           renderGlobalHitTicker();
           if (!$('#liveHitsModal')?.classList.contains('hidden')) renderLiveHitsModal();
+          if ($('#view-leaderboard')?.classList.contains('active')) {
+            const u = window.PokeCloud?.getUser();
+            renderWeeklyFamilyAwards(u ? mergeLeaderboardRows(lbRawRows, u) : []);
+          }
           if (isNew) {
             const myUid = window.PokeCloud?.getUser()?.uid || '';
             const fromMe = (myUid && item.trainerUid === myUid)
@@ -7472,7 +7480,7 @@
     const wrap = $('#weeklyAwardsWrap');
     if (!wrap) return;
     const list = Array.isArray(rows) ? rows : [];
-    const hits = Array.isArray(S.globalHits) ? S.globalHits : [];
+    const hits = Array.isArray(globalHits) ? globalHits : [];
     const weekCutoff = Date.now() - 7 * 86400000;
     const weekHits = hits.filter((h) => (Number(h.at) || 0) >= weekCutoff);
     const poolHits = weekHits.length ? weekHits : hits;
@@ -8828,7 +8836,7 @@
 
       // Deal 3: Vintage / Classic Sealed Pack (-22% to -30% off!)
       const packDiscPct = 22 + (h3 % 9); // 22%..30%
-      const packMkt = +(Number(packPrep.packCost) || 6).toFixed(2);
+      const packMkt = +(Number(packPrep.suggestedCost) || 6).toFixed(2);
       const packDealPrice = +Math.max(2, packMkt * (1 - packDiscPct / 100)).toFixed(2);
       const packArt = (P.realPackArtUrl && P.realPackArtUrl(packPrep.set)) || packPrep.set?.images?.logo || '';
 
