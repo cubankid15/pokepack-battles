@@ -766,7 +766,17 @@
   }
   function getSealedVault() {
     const arr = load('ppb_sealed_vault', []);
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    let fixed = false;
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      if (it && typeof it === 'object' && !it.uid) {
+        it.uid = it.id || `sv_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        fixed = true;
+      }
+    }
+    if (fixed) save('ppb_sealed_vault', arr);
+    return arr;
   }
   function updateSealedBadges() {
     const n = getSealedVault().length;
@@ -9084,7 +9094,7 @@
         markVendorClaimed('pack');
         const vault = getSealedVault();
         vault.unshift({
-          id: `sv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          uid: `sv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
           setId: packPrep.set.id,
           setName: packPrep.set.name,
           kind: 'pack',
@@ -14334,13 +14344,16 @@
     try {
       const prep = await getPreparedSet(validId);
       $('#mailModal')?.classList.add('hidden');
-      switchTab('modes');
+      // Set target set & invalidate any in-flight initModesView BEFORE switching tabs
+      // so initModesView cannot resolve for the old set and wipe out S.modes.activeRip!
+      modesLoadToken++;
       S.modes.sub = 'box';
-      $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
       S.modes.setId = prep.set.id;
-      if ($('#modeSetSelect')) $('#modeSetSelect').value = prep.set.id;
       S.modes.prep = prep;
       S.modes.box = null;
+      if ($('#modeSetSelect')) $('#modeSetSelect').value = prep.set.id;
+      $('#subModePick')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sm === 'box'));
+      syncQuickSetActive('#modeQuickSets', prep.set.id);
 
       const { pulls, triggeredHot } = openPackWithPity(prep, false);
       recordQuest('packs', 1);
@@ -14369,9 +14382,15 @@
         variantIdx: S.modes.singleRipCount++,
       });
       preloadPulls(pulls);
+
+      // Activate Shop view directly without letting initModesView reset the gift rip
+      S.modes.hunting = false;
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.view === 'modes'));
+      document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-modes'));
+      syncArenaBodyClass();
       renderModesUI();
       showToast(`🎁 Unwrapped ${prep.set.name} Gift Pack from ${senderName}! Slide to tear & flip your hits!`, 'win');
-      setTimeout(() => $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+      setTimeout(() => $('#boxLastWrap')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 90);
     } catch (e) {
       showToast('Could not open gift pack: ' + e.message, 'warn');
     }
@@ -14820,7 +14839,9 @@
     body.querySelectorAll('[data-claim-mail]').forEach((btn) => {
       btn.onclick = async () => {
         if (!user) return;
+        const origLabel = btn.innerHTML;
         btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span> Opening…';
         try {
           const res = await fetch('/api/mail/claim', {
             method: 'POST',
@@ -14842,8 +14863,12 @@
               showToast(`🎁 Unwrapped ${it.payload.card.name} (${money(it.payload.card.price || 0)}) from ${it.fromName}! Added to Binder!`, 'win');
             } else if (it.giftType === 'sealed_item' && it.payload?.sealed) {
               const vault = getSealedVault();
-              vault.unshift({ ...it.payload.sealed, boughtAt: Date.now() });
-              save('ppb_sealed_vault', vault);
+              vault.unshift({
+                ...it.payload.sealed,
+                uid: `sv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                boughtAt: Date.now(),
+              });
+              saveSealedVault(vault);
               updateBinderBadge();
               Confetti.burst(95);
               SFX.cash();
@@ -14861,6 +14886,7 @@
           await openMailModal('inbox');
         } catch (e) {
           btn.disabled = false;
+          btn.innerHTML = origLabel;
           showToast(e.message || 'Could not claim parcel', 'warn');
         }
       };
